@@ -14,14 +14,14 @@ ForJiang · GPL-3.0
 
 English intro at the bottom: [English](#english)
 
-将网页版 MomoTalk(桃信)打造为开箱即用的 macOS 桌面应用,并加入完整的本地 AI 能力:
+将网页版 MomoTalk(桃信)打造为开箱即用的跨平台桌面应用（macOS / Windows）,并加入完整的本地 AI 能力:
 
-- **AI 自动回复** — 内置 Ollama(qwen2.5:7b),零配置开箱即用;支持 DeepSeek / OpenAI 等云端 API,模型下拉直选
+- **AI 自动回复** — 兼容本地 Ollama(qwen2.5:7b)与 DeepSeek / OpenAI 等云端 API,模型下拉直选
 - **原作人设** — 30 余位核心学生内置贴合原作的性格与口癖(星野的大叔腔、白子的沉默、未花的"诶嘿嘿☆"……),自动匹配无需配置;支持每学生自定义人设与长期记忆
-- **图片识别** — 发送图片,AI 会先"看图"再回复(本地视觉模型 qwen2.5vl:3b)
+- **图片识别** — 发送图片,AI 会先"看图"再回复(支持本地视觉模型 qwen2.5vl:3b 或独立的视觉 API 端点)
 - **角色克隆语音** — 四引擎:系统 TTS / VoiceStudio / GPT-SoVITS / RVC 变声;每位学生自动分配不同音色与音高,RVC 引擎下可为每位学生分配不同音色模型
 - **四语界面** — 简体中文 / 繁體中文 / English / 日本語,学生名字同步官方译名
-- **桌面体验** — 图片收发(按钮/粘贴/拖拽)、AI 回复配图、聊天长图导出、备份(自选位置)、四语、窗口置顶、TouchBar 式音量……全部本地推理,数据不出本机
+- **桌面体验** — 图片收发(按钮/粘贴/拖拽)、AI 回复配图、聊天长图导出、备份(自选位置)、四语、窗口置顶……支持本地推理,数据不出本机
 
 ## 安装
 
@@ -30,7 +30,7 @@ English intro at the bottom: [English](#english)
 | macOS(Apple Silicon) | `MomoTalk-*-arm64.dmg` | `setup-momotalk.command` |
 | Windows 10/11 x64 | `MomoTalk-Setup-*.exe` | `setup-momotalk.bat` |
 
-从 [Releases](https://github.com/ForJiang/MomoTalk/releases) 下载对应安装包与部署脚本。部署指南见仓库内 **部署指南 PDF**(菜单 文件 → 新电脑部署指南,软件内可直接阅读),或使用 `dist/setup/` 下的一键脚本:
+从 [Releases](https://github.com/ForJiang/MomoTalk/releases) 下载对应安装包与部署脚本。部署指南见应用内自带指南（菜单 文件 → 新电脑部署指南 / `build/docs/deploy-guide.pdf`）,也可配合 Release 附带的部署脚本使用:
 
 - `setup-momotalk.command` / `.bat` — 新电脑一键部署(Ollama + 模型 + 语音服务)
 - `make-migration-pack.command` / `.bat` — 在旧电脑生成迁移包,离线搬运全部模型与配置
@@ -41,6 +41,7 @@ English intro at the bottom: [English](#english)
 git clone https://github.com/ForJiang/MomoTalk.git
 cd MomoTalk
 npm install          # 国内网络建议: export ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/
+npm test             # 运行单元测试（node --test）
 npm run dist         # 产出 dist/MomoTalk-*.dmg
 ```
 
@@ -52,8 +53,9 @@ npm run dist         # 产出 dist/MomoTalk-*.dmg
 ├── mmt-locale.js        # 四语词典 + T() 接管 + 学生名本地化
 ├── voice-extension.js   # 四引擎语音(系统/VoiceStudio/GPT-SoVITS/RVC)
 ├── ai-extension.js      # AI 自动回复(人设库/图片识别/长期记忆)
+├── mmt-features.js      # 桌面特性扩展(部署指南/Demo 模式/我的头像/瓷贴)
+├── tests/               # Node 单元测试
 ├── www/                 # 界面快照(见 NOTICE)
-├── dist/setup/          # 新电脑部署套件(一键脚本 + 迁移包工具)
 └── build/               # 图标与部署指南 PDF
 ```
 
@@ -73,21 +75,21 @@ npm run dist         # 产出 dist/MomoTalk-*.dmg
 
 ## English
 
-**MomoTalk Desktop** turns the web MomoTalk (桃信) into a ready-to-use macOS desktop app with full local AI:
+**MomoTalk Desktop** turns the web MomoTalk (桃信) into a ready-to-use cross-platform desktop app (macOS / Windows) with full local or cloud AI:
 
-- **AI auto-reply** — bundled Ollama (qwen2.5:7b), zero-config out of the box; DeepSeek / OpenAI cloud APIs supported with a model dropdown
-- **Canon personas** — 30+ core students with personalities and speech quirks matching the original (Hoshino's uncle tone, Shiroko's silence, Hifumi's "えへへ☆"…), matched automatically; per-student custom personas and long-term memory
-- **Image recognition** — send an image and the AI "looks" before replying (local vision model qwen2.5vl:3b)
+- **AI auto-reply** — works with local Ollama (`qwen2.5:7b`) or cloud OpenAI / DeepSeek compatible APIs, with a model dropdown
+- **Canon personas** — 30+ core students with personalities and speech quirks matching the original (Hoshino's uncle tone, Shiroko's silence, Mika's "えへへ☆"…), matched automatically; per-student custom personas and long-term memory
+- **Image recognition** — send an image and the AI "looks" before replying (via local vision model `qwen2.5vl:3b` or a dedicated vision API endpoint)
 - **Character voice cloning** — four engines: system TTS / VoiceStudio / GPT-SoVITS / RVC; each student gets an auto-assigned voice and pitch, and under the RVC engine a per-student voice model
 - **4-language UI** — 简体中文 / 繁體中文 / English / 日本語, student names following official translations
-- **Desktop experience** — image send/receive (button / paste / drag), AI reply images, long-screenshot export, backups to a folder you choose, always-on-top, TouchBar-style volume… all inference is local, data never leaves your machine
+- **Desktop experience** — image send/receive (button / paste / drag), AI reply images, long-screenshot export, backups to a folder you choose, always-on-top… all inference can run locally so data stays on your machine
 
 ### Install
 
-Download `MomoTalk-*-arm64.dmg` (Apple Silicon) from [Releases](https://github.com/ForJiang/MomoTalk/releases) and drag it into Applications. First-time service deployment (chat / vision models and voice services) is covered by the in-app deployment guide PDF (File → Deployment Guide for New Machines) or the one-click scripts in `dist/setup/`:
+Download the installer and deployment scripts for your OS from [Releases](https://github.com/ForJiang/MomoTalk/releases). First-time service deployment (chat / vision models and voice services) is covered by the in-app deployment guide PDF (File → Deployment Guide for New Machines / `build/docs/deploy-guide.pdf`) and the release setup scripts:
 
-- `setup-momotalk.command` — one-click setup on a new machine (Ollama + models + voice services)
-- `make-migration-pack.command` — build a migration pack on the old machine to move all models and settings offline
+- `setup-momotalk.command` / `.bat` — one-click setup on a new machine (Ollama + models + voice services)
+- `make-migration-pack.command` / `.bat` — build a migration pack on the old machine to move all models and settings offline
 
 ### Build from source
 
@@ -95,6 +97,7 @@ Download `MomoTalk-*-arm64.dmg` (Apple Silicon) from [Releases](https://github.c
 git clone https://github.com/ForJiang/MomoTalk.git
 cd MomoTalk
 npm install
+npm test        # run unit tests (node --test)
 npm run dist    # produces dist/MomoTalk-*.dmg
 ```
 

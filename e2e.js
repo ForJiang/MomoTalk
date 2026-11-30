@@ -6,23 +6,65 @@
  * Copyright (c) 2026 ForJiang. Released under the GPL-3.0-or-later.
  */
 
-// One-off end-to-end check: picker -> add student -> open chat -> more page.
+const http = require('http');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const zlib = require('zlib');
 const { app, BrowserWindow, ipcMain, net, safeStorage } = require('electron');
+
+const E2E_TOKEN = crypto.randomBytes(16).toString('hex');
+const REAL_OLLAMA = process.argv.includes('--real-ollama');
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const t = Buffer.from(type, 'ascii');
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
+  return Buffer.concat([len, t, data, crc]);
+}
+function makeTestPngBase64(w = 16, h = 16) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; ihdr[9] = 6; // RGBA
+  const raw = Buffer.alloc((1 + w * 4) * h, 0xff);
+  for (let y = 0; y < h; y++) raw[y * (1 + w * 4)] = 0;
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return Buffer.concat([
+    sig,
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', zlib.deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]).toString('base64');
+}
 
 const safeAvail = async () => (safeStorage.isAsyncEncryptionAvailable
   ? await safeStorage.isAsyncEncryptionAvailable()
   : safeStorage.isEncryptionAvailable());
-const IMG_DIR = require('path').join(require('os').tmpdir(), 'mmt_e2e_images');
-require('fs').mkdirSync(IMG_DIR, { recursive: true });
+const IMG_DIR = path.join(os.tmpdir(), 'mmt_e2e_images_' + process.pid);
+fs.mkdirSync(IMG_DIR, { recursive: true });
+function cleanupImgDir() {
+  try { fs.rmSync(IMG_DIR, { recursive: true, force: true }); } catch {}
+}
 let e2ePort = 0;
 ipcMain.handle('mmt-images:list', () => {
   try {
     return fs.readdirSync(IMG_DIR)
-      .filter((f) => /\.(png|jpe?g|gif|webp)$/i.test(f))
+      .filter((f) => /^[A-Za-z0-9._-]+\.(png|jpe?g|gif|webp)$/i.test(f))
       .map((f) => {
         let mtime = 0;
         try { mtime = fs.statSync(path.join(IMG_DIR, f)).mtimeMs; } catch {}
-        return { name: f, url: 'http://127.0.0.1:' + e2ePort + '/u/' + f, mtime };
+        return { name: f, url: 'http://127.0.0.1:' + e2ePort + '/' + E2E_TOKEN + '/u/' + f, mtime };
       })
       .sort((a, b) => b.mtime - a.mtime)
       .slice(0, 12);
@@ -37,6 +79,7 @@ ipcMain.handle('mmt-shell:set-always-on-top', (e, flag) => {
   if (w) w.setAlwaysOnTop(!!flag, 'floating');
   return !!flag;
 });
+ipcMain.handle('mmt-shell:deploy-guide', () => ({ ok: true }));
 
 ipcMain.handle('mmt-images:save', (_e, dataUrl) => {
   try {
@@ -45,7 +88,7 @@ ipcMain.handle('mmt-images:save', (_e, dataUrl) => {
     const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
     const name = 'img-' + Date.now() + '-' + Math.floor(Math.random() * 1e6) + '.' + ext;
     fs.writeFileSync(path.join(IMG_DIR, name), Buffer.from(m[2], 'base64'));
-    return 'http://127.0.0.1:' + e2ePort + '/u/' + name;
+    return 'http://127.0.0.1:' + e2ePort + '/' + E2E_TOKEN + '/u/' + name;
   } catch { return null; }
 });
 
@@ -89,28 +132,34 @@ ipcMain.handle('mmt-voice:request', async (_e, { url, opts = {} }) => {
     return { status: 0, error: String(e.message || e) };
   }
 });
-const http = require('http');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
 
 const WWW_ROOT = path.join(__dirname, 'www');
-const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp' };
 
 function startStaticServer() {
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
-      const urlPath = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
-      let filePath = path.normalize(path.join(WWW_ROOT, urlPath));
-      if (!filePath.startsWith(WWW_ROOT + path.sep) && filePath !== WWW_ROOT) { res.writeHead(403); res.end(); return; }
-      if (urlPath.startsWith('/u/') && !urlPath.includes('..')) {
-        const p = path.join(IMG_DIR, path.basename(urlPath));
-        if (fs.existsSync(p)) { res.writeHead(200, { 'Content-Type': 'image/png' }); fs.createReadStream(p).pipe(res); return; }
+      const rawPath = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
+      const prefix = '/' + E2E_TOKEN;
+      if (rawPath !== prefix && !rawPath.startsWith(prefix + '/')) {
+        res.writeHead(403); res.end(); return;
+      }
+      const urlPath = rawPath.slice(prefix.length) || '/';
+      if (urlPath.startsWith('/u/')) {
+        const fname = urlPath.slice(3);
+        if (!/^[A-Za-z0-9._-]+\.(png|jpe?g|gif|webp)$/i.test(fname)) { res.writeHead(403); res.end(); return; }
+        const p = path.join(IMG_DIR, fname);
+        if (fs.existsSync(p)) {
+          res.writeHead(200, { 'Content-Type': MIME[path.extname(fname).toLowerCase()] || 'image/png' });
+          fs.createReadStream(p).pipe(res); return;
+        }
       }
       if (urlPath === '/__fj/avatar.jpg') {
         const p = path.join(__dirname, 'build', 'forjiang-avatar.jpg');
         if (fs.existsSync(p)) { res.writeHead(200, { 'Content-Type': 'image/jpeg' }); fs.createReadStream(p).pipe(res); return; }
       }
+      let filePath = path.normalize(path.join(WWW_ROOT, urlPath));
+      if (!filePath.startsWith(WWW_ROOT + path.sep) && filePath !== WWW_ROOT) { res.writeHead(403); res.end(); return; }
       if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) filePath = path.join(filePath, 'index.html');
       fs.readFile(filePath, (err, data) => {
         if (err) { res.writeHead(404); res.end(); return; }
@@ -141,12 +190,13 @@ const mock = http.createServer((req, res) => {
     }
   });
 });
-mock.listen(18765, '127.0.0.1');
 
 const tmp = os.tmpdir();
-const fail = (msg) => { console.error('E2E_FAIL ' + msg); app.exit(1); };
+const fail = (msg) => { console.error('E2E_FAIL ' + msg); cleanupImgDir(); try { mock.close(); } catch {} app.exit(1); };
 
 app.whenReady().then(async () => {
+  await new Promise((resolve) => mock.listen(0, '127.0.0.1', resolve));
+  const mockPort = mock.address().port;
   const server = await startStaticServer();
   const port = server.address().port;
   const win = new BrowserWindow({
@@ -156,11 +206,13 @@ app.whenReady().then(async () => {
   const localeSrc = fs.readFileSync(path.join(__dirname, 'mmt-locale.js'), 'utf8');
   const voiceSrc = fs.readFileSync(path.join(__dirname, 'voice-extension.js'), 'utf8');
   const aiSrc = fs.readFileSync(path.join(__dirname, 'ai-extension.js'), 'utf8');
+  const featSrc = fs.readFileSync(path.join(__dirname, 'mmt-features.js'), 'utf8');
   win.webContents.on('dom-ready', async () => {
-    const fj = { name: 'ForJiang', avatar: '/__fj/avatar.jpg', url: 'https://forjiang.github.io',
+    const fj = { name: 'ForJiang', avatar: '/' + E2E_TOKEN + '/__fj/avatar.jpg', url: 'https://forjiang.github.io',
       version: 'ForJiang · v-test',
       contact: { email: 'jianghaoda.1@outlook.com', site: 'https://forjiang.github.io', bilibili: 'https://b23.tv/edD6tm9' } };
-    for (const s of [`window.__MMT_FJ = ${JSON.stringify(fj)};`, localeSrc, voiceSrc, aiSrc]) {
+    const preBoot = `window.__MMT_LOCALE = 'zh-CN'; window.__MMT_FJ = ${JSON.stringify(fj)};`;
+    for (const s of [preBoot, localeSrc, voiceSrc, aiSrc, featSrc]) {
       if (s) { try { await win.webContents.executeJavaScript(s); } catch {} }
     }
   });
@@ -172,6 +224,10 @@ app.whenReady().then(async () => {
         const img = await win.webContents.capturePage();
         fs.writeFileSync(path.join(tmp, name), img.toPNG());
       };
+      // Token 守卫断言：无 token 访问静态服务必须返回 403
+      const unauthStatus = await new Promise((resolve) => {
+        http.get(`http://127.0.0.1:${port}/index.html`, (r) => { r.resume(); resolve(r.statusCode); }).on('error', () => resolve(0));
+      });
       console.error('MARK initial-wait'); await win.webContents.executeJavaScript(`new Promise((r) => setTimeout(r, 2000))`);
       const voiceBtn = await win.webContents.executeJavaScript(`window.__mmtVoiceLoaded === true && !!document.getElementById('mmtv-engine')`);
 
@@ -202,33 +258,26 @@ app.whenReady().then(async () => {
           if (!item) return { opened: false };
           item.click();
           await wait(800);
-          // 发送一条消息，验证语音朗读按钮注入
           const input = document.getElementById('chat-input');
           input.value = '语音功能测试消息，你好呀！';
           Object.assign(window.mmtAi.settings, {
-            enabled: true, baseUrl: 'http://127.0.0.1:18765/v1', model: 'mock-chat',
-            visOn: false, // e2e 无视觉模型，关闭看图（视觉闭环由真机实测覆盖）
+            enabled: true, baseUrl: 'http://127.0.0.1:${mockPort}/v1', model: 'mock-chat',
+            temperature: 0,
+            visOn: false,
           });
           const st = window.__mmtChatState();
           localStorage.setItem('mmt_ai_persona_v1', JSON.stringify({ [st.id]: 'PERSONA-MARKER. You are a mock student.' }));
-          // 等 7B 预热完成（主进程启动 4 秒后触发，5.2GB 载入 GPU 需要十几秒）
-          for (let w = 0; w < 50; w++) {
-            try {
-              const res = await window.mmtVoiceBridge.request('http://127.0.0.1:11434/api/ps', { method: 'GET', timeoutMs: 3000 });
-              if (res.text && res.text.includes('7b')) break;
-              if (w % 5 === 0) console.log('WARMUP iter ' + w + ' text=' + String(res.text).slice(0, 80));
-            } catch {}
-            await wait(1000);
+          if (${REAL_OLLAMA ? 'true' : 'false'}) {
+            for (let w = 0; w < 50; w++) {
+              try {
+                const res = await window.mmtVoiceBridge.request('http://127.0.0.1:11434/api/ps', { method: 'GET', timeoutMs: 3000 });
+                if (res.text && res.text.includes('7b')) break;
+              } catch {}
+              await wait(1000);
+            }
           }
-          const diag = { sendType: typeof sendMessage, sendSrc: String(sendMessage).slice(0, 60), stId: (window.__mmtChatState() || {}).id || null, curBefore: null };
-          try { diag.curBefore = 'n/a-internal'; } catch {}
-          diag.inputBefore = document.getElementById('chat-input').value.slice(0, 20);
-          try { sendMessage(); diag.sendErr = ''; } catch (e) { diag.sendErr = String(e && e.message || e).slice(0, 80); }
-          diag.histAfter = (window.__mmtChatState() || { history: [] }).history.length;
-          diag.lastAfter = ((window.__mmtChatState() || { history: [] }).history.slice(-1)[0] || {}).role || 'none';
-          try { diag.chats99 = Object.keys(window.__mmtChatState ? {} : {}); } catch {}
-          diag.hasChatFn = typeof window.sendMessage;
-          window.__r2diag = diag;
+          const resolvedHoshinoSwim = window.mmtAi.resolvePersonaBase ? window.mmtAi.resolvePersonaBase({ id: '__none__', nameCn: '小鸟游星野（泳装）', name: '小鸟游星野（泳装）' }) : null;
+          sendMessage();
           let aiReply = null;
           let sayBtns = 0;
           for (let i = 0; i < 60; i++) {
@@ -240,9 +289,11 @@ app.whenReady().then(async () => {
             if (aiReply && sayBtns >= 1) break;
           }
           return {
-            diag: window.__r2diag,
             opened: document.getElementById('chat-page').style.display !== 'none',
             name: document.getElementById('chat-header-name').textContent,
+            stateNameNonEmpty: !!(st && st.name),
+            swimBuiltinMatched: !!(resolvedHoshinoSwim && resolvedHoshinoSwim.source === 'builtin' && resolvedHoshinoSwim.text.includes('阿拜多斯')),
+            tempZeroPreserved: window.mmtAi.settings.temperature === 0,
             sayBtns,
             aiReply,
             toast: document.querySelector('.mmt-ai-toast') ? document.querySelector('.mmt-ai-toast').textContent : '',
@@ -273,7 +324,8 @@ app.whenReady().then(async () => {
           openMoreSection('students');
           await wait(500);
           const voiceOpen = document.getElementById('more-students').classList.contains('active') && !!document.getElementById('mmtv-engine');
-          return { voicePanelOpen: voiceOpen };
+          const nativeCustomKept = !!document.getElementById('custom-student-name');
+          return { voicePanelOpen: voiceOpen, nativeCustomKept };
         })()
       `);
       if (r4.voicePanelOpen) await shot('momotalk_e2e_students.png');
@@ -285,22 +337,28 @@ app.whenReady().then(async () => {
           v2: window.mmtVoice.voiceFor('小花'),
         };
       })()`);
-      console.error('MARK aiOpen'); const aiOpen = await win.webContents.executeJavaScript(`(async () => {
+      console.error('MARK aiOpen'); const aiPanelRes = await win.webContents.executeJavaScript(`(async () => {
         openMoreSection('general');
         await new Promise((r) => setTimeout(r, 500));
-        return document.getElementById('more-general').classList.contains('active') && !!document.getElementById('mmta-url');
+        return {
+          aiOpen: document.getElementById('more-general').classList.contains('active') && !!document.getElementById('mmta-url'),
+          nativeBackupKept: !!document.getElementById('auto-backup-switch'),
+        };
       })()`);
+      const aiOpen = aiPanelRes.aiOpen;
+      if (aiOpen) await shot('momotalk_e2e_ai.png');
+
+      const samplePngB64 = makeTestPngBase64(16, 16);
       console.error('MARK imgReply');
-         const imgReply = await win.webContents.executeJavaScript(`(async () => {
+      const imgReply = await win.webContents.executeJavaScript(`(async () => {
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-        Object.assign(window.mmtAi.settings, { enabled: true, baseUrl: 'http://127.0.0.1:18765/v1', model: 'mock-chat', visOn: false });
-        const b64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+        Object.assign(window.mmtAi.settings, { enabled: true, baseUrl: 'http://127.0.0.1:${mockPort}/v1', model: 'mock-chat', visOn: false });
+        const b64 = ${JSON.stringify(samplePngB64)};
         const url = await window.mmtImages.save('data:image/png;base64,' + b64);
         if (!url) return { ok: false, why: 'seed save failed' };
         switchToList(); await wait(300);
         const it = document.querySelector('.contact-item'); if (!it) return { ok: false, why: 'no contact' };
         it.click(); await wait(500);
-        const n0 = document.querySelectorAll('.msg-box').length;
         const i = document.getElementById('chat-input'); i.value = '发张图给我看看';
         window.sendMessage();
         let img = null, txt = null;
@@ -325,7 +383,6 @@ app.whenReady().then(async () => {
         switchToList(); await wait(300);
         const it = document.querySelector('.contact-item'); if (!it) return { ok: false, why: 'no contact' };
         it.click(); await wait(600);
-        // v8:AI 回复可能与最后一个学生 box 合并(box 数不变),用扁平消息数判定
         const st0 = window.__mmtChatState(); const n0 = st0 ? st0.count : 0;
         document.getElementById('chat-header-avatar').click();
         let replied = null;
@@ -340,7 +397,6 @@ app.whenReady().then(async () => {
         }
         return { ok: !!replied, reply: replied };
       })()`);
-      if (aiOpen) await shot('momotalk_e2e_ai.png');
 
       const r5 = await win.webContents.executeJavaScript(`
         (async () => {
@@ -350,13 +406,16 @@ app.whenReady().then(async () => {
         })()
       `);
       clearTimeout(timer);
-      const ok = voiceBtn && r1.added && r2.opened && r2.sayBtns >= 1 && r3.moreVisible && r2.aiReply;
-      const okAll = ok && r3.hasEntries && r4.voicePanelOpen && aiOpen && r5.hasEnc && r5.roundtrip && vm.rows >= 1 && avatarGen.ok === true && imgReply.ok === true;
-      if (okAll) { console.log('E2E_OK ' + JSON.stringify({ entries: r3, voice: r4, aiPanel: aiOpen, safe: r5, voiceMap: vm, avatarGen, imgReply })); app.exit(0); }
-      else fail(JSON.stringify({ voiceBtn, add: r1, chat: r2, more: r3, voicePanel: r4, aiPanel: aiOpen, safe: r5, vm, avatarGen, imgReply }));
+      cleanupImgDir();
+      try { mock.close(); server.close(); } catch {}
+      const ok = unauthStatus === 403 && voiceBtn && r1.added && r2.opened && r2.stateNameNonEmpty && r2.swimBuiltinMatched && r2.tempZeroPreserved && r2.sayBtns >= 1 && r3.moreVisible && r2.aiReply;
+      const okAll = ok && r3.hasEntries && r4.voicePanelOpen && r4.nativeCustomKept && aiOpen && aiPanelRes.nativeBackupKept && r5.hasEnc && r5.roundtrip && vm.rows >= 1 && avatarGen.ok === true && imgReply.ok === true;
+      if (okAll) { console.log('E2E_OK ' + JSON.stringify({ unauthStatus, entries: r3, voice: r4, aiPanel: aiPanelRes, safe: r5, voiceMap: vm, avatarGen, imgReply })); app.exit(0); }
+      else fail(JSON.stringify({ unauthStatus, voiceBtn, add: r1, chat: r2, more: r3, voicePanel: r4, aiPanel: aiPanelRes, safe: r5, vm, avatarGen, imgReply }));
     } catch (err) { clearTimeout(timer); fail(String(err)); }
   });
-  win.loadURL(`http://127.0.0.1:${port}/index.html`);
+  win.loadURL(`http://127.0.0.1:${port}/${E2E_TOKEN}/index.html`);
 });
 
+app.on('will-quit', cleanupImgDir);
 app.on('window-all-closed', () => app.exit(0));

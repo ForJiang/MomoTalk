@@ -85,58 +85,134 @@
     } catch {}
   }
   fixEmojiUrls();
-  setTimeout(fixEmojiUrls, 800);
+  if (typeof chats === 'undefined') setTimeout(fixEmojiUrls, 800);
 
   function state() { return window.__mmtChatState && window.__mmtChatState(); }
 
-  // ── 新电脑部署指南:软件内预览浮层(不依赖第三方查看器) ──
+  // ── 新电脑部署指南:软件内预览浮层(支持四语 + 相对路径 ./docs/deploy-guide.pdf) ──
+  const GUIDE_LABELS = {
+    'zh-CN': {
+      title: '新电脑部署指南',
+      overviewH: '一分钟总览',
+      overviewP: 'MomoTalk 的本地智能功能（聊天回复、图片识别、克隆语音）可配合本机服务使用：Ollama（聊天与视觉模型）与 voice-studio（语音合成）；也可直接在通用设置中填写云端 OpenAI 兼容 API。',
+      rowA1: 'A 迁移包（推荐）', rowA2: '旧电脑生成迁移包（含 voice-studio 全套与模型），新电脑一键部署', rowA3: '有旧电脑、想完全一致',
+      rowB1: 'B 全新下载', rowB2: '一键脚本自动安装 Ollama、下载模型、部署语音服务（需网络）', rowB3: '没有旧电脑或想全新安装',
+      methodAH: '方式 A：迁移包（推荐）',
+      methodA: ['1. 在旧电脑：双击 make-migration-pack.command，自动打包 voice-studio 全套（含 GPT-SoVITS/RVC 模型）、Ollama 模型与安装包。', '2. 把整个 setup 文件夹拷到新电脑（U 盘/移动硬盘）。', '3. 在新电脑：双击 setup-momotalk.command，自动完成服务部署与模型安装。', '4. 双击 MomoTalk 安装包，打开即用。'],
+      winH: 'Windows 用户',
+      winP: '使用 setup-momotalk.bat（部署）与 make-migration-pack.bat（迁移包），流程同上。',
+      methodBH: '方式 B：全新下载',
+      methodB: ['1. 运行 setup-momotalk 脚本：安装 Ollama、拉取聊天模型与视觉模型、部署 voice-studio 运行环境。', '2. 启动语音与 AI 服务并完成就绪检查（聊天/视觉/语音）。', '3. 安装 MomoTalk，打开即用。'],
+      dailyH: '日常使用',
+      daily: ['聊天：发消息 AI 自动回复；点学生头像重新生成；发图会先识别图片内容再回复。', '语音：点消息旁的小喇叭，学生音色朗读；语音设置里可切 GPT-SoVITS / RVC 变声引擎。', '创作：聊天页顶部「播放」可做动画回放；更多面板可发回复框、好感故事、旁白；Demo 模式可手动扮演师生双方。', '语言：简/繁/EN/日 四语切换，学生名字同步官方译名。', '备份：菜单 文件 → 备份数据（Ctrl/Cmd+Shift+B），自选保存位置；换电脑导入备份即可。'],
+      faqH: '常见问题',
+      faqs: [['首句语音等待很久', '语音服务冷启动加载模型，30–60 秒属正常'], ['AI 首次回复慢', '聊天模型按需加载，约 10–20 秒'], ['图片识别无反应', '本地视觉模型按需加载，或在设置填写支持视觉的云端接口'], ['想换 AI 模型', '通用设置 → 模型下拉选择，或接云端 API'], ['语音没有声音', '语音设置 → 检测服务；未启用本地服务时自动回退系统 TTS']],
+      tip: '所有数据只存在本机 · ForJiang © 2026', pdf: '下载 PDF 版', pdfName: 'MomoTalk-部署指南.pdf', ok: '我知道了',
+    },
+    'zh-TW': {
+      title: '新電腦部署指南',
+      overviewH: '一分鐘總覽',
+      overviewP: 'MomoTalk 的本機智慧功能（聊天回覆、圖片識別、克隆語音）可搭配 Ollama 與 voice-studio 使用；也可直接在通用設定填寫雲端 OpenAI 相容 API。',
+      rowA1: 'A 遷移包（推薦）', rowA2: '舊電腦產生遷移包（含 voice-studio 全套與模型），新電腦一鍵部署', rowA3: '有舊電腦、想完全一致',
+      rowB1: 'B 全新下載', rowB2: '一鍵腳本自動安裝 Ollama、下載模型、部署語音服務（需網路）', rowB3: '沒有舊電腦或想全新安裝',
+      methodAH: '方式 A：遷移包（推薦）',
+      methodA: ['1. 在舊電腦執行 make-migration-pack，打包 voice-studio、Ollama 模型與安裝包。', '2. 將 setup 資料夾複製到新電腦。', '3. 在新電腦執行 setup-momotalk 完成部署，安裝 MomoTalk 即可使用。'],
+      winH: 'Windows 使用者',
+      winP: '使用 setup-momotalk.bat 與 make-migration-pack.bat，流程相同。',
+      methodBH: '方式 B：全新下載',
+      methodB: ['1. 執行 setup-momotalk 安裝 Ollama 與所需模型。', '2. 啟動語音與 AI 服務並完成就緒檢查。', '3. 安裝 MomoTalk，開啟即用。'],
+      dailyH: '日常使用',
+      daily: ['聊天：發訊息 AI 自動回覆；點學生頭像重新生成；發圖會先辨識圖片再回覆。', '語音：點訊息旁喇叭圖示朗讀；語音設定可切換 GPT-SoVITS / RVC 引擎。', '創作：Demo 模式可手動扮演師生雙方。', '備份：檔案 → 備份資料，自選儲存位置。'],
+      faqH: '常見問題',
+      faqs: [['首句語音等待很久', '語音服務冷啟動載入模型，30–60 秒屬正常'], ['想換 AI 模型', '通用設定 → 模型下拉選擇，或填寫雲端 API']],
+      tip: '所有資料僅儲存在本機 · ForJiang © 2026', pdf: '下載 PDF 版', pdfName: 'MomoTalk-部署指南.pdf', ok: '我知道了',
+    },
+    en: {
+      title: 'Desktop Setup Guide',
+      overviewH: 'Overview',
+      overviewP: 'MomoTalk can run completely offline with local Ollama (chat & vision) + voice-studio (TTS/cloning), or connect to any OpenAI-compatible cloud API from General Settings.',
+      rowA1: 'Option A · Migration Pack', rowA2: 'Export your existing models & voice-studio setup to deploy cleanly on a new machine', rowA3: 'Moving from an existing PC/Mac',
+      rowB1: 'Option B · Fresh Install', rowB2: 'Install Ollama, pull chat/vision models, and optionally set up voice-studio', rowB3: 'Setting up from scratch',
+      methodAH: 'Option A: Migration Pack',
+      methodA: ['1. Run make-migration-pack on your old computer to bundle voice-studio, models, and installers.', '2. Copy the setup folder to your new machine.', '3. Run setup-momotalk on the new machine and install MomoTalk.'],
+      winH: 'Windows Users',
+      winP: 'Use setup-momotalk.bat and make-migration-pack.bat for the same workflow.',
+      methodBH: 'Option B: Fresh Setup',
+      methodB: ['1. Install Ollama and pull a chat model plus a vision model (e.g. qwen2.5:7b / qwen2.5vl:3b), or configure a cloud endpoint.', '2. Start local services if desired and verify connectivity in Settings.', '3. Launch MomoTalk Desktop.'],
+      dailyH: 'Daily Tips',
+      daily: ['Chat: AI replies automatically when enabled; click a student avatar to regenerate.', 'Voice: Click the speaker icon beside student bubbles; switch engines in Voice settings.', 'Backup: File → Back Up Data exports your chats and settings locally.'],
+      faqH: 'FAQ',
+      faqs: [['Slow first voice/reply', 'Initial model cold-load may take 10–60s locally'], ['Change AI / Vision URL', 'General Settings → API URL / Vision API URL']],
+      tip: 'All data stays on your device · ForJiang © 2026', pdf: 'Download PDF', pdfName: 'MomoTalk-Setup-Guide.pdf', ok: 'Got it',
+    },
+    ja: {
+      title: 'セットアップガイド',
+      overviewH: '概要',
+      overviewP: 'MomoTalk はローカルの Ollama（チャット／視覚）や voice-studio と連携できるほか、一般設定で OpenAI 互換のクラウド API も利用できます。',
+      rowA1: 'A 移行パック', rowA2: '既存の環境・モデルをまとめて新しい PC に移行します', rowA3: '旧環境がある場合',
+      rowB1: 'B 新規インストール', rowB2: 'Ollama の導入とモデル取得、必要に応じて音声サービスを構築します', rowB3: '新規セットアップ',
+      methodAH: '方法 A：移行パック',
+      methodA: ['1. 旧 PC で make-migration-pack を実行し、環境をパッケージ化します。', '2. setup フォルダを新しい PC にコピーして setup-momotalk を実行します。'],
+      winH: 'Windows ユーザー',
+      winP: 'setup-momotalk.bat / make-migration-pack.bat を使用します。',
+      methodBH: '方法 B：新規セットアップ',
+      methodB: ['1. Ollama を導入してモデルを取得するか、一般設定でクラウド API を設定します。', '2. 必要に応じて音声サービスを起動し、設定画面で接続確認を行います。'],
+      dailyH: '使い方のヒント',
+      daily: ['チャット：AI が自動返信します。生徒アバターをクリックすると再生成できます。', '音声：吹き出し横のスピーカーで再生、音声設定でエンジンを切り替えられます。'],
+      faqH: 'よくある質問',
+      faqs: [['初回の応答や音声が遅い', 'ローカルモデルの初回ロードには 10〜60 秒かかる場合があります'], ['AI / 画像認識先を変えたい', '一般設定の API URL / Vision URL から変更できます']],
+      tip: 'データはすべてローカル保存 · ForJiang © 2026', pdf: 'PDF をダウンロード', pdfName: 'MomoTalk-Setup-Guide.pdf', ok: '閉じる',
+    },
+  };
   function showDeployGuide() {
     let ov = document.getElementById('mmt-deploy-overlay');
     if (ov) { ov.style.display = 'flex'; return; }
+    const G = GUIDE_LABELS[window.__MMT_LOCALE] || GUIDE_LABELS['zh-CN'];
     ov = document.createElement('div');
     ov.id = 'mmt-deploy-overlay';
     ov.innerHTML = `
       <div class="dg-win">
-        <div class="dg-head"><span>新电脑部署指南</span><button class="dg-close">✕</button></div>
+        <div class="dg-head"><span></span><button class="dg-close" type="button">✕</button></div>
         <div class="dg-body">
-          <div class="dg-h">一分钟总览</div>
-          <div class="dg-p">MomoTalk 的全部智能功能(聊天回复、图片识别、克隆语音)都依赖本机服务:Ollama(聊天与视觉模型)与 voice-studio(语音合成)。在新电脑上把它们部署好,再安装 MomoTalk 本体即可开箱即用。</div>
-          <div class="dg-row"><div class="dg-c1">A 迁移包(推荐)</div><div class="dg-c2">旧电脑生成迁移包(约 25GB,含 voice-studio 全套与模型),新电脑一键部署</div><div class="dg-c3">有旧电脑、想完全一致</div></div>
-          <div class="dg-row alt"><div class="dg-c1">B 全新下载</div><div class="dg-c2">一键脚本自动安装 Ollama、下载模型、部署语音服务(需网络)</div><div class="dg-c3">没有旧电脑或想全新安装</div></div>
-          <div class="dg-h">方式 A:迁移包(推荐)</div>
-          <div class="dg-p">1. 在旧电脑:双击 make-migration-pack.command,自动打包 voice-studio 全套(含 GPT-SoVITS/RVC 模型)、Ollama 模型与安装包。</div>
-          <div class="dg-p">2. 把整个 setup 文件夹拷到新电脑(U 盘/移动硬盘)。</div>
-          <div class="dg-p">3. 在新电脑:双击 setup-momotalk.command,自动完成服务部署与模型安装。</div>
-          <div class="dg-p">4. 双击 MomoTalk 安装包,拖入 Applications,打开即用。</div>
-          <div class="dg-h">Windows 用户</div>
-          <div class="dg-p">使用 setup-momotalk.bat(部署)与 make-migration-pack.bat(迁移包),流程同上;语音服务写入注册表开机自启。Windows 版为首次适配版本,遇到问题欢迎反馈。</div>
-          <div class="dg-h">方式 B:全新下载</div>
-          <div class="dg-p">1. 双击 setup-momotalk.command:自动安装 Ollama(GitHub 加速)、从 ModelScope 下载聊天模型 qwen2.5:7b 与视觉模型 qwen2.5vl:3b、部署 voice-studio 并配置运行环境(首次约 10 分钟)。</div>
-          <div class="dg-p">2. 自动安装语音服务开机自启,并做三项就绪校验(聊天/视觉/语音)。</div>
-          <div class="dg-p">3. 安装 MomoTalk,打开即用。</div>
-          <div class="dg-h">日常使用</div>
-          <div class="dg-p">聊天:发消息 AI 自动回复;点学生头像重新生成;发图 AI 会先看图再回复。</div>
-          <div class="dg-p">语音:点消息旁的小喇叭,学生的克隆音色读出来;语音设置里可切 RVC 变声引擎。</div>
-          <div class="dg-p">创作:聊天页顶部「播放」可把聊天记录做成动画回放;更多面板可发回复框、好感故事、旁白;开启 Demo 模式可手动扮演师生双方。</div>
-          <div class="dg-p">语言:简/繁/EN/日 四语切换,学生名字同步官方译名。</div>
-          <div class="dg-p">备份:菜单 文件 → 备份数据(⌘⇧B),自选保存位置;换电脑导入备份即可。</div>
-          <div class="dg-h">常见问题</div>
-          <div class="dg-row"><div class="dg-c1">首句语音等待很久</div><div class="dg-c2">语音服务冷启动加载模型,30–60 秒属正常</div></div>
-          <div class="dg-row alt"><div class="dg-c1">AI 首次回复慢</div><div class="dg-c2">聊天模型按需加载,约 10–20 秒</div></div>
-          <div class="dg-row"><div class="dg-c1">图片识别无反应</div><div class="dg-c2">视觉模型按需加载,发图后稍等片刻</div></div>
-          <div class="dg-row alt"><div class="dg-c1">想换 AI 模型</div><div class="dg-c2">通用设置 → 模型下拉选择,或接云端 API</div></div>
-          <div class="dg-row"><div class="dg-c1">语音没有声音</div><div class="dg-c2">语音设置 → 检测服务;确认开机后语音服务已就绪(约 1 分钟)</div></div>
-          <div class="dg-tip">所有数据只存在本机 · ForJiang © 2026</div>
+          <div class="dg-h" id="dg-ov-h"></div><div class="dg-p" id="dg-ov-p"></div>
+          <div class="dg-row"><div class="dg-c1" id="dg-ra1"></div><div class="dg-c2" id="dg-ra2"></div><div class="dg-c3" id="dg-ra3"></div></div>
+          <div class="dg-row alt"><div class="dg-c1" id="dg-rb1"></div><div class="dg-c2" id="dg-rb2"></div><div class="dg-c3" id="dg-rb3"></div></div>
+          <div id="dg-dyn"></div>
+          <div class="dg-tip" id="dg-tip"></div>
         </div>
-        <div class="dg-foot"><button class="dg-pdf">下载 PDF 版</button><button class="dg-ok">我知道了</button></div>
+        <div class="dg-foot"><button class="dg-pdf" type="button"></button><button class="dg-ok" type="button"></button></div>
       </div>`;
+    ov.querySelector('.dg-head span').textContent = G.title;
+    ov.querySelector('#dg-ov-h').textContent = G.overviewH;
+    ov.querySelector('#dg-ov-p').textContent = G.overviewP;
+    ov.querySelector('#dg-ra1').textContent = G.rowA1; ov.querySelector('#dg-ra2').textContent = G.rowA2; ov.querySelector('#dg-ra3').textContent = G.rowA3;
+    ov.querySelector('#dg-rb1').textContent = G.rowB1; ov.querySelector('#dg-rb2').textContent = G.rowB2; ov.querySelector('#dg-rb3').textContent = G.rowB3;
+    const dyn = ov.querySelector('#dg-dyn');
+    const addSec = (heading, paras) => {
+      const h = document.createElement('div'); h.className = 'dg-h'; h.textContent = heading; dyn.appendChild(h);
+      paras.forEach((t) => { const p = document.createElement('div'); p.className = 'dg-p'; p.textContent = t; dyn.appendChild(p); });
+    };
+    addSec(G.methodAH, G.methodA);
+    addSec(G.winH, [G.winP]);
+    addSec(G.methodBH, G.methodB);
+    addSec(G.dailyH, G.daily);
+    const fh = document.createElement('div'); fh.className = 'dg-h'; fh.textContent = G.faqH; dyn.appendChild(fh);
+    G.faqs.forEach(([q, a], idx) => {
+      const r = document.createElement('div'); r.className = 'dg-row' + (idx % 2 ? ' alt' : '');
+      const c1 = document.createElement('div'); c1.className = 'dg-c1'; c1.textContent = q;
+      const c2 = document.createElement('div'); c2.className = 'dg-c2'; c2.textContent = a;
+      r.append(c1, c2); dyn.appendChild(r);
+    });
+    ov.querySelector('#dg-tip').textContent = G.tip;
+    ov.querySelector('.dg-pdf').textContent = G.pdf;
+    ov.querySelector('.dg-ok').textContent = G.ok;
     document.body.appendChild(ov);
     ov.querySelector('.dg-close').onclick = () => { ov.style.display = 'none'; };
     ov.querySelector('.dg-ok').onclick = () => { ov.style.display = 'none'; };
     ov.querySelector('.dg-pdf').onclick = () => {
       const a = document.createElement('a');
-      a.href = '/docs/deploy-guide.pdf';
-      a.download = 'MomoTalk-部署指南.pdf';
+      a.href = './docs/deploy-guide.pdf';
+      a.download = G.pdfName || 'MomoTalk-Deploy-Guide.pdf';
       document.body.appendChild(a); a.click(); a.remove();
     };
     ov.addEventListener('click', (e) => { if (e.target === ov) ov.style.display = 'none'; });
@@ -144,12 +220,43 @@
 
   // ── 上游瓷贴栏追加:清空聊天 + 部署指南(表情/图片/回复框/好感故事/旁白为上游原生) ──
   const TILE_LABELS = {
-    'zh-CN': { clear: '清空聊天', guide: '部署指南' },
-    'zh-TW': { clear: '清空聊天', guide: '部署指南' },
-    en: { clear: 'Clear Chat', guide: 'Setup Guide' },
-    ja: { clear: '履歴消去', guide: 'セットアップ' },
+    'zh-CN': { clear: '清空聊天', clearAsk: '确定要清空当前聊天记录吗？', cancel: '取消', confirm: '确定清空', guide: '部署指南' },
+    'zh-TW': { clear: '清空聊天', clearAsk: '確定要清空目前聊天紀錄嗎？', cancel: '取消', confirm: '確定清空', guide: '部署指南' },
+    en: { clear: 'Clear Chat', clearAsk: 'Clear all messages in the current chat?', cancel: 'Cancel', confirm: 'Clear', guide: 'Setup Guide' },
+    ja: { clear: '履歴消去', clearAsk: '現在のチャット履歴をすべて削除しますか？', cancel: 'キャンセル', confirm: '消去する', guide: 'セットアップ' },
   };
   const TL = TILE_LABELS[window.__MMT_LOCALE] || TILE_LABELS['zh-CN'];
+  function openClearFallbackModal(st) {
+    document.getElementById('mmt-clear-overlay')?.remove();
+    const ov = document.createElement('div');
+    ov.id = 'mmt-clear-overlay';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(43,34,48,.55);z-index:9002;display:flex;align-items:center;justify-content:center;padding:18px;';
+    const win = document.createElement('div');
+    win.style.cssText = 'background:#fff;border-radius:14px;width:100%;max-width:320px;overflow:hidden;box-shadow:0 18px 50px rgba(40,20,30,.3);';
+    const hd = document.createElement('div');
+    hd.style.cssText = 'padding:12px 16px;background:#e56d84;color:#fff;font-weight:600;font-size:14px;';
+    hd.textContent = TL.clear;
+    const bd = document.createElement('div');
+    bd.style.cssText = 'padding:16px;font-size:13px;color:#3a3040;line-height:1.6;';
+    bd.textContent = TL.clearAsk;
+    const ft = document.createElement('div');
+    ft.style.cssText = 'display:flex;gap:8px;padding:10px 16px 14px;';
+    const btnCancel = document.createElement('button');
+    btnCancel.type = 'button'; btnCancel.className = 'mmt-clear-cancel';
+    btnCancel.style.cssText = 'flex:1;padding:8px 0;border-radius:9px;border:1px solid #f0c9d4;background:#fff;color:#5a5060;font-size:13px;cursor:pointer;';
+    btnCancel.textContent = TL.cancel;
+    const btnOk = document.createElement('button');
+    btnOk.type = 'button'; btnOk.className = 'mmt-clear-confirm';
+    btnOk.style.cssText = 'flex:1;padding:8px 0;border-radius:9px;border:none;background:#d9534f;color:#fff;font-weight:600;font-size:13px;cursor:pointer;';
+    btnOk.textContent = TL.confirm;
+    btnCancel.onclick = () => ov.remove();
+    btnOk.onclick = () => { ov.remove(); try { st.clearChat(); } catch {} };
+    ov.addEventListener('click', (e) => { if (e.target === ov) ov.remove(); });
+    ft.append(btnCancel, btnOk);
+    win.append(hd, bd, ft);
+    ov.appendChild(win);
+    document.body.appendChild(ov);
+  }
   function buildFeatureTiles() {
     const tiles = document.getElementById('more-tiles');
     if (!tiles || document.getElementById('mmt-tile-clear')) return;
@@ -168,11 +275,7 @@
       const trig = document.getElementById('mmt-clear-chat');
       if (trig) { trig.click(); return; }
       const st = state();
-      if (st && st.id != null && window.showModal) {
-        window.showModal(TL.clear, '<div style="font-size:13px;color:#666;">' + TL.clear + '?', []);
-        st.clearChat();
-        window.closeModal();
-      }
+      if (st && st.id != null) openClearFallbackModal(st);
     });
     const guideBtn = mk('mmt-tile-guide', TL.guide,
       '<svg viewBox="0 0 24 24" fill="none" stroke="#7a8aa0" stroke-width="1.7"><path d="M12 6.5c-1.6-1.3-3.8-2-6-2v13c2.2 0 4.4.7 6 2 1.6-1.3 3.8-2 6-2v-13c-2.2 0-4.4.7-6 2z"/><path d="M12 6.5v13"/></svg>');
@@ -220,8 +323,17 @@
     en: { title: 'Change My Avatar', pick: 'Choose Image', clear: 'Remove Avatar', done: 'Done', none: 'Not set (Sensei messages show no avatar)', saved: 'My avatar updated', cleared: 'My avatar removed', fail: 'Failed to save avatar' },
     ja: { title: '自分のアイコン変更', pick: '画像を選択', clear: 'アイコン削除', done: '完了', none: '未設定（先生のメッセージに表示されません）', saved: 'アイコンを更新しました', cleared: 'アイコンを削除しました', fail: 'アイコンの保存に失敗しました' },
   };
+  function isSafeAvatarUrl(u) {
+    if (typeof u !== 'string' || !u) return false;
+    return /^(?:data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+|\.\/u\/[A-Za-z0-9._-]+\.(?:png|jpe?g|gif|webp))$/i.test(u.trim());
+  }
   function myAvatarLabels() { return MYAV_LABELS[window.__MMT_LOCALE] || MYAV_LABELS['zh-CN']; }
-  function myAvatarGet() { try { return localStorage.getItem(MYAV_KEY) || ''; } catch { return ''; } }
+  function myAvatarGet() {
+    try {
+      const raw = localStorage.getItem(MYAV_KEY) || '';
+      return isSafeAvatarUrl(raw) ? raw.trim() : '';
+    } catch { return ''; }
+  }
   // 头像显隐开关:更多页「显示我的头像」控制(默认显示)
   const MYAV_SHOW_LS = 'mmt_sensei_avatar_show_v1';
   function myAvatarShow() { try { return localStorage.getItem(MYAV_SHOW_LS) !== '0'; } catch { return true; } }
@@ -247,9 +359,14 @@
   function applyMyAvatar(dataUrl) {
     return new Promise((resolve) => {
       if (!dataUrl) { try { localStorage.removeItem(MYAV_KEY); } catch {} resolve(''); return; }
+      if (!isSafeAvatarUrl(dataUrl)) { resolve(''); return; }
       // 压缩到 256px 再存,避免 localStorage 膨胀(复用上游 compressImage)
       if (typeof window.compressImage === 'function') {
-        window.compressImage(dataUrl, 256, 0.85).then((small) => { try { localStorage.setItem(MYAV_KEY, small); } catch {} resolve(small); }).catch(() => { try { localStorage.setItem(MYAV_KEY, dataUrl); } catch {} resolve(dataUrl); });
+        window.compressImage(dataUrl, 256, 0.85).then((small) => {
+          const safe = isSafeAvatarUrl(small) ? small : (isSafeAvatarUrl(dataUrl) ? dataUrl : '');
+          if (safe) { try { localStorage.setItem(MYAV_KEY, safe); } catch {} }
+          resolve(safe);
+        }).catch(() => { try { localStorage.setItem(MYAV_KEY, dataUrl); } catch {} resolve(dataUrl); });
       } else { try { localStorage.setItem(MYAV_KEY, dataUrl); } catch {} resolve(dataUrl); }
     });
   }
@@ -261,17 +378,35 @@
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(43,34,48,.55);z-index:9001;display:flex;align-items:center;justify-content:center;padding:18px;';
     ov.innerHTML = `
       <div style="background:#fff;border-radius:16px;width:100%;max-width:360px;overflow:hidden;box-shadow:0 18px 50px rgba(40,20,30,.3);">
-        <div style="padding:12px 16px;background:#e56d84;color:#fff;font-weight:600;font-size:15px;">${L.title}</div>
+        <div class="mmt-myav-title" style="padding:12px 16px;background:#e56d84;color:#fff;font-weight:600;font-size:15px;"></div>
         <div style="padding:18px 16px;display:flex;flex-direction:column;align-items:center;gap:12px;">
-          <img class="mmt-myav-preview" src="${cur}" alt="" style="width:72px;height:72px;border-radius:16px;object-fit:cover;background:#f4f6f9;${cur ? '' : 'display:none;'}">
-          <div class="mmt-myav-none" style="font-size:12px;color:#8a7a83;${cur ? 'display:none;' : ''}">${L.none}</div>
+          <img class="mmt-myav-preview" alt="" style="width:72px;height:72px;border-radius:16px;object-fit:cover;background:#f4f6f9;">
+          <div class="mmt-myav-none" style="font-size:12px;color:#8a7a83;"></div>
           <div style="display:flex;gap:10px;width:100%;">
-            <button class="mmt-myav-pick" style="flex:1;padding:9px 0;border-radius:10px;border:1px solid #f0c9d4;background:#fdf0f3;color:#e56d84;font-weight:600;font-size:13px;cursor:pointer;">${L.pick}</button>
-            <button class="mmt-myav-clear" style="flex:1;padding:9px 0;border-radius:10px;border:1px solid #f0c9d4;background:#fff;color:#d9534f;font-size:13px;cursor:pointer;${cur ? '' : 'display:none;'}">${L.clear}</button>
+            <button type="button" class="mmt-myav-pick" style="flex:1;padding:9px 0;border-radius:10px;border:1px solid #f0c9d4;background:#fdf0f3;color:#e56d84;font-weight:600;font-size:13px;cursor:pointer;"></button>
+            <button type="button" class="mmt-myav-clear" style="flex:1;padding:9px 0;border-radius:10px;border:1px solid #f0c9d4;background:#fff;color:#d9534f;font-size:13px;cursor:pointer;"></button>
           </div>
         </div>
-        <div style="padding:10px 16px 14px;"><button class="mmt-myav-done" style="width:100%;padding:9px 0;border-radius:10px;border:none;background:#e56d84;color:#fff;font-weight:600;font-size:13px;cursor:pointer;">${L.done}</button></div>
+        <div style="padding:10px 16px 14px;"><button type="button" class="mmt-myav-done" style="width:100%;padding:9px 0;border-radius:10px;border:none;background:#e56d84;color:#fff;font-weight:600;font-size:13px;cursor:pointer;"></button></div>
       </div>`;
+    ov.querySelector('.mmt-myav-title').textContent = L.title;
+    ov.querySelector('.mmt-myav-none').textContent = L.none;
+    ov.querySelector('.mmt-myav-pick').textContent = L.pick;
+    ov.querySelector('.mmt-myav-clear').textContent = L.clear;
+    ov.querySelector('.mmt-myav-done').textContent = L.done;
+    const pv = ov.querySelector('.mmt-myav-preview');
+    const noneEl = ov.querySelector('.mmt-myav-none');
+    const clearEl = ov.querySelector('.mmt-myav-clear');
+    if (cur) {
+      pv.src = cur;
+      pv.style.display = '';
+      noneEl.style.display = 'none';
+      clearEl.style.display = '';
+    } else {
+      pv.style.display = 'none';
+      noneEl.style.display = '';
+      clearEl.style.display = 'none';
+    }
     document.body.appendChild(ov);
     const close = () => ov.remove();
     ov.querySelector('.mmt-myav-done').onclick = close;
@@ -290,10 +425,9 @@
         reader.onload = async () => {
           const small = await applyMyAvatar(String(reader.result));
           if (!small) { toast(L.fail, false); return; }
-          const pv = ov.querySelector('.mmt-myav-preview');
           pv.src = small; pv.style.display = '';
-          ov.querySelector('.mmt-myav-none').style.display = 'none';
-          ov.querySelector('.mmt-myav-clear').style.display = '';
+          noneEl.style.display = 'none';
+          clearEl.style.display = '';
           decorateSenseiAvatars();
           toast(L.saved, true);
         };
@@ -303,20 +437,22 @@
     };
     ov.querySelector('.mmt-myav-clear').onclick = async () => {
       await applyMyAvatar('');
-      ov.querySelector('.mmt-myav-preview').style.display = 'none';
-      ov.querySelector('.mmt-myav-none').style.display = '';
-      ov.querySelector('.mmt-myav-clear').style.display = 'none';
+      pv.removeAttribute('src');
+      pv.style.display = 'none';
+      noneEl.style.display = '';
+      clearEl.style.display = 'none';
       decorateSenseiAvatars();
       toast(L.cleared, true);
     };
   }
-  // 老师消息头像渲染:任何 .msg-box.sensei 出现(主渲染/播放动画/编辑刷新)都补头像
+  // 老师消息头像渲染:优先监听 #chat-content，任何 .msg-box.sensei 出现都补头像
   let myavScheduled = false;
-  new MutationObserver(() => {
+  const myavObs = new MutationObserver(() => {
     if (myavScheduled) return;
     myavScheduled = true;
     requestAnimationFrame(() => { myavScheduled = false; try { decorateSenseiAvatars(); } catch {} });
-  }).observe(document.body, { childList: true, subtree: true });
+  });
+  myavObs.observe(document.getElementById('chat-content') || document.body, { childList: true, subtree: true });
   const myavCss = document.createElement('style');
   myavCss.textContent = `
     .mmt-sensei-avatar{width:40px;height:40px;border-radius:50%;object-fit:cover;flex:none;align-self:flex-end;background:#dfe7ef;border:1px solid rgba(0,0,0,.04);}
@@ -369,20 +505,67 @@
   // 示例学生未花:开启时若无则添加;关闭时保留学生与聊天(避免误删用户在体验中写的内容)
   const DEMO_LS = 'mmt_demo_mode_v1';
   const DEMO_STUDENT_CN = '圣园未花';
+  const DEMO_LABELS = {
+    'zh-CN': {
+      seed1: '未花，今天也超级可爱呢。',
+      seed2: '诶嘿嘿☆ 那是当然的！不愧是未花大人！',
+      replyTitle: '回复',
+      replyOpts: ['周末一起去逛街吧。', '下次再说吧。'],
+      seed3: '锵锵～☆ 已经决定和老师逛街了！输入框直接打字，或点上方「播放」看动画哦～',
+      onToast: 'Demo 模式已开启（无 AI，可手动扮演师生双方，支持回复框/旁白/播放）',
+      offToast: '已退出 Demo 模式（示例学生与聊天记录已保留，可长按联系人删除）',
+      errToast: 'Demo 模式切换失败: ',
+    },
+    'zh-TW': {
+      seed1: '未花，今天也超級可愛呢。',
+      seed2: '欸嘿嘿☆ 那是當然的！不愧是未花大人！',
+      replyTitle: '回覆',
+      replyOpts: ['週末一起去逛街吧。', '下次再說吧。'],
+      seed3: '鏘鏘～☆ 已經決定和老師逛街了！輸入框直接打字，或點上方「播放」看動畫哦～',
+      onToast: 'Demo 模式已開啟（無 AI，可手動扮演師生雙方，支援回覆框/旁白/播放）',
+      offToast: '已退出 Demo 模式（範例學生與聊天紀錄已保留，可長按聯絡人刪除）',
+      errToast: 'Demo 模式切換失敗: ',
+    },
+    en: {
+      seed1: 'Mika, you look super cute today too.',
+      seed2: 'Ehehe☆ Of course! That’s Lady Mika for you!',
+      replyTitle: 'Reply',
+      replyOpts: ['Let’s go shopping together this weekend.', 'Maybe next time.'],
+      seed3: 'Ta-da~☆ Shopping date with Sensei confirmed! Type below or tap Play at the top for playback!',
+      onToast: 'Demo Mode enabled (no AI — roleplay both Sensei & Student manually)',
+      offToast: 'Exited Demo Mode (sample student and chat history kept)',
+      errToast: 'Failed to toggle Demo Mode: ',
+    },
+    ja: {
+      seed1: 'ミカ、今日もすごく可愛いね。',
+      seed2: 'えへへ☆ 当然だよ！さすがミカ様って感じ！',
+      replyTitle: '返信',
+      replyOpts: ['今度の週末、一緒に買い物に行こう。', 'また今度にしよう。'],
+      seed3: 'じゃじゃーん～☆ 先生とのお出かけ決定！入力欄から送信したり、上の再生ボタンで再生できるよ～',
+      onToast: 'Demo モードを有効にしました（AI なし・先生と生徒を手動で演じられます）',
+      offToast: 'Demo モードを終了しました（サンプル生徒と履歴は保持されます）',
+      errToast: 'Demo モード切替に失敗しました: ',
+    },
+  };
   function demoStudentId() {
     try {
       return Object.keys(libraryById).find((id) => {
-        const n = String((libraryById[id] || {}).displayName || '').replace(/\s+/g, '');
-        return n === DEMO_STUDENT_CN;
+        const s = libraryById[id] || {};
+        if (s.skinName) return false;
+        const cnFull = (((s.familyName && s.familyName.cn) || '') + ((s.givenName && s.givenName.cn) || '')).replace(/\s+/g, '');
+        if (cnFull === DEMO_STUDENT_CN) return true;
+        const dn = String(s.displayName || '').replace(/\s+/g, '');
+        return dn === DEMO_STUDENT_CN || dn === '聖園彌香' || dn === '聖園未花' || dn === 'MisonoMika' || dn === '聖園ミカ';
       }) || null;
     } catch { return null; }
   }
   function setDemoMode(on) {
+    const DL = DEMO_LABELS[window.__MMT_LOCALE] || DEMO_LABELS['zh-CN'];
     try {
       if (on) {
         if (window.mmtAi) { window.mmtAi._demoAiPrev = window.mmtAi.settings.enabled; window.mmtAi.settings.enabled = false; }
         if (window.mmtVoice) { window.mmtVoice._demoAutoPrev = window.mmtVoice.settings.auto; window.mmtVoice.settings.auto = false; }
-        // 后台添加示例学生(不打开选择器、不切页面);已有则复用(v8 displayName 带空格,匹配先去空格)
+        // 后台添加示例学生(不打开选择器、不切页面);已有则复用(全语言匹配简体名)
         const sid = demoStudentId();
         if (!sid) throw new Error('demo student not in library');
         let entry = myStudents.find((s) => Number(s.studentId) === Number(sid));
@@ -400,10 +583,10 @@
           const mkItem = (o) => Object.assign({ id: uid('i') }, o);
           const mkBox = (role, items, dt) => ({ id: uid('b'), role, time: t0 + dt, items });
           chats[chatId] = [
-            mkBox('sensei', [mkItem({ type: 'text', text: '未花，今天也超级可爱呢。' })], 0),
-            mkBox('student', [mkItem({ type: 'text', text: '诶嘿嘿☆ 那是当然的！不愧是未花大人！' })], 800),
-            mkBox('sensei', [mkItem({ type: 'reply', title: '回复', options: ['周末一起去逛街吧。', '下次再说吧。'] })], 1600),
-            mkBox('student', [mkItem({ type: 'text', text: '锵锵～☆ 已经决定和老师逛街了！输入框直接打字，或点上方「播放」看动画哦～' })], 2400),
+            mkBox('sensei', [mkItem({ type: 'text', text: DL.seed1 })], 0),
+            mkBox('student', [mkItem({ type: 'text', text: DL.seed2 })], 800),
+            mkBox('sensei', [mkItem({ type: 'reply', title: DL.replyTitle, options: DL.replyOpts.slice() })], 1600),
+            mkBox('student', [mkItem({ type: 'text', text: DL.seed3 })], 2400),
           ];
           saveChats();
         }
@@ -413,21 +596,21 @@
         // 显示身份切换徽章(Demo 模式核心:手动扮演双方)
         const rs = document.getElementById('role-switch');
         if (rs) rs.style.removeProperty('display');
-        toast('Demo 模式已开启（无 AI，可手动扮演师生双方，支持回复框/旁白/播放）', true);
+        toast(DL.onToast, true);
       } else {
         if (window.mmtAi) window.mmtAi.settings.enabled = window.mmtAi._demoAiPrev !== undefined ? window.mmtAi._demoAiPrev : true;
         if (window.mmtVoice) window.mmtVoice.settings.auto = window.mmtVoice._demoAutoPrev !== undefined ? window.mmtVoice._demoAutoPrev : false;
         const rs = document.getElementById('role-switch');
         if (rs) rs.style.setProperty('display', 'none');
-        toast('已退出 Demo 模式（示例学生与聊天记录已保留，可长按联系人删除）', true);
+        toast(DL.offToast, true);
       }
       try { localStorage.setItem(DEMO_LS, on ? '1' : '0'); } catch {}
     } catch (e) {
-      toast('Demo 模式切换失败: ' + String(e && e.message || e).slice(0, 60), false);
+      toast(DL.errToast + String(e && e.message || e).slice(0, 60), false);
       try { localStorage.setItem(DEMO_LS, '0'); } catch {}
     }
   }
-  window.mmtFeatures = { showDeployGuide: () => showDeployGuide(), setDemoMode: (on) => setDemoMode(on), changeMyAvatar: () => openMyAvatarModal(), setMyAvatarShow: (v) => setMyAvatarShow(v), myAvatarShow: () => myAvatarShow(), showDonateModal: () => showDonateModal(), isDemoOn: () => { try { return localStorage.getItem(DEMO_LS) === '1'; } catch { return false; } } };
+  window.mmtFeatures = { showDeployGuide: () => showDeployGuide(), setDemoMode: (on) => setDemoMode(on), demoStudentId: () => demoStudentId(), changeMyAvatar: () => openMyAvatarModal(), setMyAvatarShow: (v) => setMyAvatarShow(v), myAvatarShow: () => myAvatarShow(), showDonateModal: () => showDonateModal(), isDemoOn: () => { try { return localStorage.getItem(DEMO_LS) === '1'; } catch { return false; } } };
 
   // 启动时:Demo 模式若处于开启状态(上次会话),恢复身份徽章显示;并追加瓷贴
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootstrap);
@@ -439,12 +622,16 @@
         if (rs) rs.style.removeProperty('display');
       }
     } catch {}
-    let tries = 0;
-    const timer = setInterval(() => {
+    const tick = () => {
       const tiles = document.getElementById('more-tiles');
       buildArrowMoreBtn();
-      if (tiles) { buildFeatureTiles(); clearInterval(timer); }
-      else if (++tries > 40) clearInterval(timer);
+      if (tiles) { buildFeatureTiles(); return true; }
+      return false;
+    };
+    if (tick()) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      if (tick() || ++tries > 40) clearInterval(timer);
     }, 500);
   }
 })();
