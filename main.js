@@ -6,15 +6,16 @@
  * Copyright (c) 2026 ForJiang. Released under the GPL-3.0-or-later.
  */
 
-const { app, BrowserWindow, Menu, dialog, screen, ipcMain, net } = require('electron');
+const { app, BrowserWindow, Menu, dialog, screen, ipcMain, net, shell } = require('electron');
 const http = require('http');
 const fs = require('fs');
+const fsp = fs.promises;
 const path = require('path');
 
 const WWW_ROOT = path.join(__dirname, 'www');
 const IS_MAC = process.platform === 'darwin';
 const IS_WIN = process.platform === 'win32';
-const VOICE_STUDIO_DIR = path.join(require('os').homedir(), '.zcode/workspace/default/voice-studio');
+const VOICE_STUDIO_DIR = process.env.MMT_VOICE_STUDIO_DIR || path.join(require('os').homedir(), '.zcode/workspace/default/voice-studio');
 const VOICE_SRC = (() => {
   try { return fs.readFileSync(path.join(__dirname, 'voice-extension.js'), 'utf8'); } catch { return ''; }
 })();
@@ -46,13 +47,14 @@ try {
   TOKEN = require('crypto').randomBytes(18).toString('base64url');
   try {
     fs.mkdirSync(app.getPath('userData'), { recursive: true });
-    fs.writeFileSync(path.join(app.getPath('userData'), 'server-token'), TOKEN);
+    fs.writeFileSync(path.join(app.getPath('userData'), 'server-token'), TOKEN, { mode: 0o600 });
   } catch {}
 }
 const BASE = '/' + TOKEN;
 
 // 单实例锁：避免两个实例同时读写同一份聊天数据（自测模式豁免）
-if (!SELF_TEST && !app.requestSingleInstanceLock()) {
+const GOT_LOCK = SELF_TEST || app.requestSingleInstanceLock();
+if (!GOT_LOCK) {
   app.quit();
 } else {
   app.on('second-instance', () => {
@@ -73,8 +75,6 @@ const SHELL = {
     clearData: '清空本地数据…', help: '帮助', github: 'ForJiang 主页（GitHub）',
     lang: '语言', confirmClear: '清空本地数据？',
     clearDetail: '将删除所有已添加学生与全部聊天记录，且无法恢复。', cancel: '取消', clear: '清空', ok: '好',
-    exportImg: '匯出聊天長圖…', needChat: '請先開啟一個聊天再匯出', savedTo: '已儲存到',
-    backup: '備份資料（選擇位置）', deployGuide: '新電腦部署指南', backupDone: '備份完成', ok: '好',
     exportImg: '导出聊天长图…', needChat: '请先打开一个聊天再导出', savedTo: '已保存到',
     backup: '备份数据（选择位置）', deployGuide: '新电脑部署指南', backupDone: '备份完成',
   },
@@ -85,9 +85,11 @@ const SHELL = {
     paste: '貼上', selectAll: '全選', view: '顯示', reload: '重新載入', forceReload: '強制重新載入',
     devTools: '開發人員工具', actualSize: '實際大小', zoomIn: '放大', zoomOut: '縮小', fullscreen: '全螢幕',
     window: '視窗', alwaysOnTop: '視窗置頂', minimize: '縮到最小', zoom: '縮放', data: '資料',
-    clearData: '清空本機資料…', help: '輔助說明', github: 'ForJiang 主页（GitHub）',
+    clearData: '清空本機資料…', help: '輔助說明', github: 'ForJiang 主頁（GitHub）',
     lang: '語言', confirmClear: '清空本機資料？',
-    clearDetail: '將刪除所有已新增學生與全部聊天紀錄，且無法復原。', cancel: '取消', clear: '清空',
+    clearDetail: '將刪除所有已新增學生與全部聊天紀錄，且無法復原。', cancel: '取消', clear: '清空', ok: '好',
+    exportImg: '匯出聊天長圖…', needChat: '請先開啟一個聊天再匯出', savedTo: '已儲存到',
+    backup: '備份資料（選擇位置）', deployGuide: '新電腦部署指南', backupDone: '備份完成',
   },
   en: {
     about: 'About MomoTalk', hide: 'Hide MomoTalk', hideOthers: 'Hide Others', showAll: 'Show All',
@@ -97,7 +99,7 @@ const SHELL = {
     devTools: 'Developer Tools', actualSize: 'Actual Size', zoomIn: 'Zoom In', zoomOut: 'Zoom Out',
     fullscreen: 'Full Screen', window: 'Window', alwaysOnTop: 'Always on Top', minimize: 'Minimize',
     zoom: 'Zoom', data: 'Data', clearData: 'Clear Local Data…', help: 'Help',
-    github: 'ForJiang 主页（GitHub）', lang: 'Language',
+    github: "ForJiang's Page (GitHub)", lang: 'Language',
     confirmClear: 'Clear local data?',
     clearDetail: 'All added students and chat history will be deleted permanently.',
     cancel: 'Cancel', clear: 'Clear', ok: 'OK',
@@ -113,7 +115,7 @@ const SHELL = {
     devTools: '開発者ツール', actualSize: '実際のサイズ', zoomIn: '拡大', zoomOut: '縮小',
     fullscreen: 'フルスクリーン', window: 'ウインドウ', alwaysOnTop: '常に手前に表示', minimize: 'しまう',
     zoom: '拡大縮小', data: 'データ', clearData: 'ローカルデータを消去…', help: 'ヘルプ',
-    github: 'ForJiang 主页（GitHub）', lang: '言語',
+    github: 'ForJiang ホームページ（GitHub）', lang: '言語',
     confirmClear: 'ローカルデータを消去しますか？',
     clearDetail: '追加した生徒とすべてのチャット履歴が削除され、元に戻せません。',
     cancel: 'キャンセル', clear: '消去', ok: 'OK',
@@ -168,20 +170,28 @@ const FRAME_CSS = `
 `);
 
 function startStaticServer() {
+  let cachedHtmlMtime = 0;
+  let cachedHtmlRaw = null;
+  const userImgRe = /^[A-Za-z0-9._-]+\.(png|jpe?g|gif|webp)$/i;
   return new Promise((resolve, reject) => {
-    const server = http.createServer((req, res) => {
+    const server = http.createServer(async (req, res) => {
       try {
         const rawPath = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
-        // 用户发送的图片：/u/<文件名>（免令牌，URL 需跨重启稳定）
-        if (rawPath.startsWith('/u/') && !rawPath.includes('..')) {
+        // 用户发送的图片：/u/<文件名>（URL 需跨重启稳定；严格校验 basename 防路径穿越）
+        if (rawPath.startsWith('/u/')) {
+          const safeName = rawPath.slice(3);
+          if (!userImgRe.test(safeName)) { res.writeHead(403); res.end('Forbidden'); return; }
           const imgDir = path.join(app.getPath('userData'), 'images');
-          fs.readFile(path.join(imgDir, path.basename(rawPath)), (err, data) => {
-            if (err) { res.writeHead(404); res.end('Not Found'); return; }
-            const ext = path.extname(rawPath).toLowerCase();
+          const imgPath = path.join(imgDir, safeName);
+          try {
+            const data = await fsp.readFile(imgPath);
+            const ext = path.extname(safeName).toLowerCase();
             const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
             res.writeHead(200, { 'Content-Type': types[ext] || 'application/octet-stream' });
             res.end(data);
-          });
+          } catch {
+            res.writeHead(404); res.end('Not Found');
+          }
           return;
         }
         if (!rawPath.startsWith(BASE + '/')) {
@@ -190,53 +200,72 @@ function startStaticServer() {
           return;
         }
         const urlPath = rawPath.slice(BASE.length) || '/';
+        if (urlPath === '/docs/deploy-guide.pdf') {
+          const pd = path.join(process.resourcesPath || path.join(__dirname, 'build', 'docs'), 'docs', 'MomoTalk-部署指南.pdf');
+          const fallback = path.join(__dirname, 'build', 'docs', 'MomoTalk-部署指南.pdf');
+          for (const fp of [pd, fallback]) {
+            try {
+              const st = await fsp.stat(fp);
+              if (st.isFile()) { res.writeHead(200, { 'Content-Type': 'application/pdf' }); fs.createReadStream(fp).pipe(res); return; }
+            } catch {}
+          }
+          res.writeHead(404); res.end('Not Found'); return;
+        }
+        if (urlPath === '/voice/trump.pth') {
+          const p = path.join(process.resourcesPath || path.join(__dirname, 'build', 'voice'), 'voice', 'trump.pth');
+          const fallback = path.join(__dirname, 'build', 'voice', 'trump.pth');
+          for (const fp of [p, fallback]) {
+            try {
+              const st = await fsp.stat(fp);
+              if (st.isFile()) { res.writeHead(200, { 'Content-Type': 'application/octet-stream' }); fs.createReadStream(fp).pipe(res); return; }
+            } catch {}
+          }
+          res.writeHead(404); res.end('Not Found'); return;
+        }
+        if (urlPath === '/__fj/avatar.jpg') {
+          try {
+            const data = await fsp.readFile(path.join(__dirname, 'build', 'forjiang-avatar.jpg'));
+            res.writeHead(200, { 'Content-Type': 'image/jpeg' });
+            res.end(data);
+          } catch {
+            res.writeHead(404); res.end('Not Found');
+          }
+          return;
+        }
         let filePath = path.normalize(path.join(WWW_ROOT, urlPath));
         if (!filePath.startsWith(WWW_ROOT + path.sep) && filePath !== WWW_ROOT) {
           res.writeHead(403);
           res.end('Forbidden');
           return;
         }
-        if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
-          filePath = path.join(filePath, 'index.html');
-        }
-        if (urlPath === '/docs/deploy-guide.pdf') {
-        const pd = path.join(process.resourcesPath || path.join(__dirname, 'build', 'docs'), 'docs', 'MomoTalk-部署指南.pdf');
-        const fp = fs.existsSync(pd) ? pd : path.join(__dirname, 'build', 'docs', 'MomoTalk-部署指南.pdf');
-        if (fs.existsSync(fp)) { res.writeHead(200, { 'Content-Type': 'application/pdf' }); fs.createReadStream(fp).pipe(res); return; }
-      }
-      if (urlPath === '/voice/trump.pth') {
-        const p = path.join(process.resourcesPath || path.join(__dirname, 'build', 'voice'), 'voice', 'trump.pth');
-        const fp = fs.existsSync(p) ? p : path.join(__dirname, 'build', 'voice', 'trump.pth');
-        if (fs.existsSync(fp)) { res.writeHead(200, { 'Content-Type': 'application/octet-stream' }); fs.createReadStream(fp).pipe(res); return; }
-      }
-      if (urlPath === '/__fj/avatar.jpg') {
-          fs.readFile(path.join(__dirname, 'build', 'forjiang-avatar.jpg'), (err, data) => {
-            if (err) { res.writeHead(404); res.end('Not Found'); return; }
-            res.writeHead(200, { 'Content-Type': 'image/jpeg' });
-            res.end(data);
-          });
-          return;
-        }
-        if (filePath.endsWith('index.html') && fs.existsSync(filePath)) {
-          // 注入当前语言：页面脚本执行前生效
-          const html = fs.readFileSync(filePath, 'utf8').replace(
-            '<meta charset="UTF-8">',
-            `<meta charset="UTF-8"><script>window.__MMT_LOCALE=${JSON.stringify(SHELL_LOCALE)};window.__MMT_FJ=${JSON.stringify(FJ_BRAND)};</script><script>${LOCALE_JS}</script>`
-          );
-          res.writeHead(200, { 'Content-Type': MIME['.html'] });
-          res.end(html);
-          return;
-        }
-        fs.readFile(filePath, (err, data) => {
-          if (err) {
-            res.writeHead(404);
-            res.end('Not Found');
+        try {
+          const st = await fsp.stat(filePath);
+          if (st.isDirectory()) filePath = path.join(filePath, 'index.html');
+        } catch {}
+        if (filePath.endsWith('index.html')) {
+          try {
+            const st = await fsp.stat(filePath);
+            if (!cachedHtmlRaw || st.mtimeMs !== cachedHtmlMtime) {
+              cachedHtmlRaw = await fsp.readFile(filePath, 'utf8');
+              cachedHtmlMtime = st.mtimeMs;
+            }
+            // 用函数替换避免 LOCALE_JS 中若含 $& / $' 触发正则反向引用破坏脚本
+            const inject = `<meta charset="UTF-8"><script>window.__MMT_LOCALE=${JSON.stringify(SHELL_LOCALE)};window.__MMT_FJ=${JSON.stringify(FJ_BRAND)};</script><script>${LOCALE_JS}</script>`;
+            const html = cachedHtmlRaw.replace('<meta charset="UTF-8">', () => inject);
+            res.writeHead(200, { 'Content-Type': MIME['.html'] });
+            res.end(html);
             return;
-          }
+          } catch {}
+        }
+        try {
+          const data = await fsp.readFile(filePath);
           const type = MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
           res.writeHead(200, { 'Content-Type': type });
           res.end(data);
-        });
+        } catch {
+          res.writeHead(404);
+          res.end('Not Found');
+        }
       } catch {
         res.writeHead(500);
         res.end('Internal Error');
@@ -283,6 +312,7 @@ function loadWindowBounds() {
 
 function createWindow(url) {
   const bounds = loadWindowBounds();
+  const winIcon = path.join(__dirname, 'build', 'icon_1024.png');
   const win = new BrowserWindow({
     width: bounds.width || 430,
     height: bounds.height || 880,
@@ -292,8 +322,9 @@ function createWindow(url) {
     minHeight: 600,
     title: 'MomoTalk',
     backgroundColor: '#fdf3f5',
+    ...(fs.existsSync(winIcon) ? { icon: winIcon } : {}),
     titleBarStyle: IS_MAC ? 'hiddenInset' : 'hidden',
-    ...(IS_WIN ? { titleBarOverlay: { color: '#e56d84', symbolColor: '#ffffff', height: 36 } } : {}),
+    ...(IS_WIN ? { autoHideMenuBar: true, titleBarOverlay: { color: '#e56d84', symbolColor: '#ffffff', height: 36 } } : {}),
     // 页面触发的下载（导出学生数据等）弹系统保存框，让用户选位置
     webPreferences: {
       contextIsolation: true,
@@ -303,6 +334,30 @@ function createWindow(url) {
     },
   });
   win.loadURL(url);
+
+  // 导航与弹窗安全隔离：阻止渲染进程跳转到外部站点或非令牌路径，外部链接交由系统浏览器
+  const allowedBaseUrl = `http://127.0.0.1:${servingPort}${BASE}/`;
+  win.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
+    try {
+      const u = new URL(targetUrl);
+      if (u.protocol === 'https:' || u.protocol === 'http:' || u.protocol === 'mailto:') {
+        if (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') {
+          shell.openExternal(targetUrl).catch(() => {});
+        }
+      }
+    } catch {}
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, navUrl) => {
+    if (String(navUrl || '').startsWith(allowedBaseUrl)) return;
+    e.preventDefault();
+    try {
+      const u = new URL(navUrl);
+      if (u.protocol === 'mailto:' || ((u.protocol === 'https:' || u.protocol === 'http:') && u.hostname !== '127.0.0.1' && u.hostname !== 'localhost')) {
+        shell.openExternal(navUrl).catch(() => {});
+      }
+    } catch {}
+  });
 
   // 页面触发的下载（导出学生数据等）弹系统保存框，让用户选择保存位置
   win.webContents.session.on('will-download', (_e, item) => {
@@ -361,19 +416,28 @@ async function exportChatImage(win) {
       return;
     }
     const [w, h] = win.getSize();
+    const wasMax = typeof win.isMaximized === 'function' && win.isMaximized();
     const H = Math.min(Math.max(info.h, 700), 8000);
-    win.setResizable(true);
-    win.setSize(info.w || w, H);
-    await new Promise((r) => setTimeout(r, 450));
-    const img = await win.webContents.capturePage();
-    win.setSize(w, h);
-    const png = img.toPNG();
+    let png = null;
+    try {
+      if (wasMax && typeof win.unmaximize === 'function') win.unmaximize();
+      win.setResizable(true);
+      win.setSize(info.w || w, H);
+      await new Promise((r) => setTimeout(r, 450));
+      const img = await win.webContents.capturePage();
+      png = img.toPNG();
+    } finally {
+      if (!win.isDestroyed()) {
+        win.setSize(w, h);
+        if (wasMax && typeof win.maximize === 'function') win.maximize();
+      }
+    }
     const { canceled, filePath } = await dialog.showSaveDialog(win, {
       defaultPath: 'MomoTalk-' + new Date().toISOString().slice(0, 10) + '.png',
       filters: [{ name: 'PNG', extensions: ['png'] }],
     });
-    if (!canceled && filePath) {
-      fs.writeFileSync(filePath, png);
+    if (!canceled && filePath && png) {
+      await fsp.writeFile(filePath, png);
       dialog.showMessageBox(win, {
         type: 'info', message: SHELL[SHELL_LOCALE].savedTo,
         detail: filePath, buttons: [SHELL[SHELL_LOCALE].ok],
@@ -394,7 +458,7 @@ async function backupAllData(win) {
       filters: [{ name: 'JSON', extensions: ['json'] }],
     });
     if (canceled || !filePath) return; // 用户取消：不写入、不提示
-    fs.writeFileSync(filePath, data);
+    await fsp.writeFile(filePath, data, 'utf8');
     dialog.showMessageBox(win, {
       type: 'info', message: SHELL[SHELL_LOCALE].backupDone,
       detail: filePath, buttons: [SHELL[SHELL_LOCALE].ok],
@@ -407,7 +471,7 @@ async function backupAllData(win) {
 function buildMenu(win) {
   const L = SHELL[SHELL_LOCALE] || SHELL['zh-CN'];
   const template = [
-    {
+    ...(IS_MAC ? [{
       label: 'MomoTalk',
       submenu: [
         { role: 'about', label: L.about },
@@ -418,7 +482,7 @@ function buildMenu(win) {
         { type: 'separator' },
         { role: 'quit', label: L.quit },
       ],
-    },
+    }] : []),
     {
       label: L.file,
       submenu: [
@@ -449,6 +513,7 @@ function buildMenu(win) {
         },
         { type: 'separator' },
         { role: 'close', label: L.closeWin },
+        ...(IS_MAC ? [] : [{ role: 'quit', label: L.quit }]),
       ],
     },
     {
@@ -486,11 +551,11 @@ function buildMenu(win) {
           accelerator: 'CmdOrCtrl+T',
           type: 'checkbox',
           checked: win.isAlwaysOnTop(),
-          click: (item) => win.setAlwaysOnTop(item.checked, 'floating'),
+          click: (item) => win.setAlwaysOnTop(item.checked, IS_MAC ? 'floating' : 'normal'),
         },
         { type: 'separator' },
         { role: 'minimize', label: L.minimize },
-        { role: 'zoom', label: L.zoom },
+        ...(IS_MAC ? [{ role: 'zoom', label: L.zoom }] : []),
       ],
     },
     {
@@ -522,6 +587,7 @@ function buildMenu(win) {
           label: L.github,
           click: () => require('electron').shell.openExternal('https://github.com/ForJiang'),
         },
+        ...(IS_MAC ? [] : [{ type: 'separator' }, { role: 'about', label: L.about }]),
       ],
     },
     {
@@ -581,52 +647,55 @@ function startUnreadBadge(win) {
       app.setBadgeCount(Number(unread) || 0);
     } catch {}
   };
-  setInterval(tick, 5000);
+  const timer = setInterval(tick, 5000);
+  win.on('closed', () => clearInterval(timer));
   win.webContents.on('did-finish-load', tick);
 }
 
 // 语音桥：主进程代理对本机 VoiceStudio 的请求（渲染进程 sandbox 无跨域限制地使用）
 // 发送图片：渲染进程传 dataURL，解码存入 userData/images，返回稳定 URL
-ipcMain.handle('mmt-images:save', (_e, dataUrl) => {
+ipcMain.handle('mmt-images:save', async (_e, dataUrl) => {
   try {
     const m = /^data:image\/(png|jpeg|jpg|gif|webp);base64,(.+)$/.exec(String(dataUrl));
     if (!m) return null;
+    const rawBuf = Buffer.from(m[2], 'base64');
+    if (rawBuf.length === 0 || rawBuf.length > 32 * 1024 * 1024) return null;
     const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
     const dir = path.join(app.getPath('userData'), 'images');
-    fs.mkdirSync(dir, { recursive: true });
+    await fsp.mkdir(dir, { recursive: true });
     const name = 'img-' + Date.now() + '-' + Math.floor(Math.random() * 1e6) + '.' + ext;
-    fs.writeFileSync(path.join(dir, name), Buffer.from(m[2], 'base64'));
+    await fsp.writeFile(path.join(dir, name), rawBuf);
     return 'http://127.0.0.1:' + servingPort + '/u/' + name;
   } catch { return null; }
 });
 
-// 图源列表：用户发送过的图片（供 AI 回复引用，最新的在前）
-ipcMain.handle('mmt-images:list', () => {
+// 图源列表：用户发送过的图片（供 AI 回复引用，最新的在前，异步 I/O）
+ipcMain.handle('mmt-images:list', async () => {
   try {
     const dir = path.join(app.getPath('userData'), 'images');
-    return fs.readdirSync(dir)
-      .filter((f) => /\.(png|jpe?g|gif|webp)$/i.test(f))
-      .filter((f) => {
-        try {
-          const p = path.join(dir, f);
-          if (fs.statSync(p).size < 300) return false; // 1x1 测试图约 70~120B
-          if (/\.png$/i.test(f)) {
+    const files = (await fsp.readdir(dir)).filter((f) => /\.(png|jpe?g|gif|webp)$/i.test(f));
+    const entries = await Promise.all(files.map(async (f) => {
+      try {
+        const p = path.join(dir, f);
+        const st = await fsp.stat(p);
+        if (st.size < 300) return null; // 1x1 测试图约 70~120B
+        if (/\.png$/i.test(f)) {
+          const fh = await fsp.open(p, 'r');
+          try {
             const buf = Buffer.alloc(24);
-            const fd = fs.openSync(p, 'r');
-            fs.readSync(fd, buf, 0, 24, 0);
-            fs.closeSync(fd);
+            await fh.read(buf, 0, 24, 0);
             if (buf.slice(12, 16).toString('ascii') === 'IHDR') {
-              if (buf.readUInt32BE(16) < 16 || buf.readUInt32BE(20) < 16) return false; // 尺寸过小
+              if (buf.readUInt32BE(16) < 16 || buf.readUInt32BE(20) < 16) return null; // 尺寸过小
             }
+          } finally {
+            await fh.close();
           }
-          return true;
-        } catch { return false; }
-      })
-      .map((f) => {
-        let mtime = 0;
-        try { mtime = fs.statSync(path.join(dir, f)).mtimeMs; } catch {}
-        return { name: f, url: 'http://127.0.0.1:' + servingPort + '/u/' + f, mtime };
-      })
+        }
+        return { name: f, url: 'http://127.0.0.1:' + servingPort + '/u/' + f, mtime: st.mtimeMs };
+      } catch { return null; }
+    }));
+    return entries
+      .filter(Boolean)
       .sort((a, b) => b.mtime - a.mtime)
       .slice(0, 12);
   } catch { return []; }
@@ -647,7 +716,7 @@ ipcMain.handle('mmt-shell:is-always-on-top', (_e) => {
 });
 ipcMain.handle('mmt-shell:set-always-on-top', (e, flag) => {
   const w = BrowserWindow.fromWebContents(e.sender) || BrowserWindow.getAllWindows()[0];
-  if (w) { w.setAlwaysOnTop(!!flag, 'floating'); buildMenu(w); }
+  if (w) { w.setAlwaysOnTop(!!flag, IS_MAC ? 'floating' : 'normal'); buildMenu(w); }
   return !!flag;
 });
 ipcMain.handle('mmt-data:backup', (e) => { backupAllData(BrowserWindow.fromWebContents(e.sender)); return true; });
@@ -663,32 +732,46 @@ ipcMain.handle('mmt-data:clear-all', async (e) => {
   return true;
 });
 
-// 基础 TTS：macOS say 合成 + afconvert 转 WAV（RVC 引擎的底座音频，全程本地）
+// 基础 TTS：macOS say+afconvert / Windows PowerShell System.Speech 转 WAV（经环境变量传参防注入，全程本地）
 ipcMain.handle('mmt-tts:base', async (_e, { text, rate }) => {
   const { execFile } = require('child_process');
-  const run = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, (e) => (e ? rej(e) : res())));
+  const run = (cmd, args, opts) => new Promise((res, rej) => execFile(cmd, args, opts || {}, (e) => (e ? rej(e) : res())));
+  const cleanText = String(text || '').trim().slice(0, 500);
+  if (!cleanText) return null;
+  const tmp = require('os').tmpdir();
+  const stamp = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  const aiff = path.join(tmp, 'mmt_tts_' + stamp + '.aiff');
+  const wav = path.join(tmp, 'mmt_tts_' + stamp + '.wav');
+  const wpm = Math.round(180 * (Number(rate) || 1));
   try {
-    const tmp = require('os').tmpdir();
-    const aiff = path.join(tmp, 'mmt_tts_' + Date.now() + '.aiff');
-    const wav = aiff.replace(/\.aiff$/, '.wav');
-    const wpm = Math.round(180 * (Number(rate) || 1));
     if (process.platform === 'win32') {
-      // Windows: PowerShell System.Speech 合成 16kHz 单声道 WAV
-      const ps = `$S=New-Object System.Speech.Synthesis.SpeechSynthesizer;` +
-        `$S.SetOutputToWaveFile('${wav}',@(16000,16,1));` +
-        `$S.Rate=${Math.max(-3, Math.min(3, Math.round((wpm - 180) / 60)))};` +
-        `$S.Speak('${String(text || '').replace(/'/g, "''").slice(0, 500)}');$S.Dispose();`;
-      await run('powershell.exe', ['-NoProfile', '-Command', ps]);
-      return { b64: fs.readFileSync(wav).toString('base64'), mime: 'audio/wav' };
+      // Windows: 加载 System.Speech 并通过环境变量传参，彻底杜绝引号/弯引号命令注入
+      const winRate = Math.max(-3, Math.min(3, Math.round((wpm - 180) / 60)));
+      const ps = [
+        'Add-Type -AssemblyName System.Speech',
+        '$S = New-Object System.Speech.Synthesis.SpeechSynthesizer',
+        '$fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)',
+        '$S.SetOutputToWaveFile($env:MMT_TTS_WAV, $fmt)',
+        '$S.Rate = [int]$env:MMT_TTS_RATE',
+        '$S.Speak($env:MMT_TTS_TEXT)',
+        '$S.Dispose()',
+      ].join('; ');
+      await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+        timeout: 30000,
+        windowsHide: true,
+        env: { ...process.env, MMT_TTS_TEXT: cleanText, MMT_TTS_WAV: wav, MMT_TTS_RATE: String(winRate) },
+      });
+      const buf = await fsp.readFile(wav);
+      return { b64: buf.toString('base64'), mime: 'audio/wav' };
     }
-    await run('say', ['-o', aiff, '-r', String(wpm), String(text || '').slice(0, 500)]);
-    await run('afconvert', ['-f', 'WAVE', '-d', 'LEI16@44100', '-c', '1', aiff, wav]);
-    const b64 = fs.readFileSync(wav).toString('base64');
-    fs.unlink(aiff, () => {});
-    fs.unlink(wav, () => {});
-    return { b64, mime: 'audio/wav' };
-  } catch (e) {
+    await run('say', ['-o', aiff, '-r', String(wpm), '--', cleanText], { timeout: 30000 });
+    await run('afconvert', ['-f', 'WAVE', '-d', 'LEI16@44100', '-c', '1', aiff, wav], { timeout: 30000 });
+    const buf = await fsp.readFile(wav);
+    return { b64: buf.toString('base64'), mime: 'audio/wav' };
+  } catch {
     return null;
+  } finally {
+    await Promise.allSettled([fsp.unlink(aiff), fsp.unlink(wav)]);
   }
 });
 
@@ -718,194 +801,267 @@ ipcMain.handle('mmt-safe:decrypt', async (_e, b64) => {
   } catch { return ''; }
 });
 
+function validateProxyRequest(rawUrl, opts = {}) {
+  let u;
+  try { u = new URL(String(rawUrl || '')); } catch { return 'invalid URL'; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'blocked protocol: ' + u.protocol;
+  const host = (u.hostname || '').toLowerCase();
+  // 拦截云元数据地址与链路本地地址（SSRF 防护）
+  if (host === '169.254.169.254' || host.startsWith('169.254.') || host === 'metadata.google.internal' || host === '0.0.0.0' || host === '[fd00:ec2::254]') {
+    return 'blocked host: ' + host;
+  }
+  const method = String(opts.method || 'GET').toUpperCase();
+  if (!['GET', 'POST', 'PUT', 'DELETE', 'HEAD', 'OPTIONS'].includes(method)) {
+    return 'blocked method: ' + method;
+  }
+  return null;
+}
+
 ipcMain.handle('mmt-voice:request', async (_e, { url, opts = {} }) => {
+  const errMsg = validateProxyRequest(url, opts);
+  if (errMsg) return { status: 0, error: errMsg };
   try {
+    const timeoutMs = Math.max(500, Math.min(300000, Number(opts.timeoutMs) || 30000));
     const r = await net.fetch(url, {
-      method: opts.method || 'GET',
+      method: String(opts.method || 'GET').toUpperCase(),
       headers: opts.headers,
       body: opts.body,
-      signal: opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : undefined,
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const mime = r.headers.get('content-type') || '';
+    const maxBytes = 32 * 1024 * 1024;
+    const lenHdr = Number(r.headers.get('content-length') || 0);
+    if (lenHdr > maxBytes) return { status: 0, error: 'response too large' };
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > maxBytes) return { status: 0, error: 'response too large' };
     if (/audio|octet-stream/.test(mime)) {
-      const buf = Buffer.from(await r.arrayBuffer());
       return { status: r.status, mime, b64: buf.toString('base64') };
     }
-    return { status: r.status, mime, text: await r.text() };
+    return { status: r.status, mime, text: buf.toString('utf8') };
   } catch (e) {
     return { status: 0, error: String(e.message || e) };
   }
 });
 
 app.setName('MomoTalk');
+if (IS_WIN && typeof app.setAppUserModelId === 'function') {
+  app.setAppUserModelId('io.github.zakosensei.momotalk');
+}
 app.setAboutPanelOptions({
   applicationName: 'MomoTalk',
-  applicationVersion: '1.1.0',
+  applicationVersion: app.getVersion(),
   version: '',
   copyright: 'ForJiang · MomoTalk 桌面版',
 });
 
-app.whenReady().then(async () => {
-  SHELL_LOCALE = loadShellLocale();
-  if (app.dock) {
-    const iconPng = path.join(__dirname, 'build', 'icon_1024.png');
-    if (fs.existsSync(iconPng)) app.dock.setIcon(iconPng);
-  }
-  const port = await startStaticServer();
-  const win = createWindow(`http://127.0.0.1:${port}${BASE}/index.html`);
-  buildMenu(win);
-  startUnreadBadge(win);
+function isProcessRunning(target) {
+  const { execFile } = require('child_process');
+  return new Promise((resolve) => {
+    if (IS_WIN) {
+      const ps = target === 'ollama'
+        ? "Get-CimInstance Win32_Process -Filter \"Name='ollama.exe'\" | Select-Object -First 1 -ExpandProperty ProcessId"
+        : "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*services.main*' } | Select-Object -First 1 -ExpandProperty ProcessId";
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { timeout: 4000, windowsHide: true }, (err, stdout) => {
+        resolve(!err && /^\d+/.test(String(stdout || '').trim()));
+      });
+    } else {
+      const args = target === 'ollama' ? ['-x', 'ollama'] : ['-f', 'services.main'];
+      execFile('pgrep', args, { timeout: 3000 }, (err, stdout) => {
+        resolve(!err && !!String(stdout || '').trim());
+      });
+    }
+  });
+}
 
-  if (SELF_TEST) {
-    const fail = (msg) => { console.error('SELFTEST_FAIL ' + msg); app.exit(1); };
-    const timer = setTimeout(() => fail('timeout'), 25000);
-    win.webContents.on('did-fail-load', (_e, code, desc) => {
-      clearTimeout(timer);
-      fail(`did-fail-load ${code} ${desc}`);
-    });
-    win.webContents.on('did-finish-load', async () => {
-      try {
-        const result = await win.webContents.executeJavaScript(`
-          (async () => {
-            await new Promise((r) => setTimeout(r, 4000));
-            const resp = await fetch('./resources/students.json');
-            return {
-              studentsStatus: resp.status,
-              dropReady: window.__momotalkDropReady === true,
-              voiceReady: window.__mmtVoiceLoaded === true && !!document.getElementById('mmtv-engine') && !!document.getElementById('more-students'),
-              aiReady: window.__mmtAiLoaded === true && !!document.getElementById('mmta-url') && !!document.getElementById('general-entry'),
-              importLabel: document.getElementById('btn-import') ? document.getElementById('btn-import').textContent : '',
-              bodyText: document.body.innerText,
-              bodyChars: document.body.innerText.length,
-            };
-          })()
-        `);
-        const img = await win.webContents.capturePage();
-        fs.writeFileSync(path.join(require('os').tmpdir(), 'momotalk_selftest.png'), img.toPNG());
-        // 更多页截图：验证 ForJiang 署名（开发者卡片/无赞赏入口/无原联系方式）
-        await win.webContents.executeJavaScript(`
-          (async () => {
-            if (typeof switchToMore === 'function') switchToMore();
-            await new Promise((r) => setTimeout(r, 800));
-          })()
-        `);
-        const imgMain = await win.webContents.capturePage();
-        fs.writeFileSync(path.join(require('os').tmpdir(), 'momotalk_selftest_more.png'), imgMain.toPNG());
-        await win.webContents.executeJavaScript(`
-          (async () => {
-            if (typeof openMoreSection === 'function') openMoreSection('about');
-            await new Promise((r) => setTimeout(r, 800));
-          })()
-        `);
-        const img2 = await win.webContents.capturePage();
-        fs.writeFileSync(path.join(require('os').tmpdir(), 'momotalk_selftest_about.png'), img2.toPNG());
+if (GOT_LOCK) {
+  app.whenReady().then(async () => {
+    SHELL_LOCALE = loadShellLocale();
+    if (app.dock) {
+      const iconPng = path.join(__dirname, 'build', 'icon_1024.png');
+      if (fs.existsSync(iconPng)) app.dock.setIcon(iconPng);
+    }
+    const port = await startStaticServer();
+    const win = createWindow(`http://127.0.0.1:${port}${BASE}/index.html`);
+    buildMenu(win);
+    startUnreadBadge(win);
+
+    if (SELF_TEST) {
+      const fail = (msg) => { console.error('SELFTEST_FAIL ' + msg); app.exit(1); };
+      const timer = setTimeout(() => fail('timeout'), 25000);
+      win.webContents.on('did-fail-load', (_e, code, desc) => {
         clearTimeout(timer);
-        // 菜单结构断言：全部菜单项与快捷键绑定核对
-        const menu = Menu.getApplicationMenu();
-        const menuItems = [];
-        menu.items.forEach((mi) => {
-          if (mi.submenu) mi.submenu.items.forEach((si) => {
-            menuItems.push([mi.label, si.label, si.accelerator ? String(si.accelerator) : '', si.type]);
+        fail(`did-fail-load ${code} ${desc}`);
+      });
+      win.webContents.on('did-finish-load', async () => {
+        try {
+          const result = await win.webContents.executeJavaScript(`
+            (async () => {
+              await new Promise((r) => setTimeout(r, 4000));
+              const resp = await fetch('./resources/students.json');
+              return {
+                studentsStatus: resp.status,
+                dropReady: window.__momotalkDropReady === true,
+                voiceReady: window.__mmtVoiceLoaded === true && !!document.getElementById('mmtv-engine') && !!document.getElementById('more-students'),
+                aiReady: window.__mmtAiLoaded === true && !!document.getElementById('mmta-url') && !!document.getElementById('general-entry'),
+                importLabel: document.getElementById('btn-import') ? document.getElementById('btn-import').textContent : '',
+                bodyText: document.body.innerText,
+                bodyChars: document.body.innerText.length,
+              };
+            })()
+          `);
+          const img = await win.webContents.capturePage();
+          fs.writeFileSync(path.join(require('os').tmpdir(), 'momotalk_selftest.png'), img.toPNG());
+          await win.webContents.executeJavaScript(`
+            (async () => {
+              if (typeof switchToMore === 'function') switchToMore();
+              await new Promise((r) => setTimeout(r, 800));
+            })()
+          `);
+          const imgMain = await win.webContents.capturePage();
+          fs.writeFileSync(path.join(require('os').tmpdir(), 'momotalk_selftest_more.png'), imgMain.toPNG());
+          await win.webContents.executeJavaScript(`
+            (async () => {
+              if (typeof openMoreSection === 'function') openMoreSection('about');
+              await new Promise((r) => setTimeout(r, 800));
+            })()
+          `);
+          const img2 = await win.webContents.capturePage();
+          fs.writeFileSync(path.join(require('os').tmpdir(), 'momotalk_selftest_about.png'), img2.toPNG());
+          clearTimeout(timer);
+          // 菜单结构断言：按当前 SHELL_LOCALE 动态校验全部菜单项与快捷键绑定
+          const L = SHELL[SHELL_LOCALE] || SHELL['zh-CN'];
+          const menu = Menu.getApplicationMenu();
+          const menuItems = [];
+          menu.items.forEach((mi) => {
+            if (mi.submenu) mi.submenu.items.forEach((si) => {
+              menuItems.push([mi.label, si.label, si.accelerator ? String(si.accelerator) : '', si.type]);
+            });
           });
-        });
-        const has = (mLabel, iLabel, acc) => menuItems.some(([m, l, a]) =>
-          m === mLabel && l === iLabel && (acc === undefined || (acc ? a !== '' : a === '')));
-        const menuOK = has('文件', '导入学生数据…', true) && has('文件', '导出学生数据', true)
-          && has('文件', '导出聊天长图…', true) && has('文件', '备份数据（选择位置）', true)
-          && has('窗口', '窗口置顶', true)
-          && menuItems.some(([m, l]) => m === '语言' && l === '简体中文')
-          && menuItems.some(([m, l]) => m === '语言' && l === '日本語')
-          && menuItems.filter(([m]) => m === '语言').length >= 4;
-        const i18nMarkers = { 'zh-CN': '导入', 'zh-TW': '匯入', en: 'Import', ja: 'インポート' };
-        const localeOk = (result.importLabel || '') === (i18nMarkers[SHELL_LOCALE] || '导入');
-        const ok = result.studentsStatus === 200
-          && result.dropReady
-          && result.voiceReady
-          && result.aiReady
-          && localeOk
-          && menuOK
-          && !result.bodyText.includes('无法读取学生资料')
-          && !result.bodyText.includes('无法读取配置文件');
-        if (!ok) {
-          fail('page not healthy ' + JSON.stringify({ ...result, menuItems }));
-        } else {
-          console.log('SELFTEST_OK ' + JSON.stringify({ ...result, menuOK, menuCount: menuItems.length }));
-          app.exit(0);
+          const has = (mLabel, iLabel, acc) => menuItems.some(([m, l, a]) =>
+            m === mLabel && l === iLabel && (acc === undefined || (acc ? a !== '' : a === '')));
+          const menuOK = has(L.file, L.importData, true) && has(L.file, L.exportData, true)
+            && has(L.file, L.exportImg, true) && has(L.file, L.backup, true)
+            && has(L.window, L.alwaysOnTop, true)
+            && menuItems.some(([m, l]) => m === L.lang && l === LANG_NAMES['zh-CN'])
+            && menuItems.some(([m, l]) => m === L.lang && l === LANG_NAMES['ja'])
+            && menuItems.filter(([m]) => m === L.lang).length >= 4;
+          const i18nMarkers = { 'zh-CN': '导入', 'zh-TW': '匯入', en: 'Import', ja: 'インポート' };
+          const localeOk = (result.importLabel || '') === (i18nMarkers[SHELL_LOCALE] || '导入');
+          const ok = result.studentsStatus === 200
+            && result.dropReady
+            && result.voiceReady
+            && result.aiReady
+            && localeOk
+            && menuOK
+            && !result.bodyText.includes('无法读取学生资料')
+            && !result.bodyText.includes('无法读取配置文件');
+          if (!ok) {
+            fail('page not healthy ' + JSON.stringify({ ...result, menuItems }));
+          } else {
+            console.log('SELFTEST_OK ' + JSON.stringify({ ...result, menuOK, menuCount: menuItems.length }));
+            app.exit(0);
+          }
+        } catch (err) {
+          fail(String(err));
         }
-      } catch (err) {
-        fail(String(err));
-      }
-    });
-  }
-});
-
-// 语音服务兜底：仅在服务未运行且无实例时拉起（LaunchAgent 卸载/未登录时保证语音可用，pgrep 防竞态）
-setTimeout(() => {
-  try {
-    const probe = net.fetch('http://127.0.0.1:8000/api/v1/health', { signal: AbortSignal.timeout(2500) });
-    probe.then((r) => { if (r.ok) return; tryFallback(); }).catch(() => tryFallback());
-  } catch { tryFallback(); }
-  function tryFallback() {
-    require('child_process').exec('pgrep -f services.main', (err, stdout) => {
-      if (!err && String(stdout).trim()) return; // 已有实例（可能在加载中）
-      try {
-        const py = IS_WIN ? path.join(VOICE_STUDIO_DIR, '.venv', 'Scripts', 'python.exe')
-                          : path.join(VOICE_STUDIO_DIR, '.venv', 'bin', 'python');
-        if (fs.existsSync(py)) {
-          require('child_process').spawn(py, ['-m', 'services.main'], {
-            cwd: path.join(VOICE_STUDIO_DIR, 'src'), detached: true, stdio: 'ignore',
-          }).unref();
-          console.log('[voice] voice-studio 服务已拉起');
+      });
+    } else {
+      // 语音服务兜底：仅在非自测模式、服务未运行且无实例时拉起
+      setTimeout(() => {
+        try {
+          net.fetch('http://127.0.0.1:8000/api/v1/health', { signal: AbortSignal.timeout(2500) })
+            .then((r) => { if (!r.ok) return tryFallback(); })
+            .catch(() => tryFallback());
+        } catch { tryFallback(); }
+        async function tryFallback() {
+          if (await isProcessRunning('voice-studio')) return;
+          try {
+            const py = IS_WIN ? path.join(VOICE_STUDIO_DIR, '.venv', 'Scripts', 'python.exe')
+                              : path.join(VOICE_STUDIO_DIR, '.venv', 'bin', 'python');
+            if (fs.existsSync(py)) {
+              require('child_process').spawn(py, ['-m', 'services.main'], {
+                cwd: path.join(VOICE_STUDIO_DIR, 'src'), detached: true, stdio: 'ignore', windowsHide: true,
+              }).unref();
+              console.log('[voice] voice-studio 服务已拉起');
+            }
+          } catch {}
         }
-      } catch {}
-    });
-  }
-}, 2500);
+      }, 2500);
 
-// Ollama 兜底：11434 探测失败且本机无进程时拉起 ollama serve（LaunchAgent 失效/未加载时保证 AI 可用）
-setTimeout(() => {
-  try {
-    net.fetch('http://127.0.0.1:11434/api/version', { signal: AbortSignal.timeout(2500) })
-      .then((r) => { if (r.ok) return; tryOllamaFallback(); })
-      .catch(() => tryOllamaFallback());
-  } catch { tryOllamaFallback(); }
-  function tryOllamaFallback() {
-    require('child_process').exec('pgrep -x ollama', (err, stdout) => {
-      if (!err && String(stdout).trim()) return; // 已有实例（可能在加载中）
-      const home = require('os').homedir();
-      const candidates = IS_WIN ? [
-        path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Ollama', 'ollama.exe'),
-        'C:\\Program Files\\Ollama\\ollama.exe',
-      ] : [path.join(home, '.local', 'opt', 'ollama', 'ollama')];
-      const bin = candidates.find((p) => { try { return fs.existsSync(p); } catch { return false; } });
-      if (bin) {
-        require('child_process').spawn(bin, ['serve'], { detached: true, stdio: 'ignore' }).unref();
-        console.log('[ollama] 11434 不可达,已拉起 ollama serve');
-      }
-    });
-  }
-}, 1200);
+      // Ollama 兜底 & 按需条件预热：先检查用户 AI 配置，仅在使用本地 Ollama 时拉起并按需预热实际选用的模型
+      setTimeout(async () => {
+        let aiCfg = { enabled: true, baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b', visOn: true, visModel: 'qwen2.5vl:3b', visBaseUrl: '' };
+        try {
+          if (!win.isDestroyed()) {
+            const raw = await win.webContents.executeJavaScript("localStorage.getItem('mmt_ai_settings_v1')");
+            if (raw) aiCfg = { ...aiCfg, ...JSON.parse(raw) };
+          }
+        } catch {}
+        if (aiCfg.enabled === false) return;
 
-// 启动后预热本地模型：把权重载入内存，首次对话免等待（聊天 + 视觉双模型共存）
-if (!SELF_TEST) {
-  setTimeout(async () => {
-    try {
-      const res = await net.fetch('http://127.0.0.1:11434/api/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: 'qwen2.5:7b', prompt: ' ', stream: false, keep_alive: '30m', options: { num_predict: 1 } }),
-      });
-      console.log('[prewarm] local model ready (' + res.status + ')');
-    } catch {}
-    try {
-      const res = await net.fetch('http://127.0.0.1:11434/api/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: 'qwen2.5vl:3b', prompt: ' ', stream: false, keep_alive: '30m', options: { num_predict: 1 } }),
-      });
-      console.log('[prewarm] vision model ready (' + res.status + ')');
-    } catch {}
-  }, 4000);
+        const isOllamaUrl = (u) => /^https?:\/\/(127\.0\.0\.1|localhost):11434(\/|$)/i.test(String(u || ''));
+        const needChatOllama = isOllamaUrl(aiCfg.baseUrl);
+        const visTarget = aiCfg.visBaseUrl || aiCfg.baseUrl;
+        const needVisOllama = aiCfg.visOn !== false && isOllamaUrl(visTarget);
+        if (!needChatOllama && !needVisOllama) return;
+
+        let ollamaOrigin = 'http://127.0.0.1:11434';
+        try {
+          ollamaOrigin = new URL(needChatOllama ? aiCfg.baseUrl : visTarget).origin;
+        } catch {}
+
+        try {
+          const ver = await net.fetch(ollamaOrigin + '/api/version', { signal: AbortSignal.timeout(2500) });
+          if (!ver.ok) throw new Error('not ok');
+        } catch {
+          if (!(await isProcessRunning('ollama'))) {
+            const home = require('os').homedir();
+            const candidates = IS_WIN ? [...new Set([
+              path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Ollama', 'ollama.exe'),
+              path.join(home, 'AppData', 'Local', 'Programs', 'Ollama', 'ollama.exe'),
+              'C:\\Program Files\\Ollama\\ollama.exe',
+              ...(process.env.PATH || '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, 'ollama.exe')),
+            ])] : [
+              path.join(home, '.local', 'opt', 'ollama', 'ollama'),
+              '/opt/homebrew/bin/ollama',
+              '/usr/local/bin/ollama',
+              '/Applications/Ollama.app/Contents/Resources/ollama',
+            ];
+            const bin = candidates.find((p) => { try { return fs.existsSync(p); } catch { return false; } });
+            if (bin) {
+              require('child_process').spawn(bin, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+              console.log('[ollama] 服务不可达,已拉起 ollama serve');
+            }
+          }
+        }
+
+        // 等待 2.5s 后按用户配置模型做轻量预热
+        setTimeout(async () => {
+          if (needChatOllama && aiCfg.model) {
+            try {
+              const res = await net.fetch(ollamaOrigin + '/api/generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ model: aiCfg.model, prompt: ' ', stream: false, keep_alive: '30m', options: { num_predict: 1 } }),
+              });
+              console.log('[prewarm] local model ready (' + res.status + ')');
+            } catch {}
+          }
+          if (needVisOllama) {
+            const visM = aiCfg.visModel || 'qwen2.5vl:3b';
+            try {
+              const res = await net.fetch(ollamaOrigin + '/api/generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ model: visM, prompt: ' ', stream: false, keep_alive: '30m', options: { num_predict: 1 } }),
+              });
+              console.log('[prewarm] vision model ready (' + res.status + ')');
+            } catch {}
+          }
+        }, 2500);
+      }, 1500);
+    }
+  });
 }
 
 app.on('window-all-closed', () => app.quit());
