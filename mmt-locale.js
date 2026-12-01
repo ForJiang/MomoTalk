@@ -684,6 +684,13 @@
           saveChats();
           renderChat();
           if (typeof closeMorePanel === 'function') closeMorePanel();
+          try {
+            if (currentRole === 'sensei' && localStorage.getItem('mmt_demo_mode_v1') !== '1'
+                && window.mmtAi && window.mmtAi.settings && window.mmtAi.settings.enabled
+                && typeof window.mmtAi.generate === 'function') {
+              setTimeout(() => window.mmtAi.generate(), 600);
+            }
+          } catch {}
         } catch (err) {
           console.error('图片处理失败：', err);
           if (typeof showToast === 'function') showToast(window.T('localImageFail', null, '图片处理失败'));
@@ -779,12 +786,18 @@
       </div>
       <div class="g-card">
         <div class="g-title">AI 自动回复</div>
-        <div class="g-step"><span class="g-num">1</span><span>进入 <b>更多 → 通用设置 → 连接</b>。连接本地 Ollama（模型 qwen2.5:7b）即可离线对话；也可以换成 DeepSeek / OpenAI 等云端服务，或用下拉框选择模型。</span></div>
+        <div class="g-step"><span class="g-num">1</span><span>进入 <b>更多 → 通用设置 → 连接</b>。<b>本地模型目前暂仅支持 Ollama</b>（默认地址 <code>http://127.0.0.1:11434/v1</code>，API Key 留空）；也支持 DeepSeek / OpenAI 等云端 API。</span></div>
         <div class="g-step"><span class="g-num">2</span><span>勾选 <b>启用 AI 自动回复</b> 后每发一条消息学生自动回信；点击聊天中<b>学生头像或顶栏头像</b>可重新生成一条回复。</span></div>
         <div class="g-step"><span class="g-num">3</span><span><b>原作人设</b>：30 余位核心学生内置了贴合原作的性格与口癖（星野的大叔腔、白子的沉默、未花的"诶嘿嘿☆"……），自动匹配无需配置；"当前学生人设"卡还可单独定制。</span></div>
         <div class="g-step"><span class="g-num">4</span><span><b>图片识别</b>：发送图片后 AI 会先"看图"再回复；发过的图片也会出现在学生的回复选项里（提示词可用 [图:编号] 引导）。</span></div>
         <div class="g-step"><span class="g-num">5</span><span><b>长期记忆</b>：AI 会自动总结更早的对话并长期记住；可在"当前学生人设"卡查看记忆状态或一键清除。</span></div>
         <div class="g-tip">API Key 保存在本机并经系统钥匙串加密，不会明文落盘。</div>
+      </div>
+      <div class="g-card">
+        <div class="g-title">本地模型配置（目前暂仅支持 Ollama）</div>
+        <div class="g-step"><span class="g-num">1</span><span><b>下载并安装 Ollama</b>：前往官网 <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">https://ollama.com/download</a> 下载安装（Windows 可运行 <code>OllamaSetup.exe</code> 或执行 <code>winget install Ollama.Ollama</code>；macOS 下载 DMG 安装），安装后启动 Ollama 保持后台运行。</span></div>
+        <div class="g-step"><span class="g-num">2</span><span><b>远程拉取模型</b>：打开系统终端（PowerShell / 终端）执行以下命令拉取所需模型：<br>• 默认聊天模型（推荐）：<code>ollama pull qwen2.5:7b</code><br>• 轻量聊天模型（低显存/内存设备推荐）：<code>ollama pull qwen2.5:1.5b</code><br>• 图片识别视觉模型（可选）：<code>ollama pull qwen2.5vl:3b</code><br>• 查看已下载模型：<code>ollama list</code>（若未自动启动服务可执行 <code>ollama serve</code>）。</span></div>
+        <div class="g-step"><span class="g-num">3</span><span><b>在 MomoTalk 中启用</b>：进入 <b>更多 → 通用设置 → 连接</b>，确认 API 地址为 <code>http://127.0.0.1:11434/v1</code>、API Key 留空，点击<b>「拉取」</b>从下拉框选择本机已下载模型（若未下载 <code>qwen2.5:7b</code>，应用也会自动切换至本机已有的聊天模型），最后点<b>「测试」</b>确认回复正常即可开始对话。</span></div>
       </div>
       <div class="g-card">
         <div class="g-title">语音朗读</div>
@@ -805,9 +818,14 @@
         <div class="g-step"><span class="g-num">3</span><span><b>長按/右鍵氣泡</b>可編輯、拆分或合併訊息；<b>長按聯絡人</b>可管理未讀數與會話。</span></div>
       </div>
       <div class="g-card">
-        <div class="g-title">AI 自動回覆與語音</div>
-        <div class="g-step"><span class="g-num">1</span><span>於 <b>更多 → 一般設定</b> 設定本機 Ollama 或 DeepSeek / OpenAI 等相容介面，支援 30+ 原作考據人設、圖片識別與長期記憶摘要。</span></div>
-        <div class="g-step"><span class="g-num">2</span><span>於 <b>更多 → 語音設置</b> 切換系統 TTS / VoiceStudio / GPT-SoVITS / RVC 變聲。API Key 經系統鑰匙圈加密保存。</span></div>
+        <div class="g-title">本地模型設定（目前暫僅支援 Ollama）</div>
+        <div class="g-step"><span class="g-num">1</span><span><b>下載並安裝 Ollama</b>：前往 <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">https://ollama.com/download</a> 下載安裝（Windows 可用 <code>OllamaSetup.exe</code> 或執行 <code>winget install Ollama.Ollama</code>），啟動並保持背景執行。</span></div>
+        <div class="g-step"><span class="g-num">2</span><span><b>遠端拉取模型</b>：於終端機執行 <code>ollama pull qwen2.5:7b</code>（預設推薦）或 <code>ollama pull qwen2.5:1.5b</code>（輕量模型），如需識圖可再執行 <code>ollama pull qwen2.5vl:3b</code>；可用 <code>ollama list</code> 查看已下載模型。</span></div>
+        <div class="g-step"><span class="g-num">3</span><span><b>在 MomoTalk 啟用</b>：前往 <b>更多 → 一般設定 → 連線</b>，確認位址為 <code>http://127.0.0.1:11434/v1</code>（API Key 留空），點「拉取」選擇已安裝模型並點「測試」驗證連線（支援 DeepSeek / OpenAI 雲端介面與 30+ 原作人設）。</span></div>
+      </div>
+      <div class="g-card">
+        <div class="g-title">語音朗讀</div>
+        <div class="g-step"><span class="g-num">1</span><span>於 <b>更多 → 語音設置</b> 切換系統 TTS / VoiceStudio / GPT-SoVITS / RVC 變聲。API Key 經系統鑰匙圈加密保存。</span></div>
       </div>`,
     en: `
       <div class="g-card">
@@ -817,9 +835,14 @@
         <div class="g-step"><span class="g-num">3</span><span><b>Long-press or right-click</b> a bubble to edit, split, or merge boxes; long-press a contact to manage unread counts or clear history.</span></div>
       </div>
       <div class="g-card">
-        <div class="g-title">AI Auto-Reply, Vision & Voice</div>
-        <div class="g-step"><span class="g-num">1</span><span>Configure local Ollama or OpenAI-compatible APIs (DeepSeek, OpenAI, Moonshot…) under <b>More → General</b>. 30+ canon personas, image recognition, and rolling memory summaries work automatically.</span></div>
-        <div class="g-step"><span class="g-num">2</span><span>Choose System TTS, VoiceStudio, GPT-SoVITS, or RVC under <b>More → Voice</b>. API keys are encrypted via OS keychain.</span></div>
+        <div class="g-title">Local Models (Ollama Supported Currently)</div>
+        <div class="g-step"><span class="g-num">1</span><span><b>Download & install Ollama</b>: Visit <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">https://ollama.com/download</a> (on Windows run <code>OllamaSetup.exe</code> or <code>winget install Ollama.Ollama</code>), then launch Ollama so it runs in the background.</span></div>
+        <div class="g-step"><span class="g-num">2</span><span><b>Pull models remotely</b>: Run <code>ollama pull qwen2.5:7b</code> (recommended) or <code>ollama pull qwen2.5:1.5b</code> (lightweight) in your terminal; optionally run <code>ollama pull qwen2.5vl:3b</code> for vision. Check installed models with <code>ollama list</code> (start manually via <code>ollama serve</code> if needed).</span></div>
+        <div class="g-step"><span class="g-num">3</span><span><b>Connect in MomoTalk</b>: Open <b>More → General → Connection</b>, keep <code>http://127.0.0.1:11434/v1</code> (leave API Key blank), click <b>Fetch</b> to pick an installed model, and click <b>Test</b>. OpenAI-compatible cloud APIs (DeepSeek, OpenAI, Moonshot) are also supported.</span></div>
+      </div>
+      <div class="g-card">
+        <div class="g-title">Voice & Security</div>
+        <div class="g-step"><span class="g-num">1</span><span>Choose System TTS, VoiceStudio, GPT-SoVITS, or RVC under <b>More → Voice</b>. API keys are encrypted via OS keychain.</span></div>
       </div>`,
     ja: `
       <div class="g-card">
@@ -829,9 +852,14 @@
         <div class="g-step"><span class="g-num">3</span><span>吹き出しを<b>長押し／右クリック</b>すると編集・分割・統合が可能。連打や再生成は生徒アイコンをクリックしてください。</span></div>
       </div>
       <div class="g-card">
-        <div class="g-title">AI 自動返信・視覚・音声</div>
-        <div class="g-step"><span class="g-num">1</span><span><b>その他 → 一般設定</b> でローカル Ollama や OpenAI 互換 API を設定。30 名以上の原作口調・画像認識・長期記憶が利用できます。</span></div>
-        <div class="g-step"><span class="g-num">2</span><span><b>その他 → 音声設定</b> でシステム TTS / VoiceStudio / GPT-SoVITS / RVC を切り替えられます。API Key は OS キーチェーンで暗号化されます。</span></div>
+        <div class="g-title">ローカルモデル設定（現在は Ollama のみ対応）</div>
+        <div class="g-step"><span class="g-num">1</span><span><b>Ollama のダウンロードと導入</b>：<a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">https://ollama.com/download</a> から導入し（Windows は <code>OllamaSetup.exe</code> または <code>winget install Ollama.Ollama</code>）、起動して常駐させます。</span></div>
+        <div class="g-step"><span class="g-num">2</span><span><b>モデルをリモート取得（pull）</b>：ターミナルで <code>ollama pull qwen2.5:7b</code>（推奨）または <code>ollama pull qwen2.5:1.5b</code>（軽量）を実行します。画像認識には <code>ollama pull qwen2.5vl:3b</code> を取得し、<code>ollama list</code> で確認できます。</span></div>
+        <div class="g-step"><span class="g-num">3</span><span><b>MomoTalk で利用する</b>：<b>その他 → 一般設定 → 接続</b> でアドレス <code>http://127.0.0.1:11434/v1</code>（API Key 空欄）のまま「取得」→「テスト」を実行すると会話できます（DeepSeek / OpenAI 互換 API も利用可能）。</span></div>
+      </div>
+      <div class="g-card">
+        <div class="g-title">音声機能</div>
+        <div class="g-step"><span class="g-num">1</span><span><b>その他 → 音声設定</b> でシステム TTS / VoiceStudio / GPT-SoVITS / RVC を切り替えられます。API Key は OS キーチェーンで暗号化されます。</span></div>
       </div>`,
   };
   function buildTutorialGuide() {
@@ -846,6 +874,7 @@
         display:flex;align-items:center;gap:6px;margin-bottom:9px;}
       #mmt-tutorial-guide .g-step{display:flex;gap:9px;margin:7px 0;font-size:12.5px;
         line-height:1.7;color:#4a4150;}
+      #mmt-tutorial-guide .g-step > span:last-child{min-width:0;overflow-wrap:anywhere;}
       #mmt-tutorial-guide .g-num{flex:none;width:18px;height:18px;border-radius:50%;
         background:#fdf0f3;color:#e56d84;font-size:11px;font-weight:700;
         display:flex;align-items:center;justify-content:center;margin-top:2px;}
@@ -853,6 +882,9 @@
         padding:7px 10px;background:#fdf0f3;border-radius:8px;}
       #mmt-tutorial-guide kbd{background:#f6eff1;border:1px solid #eadbe0;border-bottom-width:2px;
         border-radius:5px;padding:0 5px;font-size:11px;font-family:inherit;color:#5a5060;}
+      #mmt-tutorial-guide code{background:#f7eef1;border:1px solid #eedbe2;border-radius:5px;
+        padding:1px 5px;font-size:11.5px;font-family:ui-monospace,Consolas,monospace;color:#b8405c;}
+      #mmt-tutorial-guide a{color:#d95472;text-decoration:underline;word-break:break-all;}
       #mmt-tutorial-guide ~ #tutorial-empty{display:none !important;}
       #mmt-tutorial-guide + #tutorial-list{margin-top:2px;}
       .bottom-nav .nav-add{display:none !important;}

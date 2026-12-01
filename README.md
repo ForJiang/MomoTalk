@@ -16,7 +16,7 @@ English intro at the bottom: [English](#english)
 
 将网页版 MomoTalk(桃信)打造为开箱即用的跨平台桌面应用（macOS / Windows）,并加入完整的本地 AI 能力:
 
-- **AI 自动回复** — 兼容本地 Ollama(qwen2.5:7b)与 DeepSeek / OpenAI 等云端 API,模型下拉直选
+- **AI 自动回复** — 本地模型目前暂仅支持 Ollama（默认 `qwen2.5:7b`，也兼容已拉取的 `qwen2.5:1.5b` 等），同时兼容 DeepSeek / OpenAI 等云端 API，模型下拉直选
 - **原作人设** — 30 余位核心学生内置贴合原作的性格与口癖(星野的大叔腔、白子的沉默、未花的"诶嘿嘿☆"……),自动匹配无需配置;支持每学生自定义人设与长期记忆
 - **图片识别** — 发送图片,AI 会先"看图"再回复(支持本地视觉模型 qwen2.5vl:3b 或独立的视觉 API 端点)
 - **角色克隆语音** — 四引擎:系统 TTS / VoiceStudio / GPT-SoVITS / RVC 变声;每位学生自动分配不同音色与音高,RVC 引擎下可为每位学生分配不同音色模型
@@ -30,7 +30,21 @@ English intro at the bottom: [English](#english)
 | macOS(Apple Silicon) | `MomoTalk-*-arm64.dmg` | `setup-momotalk.command` |
 | Windows 10/11 x64 | `MomoTalk-Setup-*.exe` | `setup-momotalk.bat` |
 
-从 [Releases](https://github.com/ForJiang/MomoTalk/releases) 下载对应安装包与部署脚本。部署指南见应用内自带指南（菜单 文件 → 新电脑部署指南 / `build/docs/deploy-guide.pdf`）,也可配合 Release 附带的部署脚本使用:
+从 [Releases](https://github.com/ForJiang/MomoTalk/releases) 下载对应安装包与部署脚本。部署指南见应用内自带指南（菜单 文件 → 新电脑部署指南 / 更多 → 教程 / `build/docs/deploy-guide.pdf`）。
+
+### 本地模型安装（目前暂仅支持 Ollama）
+
+1. 前往 Ollama 官网下载并安装：<https://ollama.com/download>（Windows 也可在 PowerShell 运行 `winget install Ollama.Ollama`），安装后启动并保持后台运行。
+2. 在终端远程拉取模型：
+   ```bash
+   ollama pull qwen2.5:7b    # 默认推荐聊天模型
+   ollama pull qwen2.5:1.5b  # 轻量聊天模型（低内存/显存设备推荐）
+   ollama pull qwen2.5vl:3b  # 图片识别视觉模型（可选）
+   ollama list               # 查看已下载模型
+   ```
+3. 打开 MomoTalk → 更多 → 通用设置 → 连接，保持 `http://127.0.0.1:11434/v1`（API Key 留空），点「拉取」或「测试」即可对话。
+
+也可配合 Release 附带的部署脚本使用:
 
 - `setup-momotalk.command` / `.bat` — 新电脑一键部署(Ollama + 模型 + 语音服务)
 - `make-migration-pack.command` / `.bat` — 在旧电脑生成迁移包,离线搬运全部模型与配置
@@ -77,7 +91,7 @@ npm run dist         # 产出 dist/MomoTalk-*.dmg
 
 **MomoTalk Desktop** turns the web MomoTalk (桃信) into a ready-to-use cross-platform desktop app (macOS / Windows) with full local or cloud AI:
 
-- **AI auto-reply** — works with local Ollama (`qwen2.5:7b`) or cloud OpenAI / DeepSeek compatible APIs, with a model dropdown
+- **AI auto-reply** — local chat currently supports Ollama (default `qwen2.5:7b`, auto-detects installed local models such as `qwen2.5:1.5b`), plus cloud OpenAI / DeepSeek compatible APIs, with a model dropdown
 - **Canon personas** — 30+ core students with personalities and speech quirks matching the original (Hoshino's uncle tone, Shiroko's silence, Mika's "えへへ☆"…), matched automatically; per-student custom personas and long-term memory
 - **Image recognition** — send an image and the AI "looks" before replying (via local vision model `qwen2.5vl:3b` or a dedicated vision API endpoint)
 - **Character voice cloning** — four engines: system TTS / VoiceStudio / GPT-SoVITS / RVC; each student gets an auto-assigned voice and pitch, and under the RVC engine a per-student voice model
@@ -86,7 +100,21 @@ npm run dist         # 产出 dist/MomoTalk-*.dmg
 
 ### Install
 
-Download the installer and deployment scripts for your OS from [Releases](https://github.com/ForJiang/MomoTalk/releases). First-time service deployment (chat / vision models and voice services) is covered by the in-app deployment guide PDF (File → Deployment Guide for New Machines / `build/docs/deploy-guide.pdf`) and the release setup scripts:
+Download the installer and deployment scripts for your OS from [Releases](https://github.com/ForJiang/MomoTalk/releases). First-time setup is also documented in **More → Tutorials** inside the app and in the deployment guide (`File → Deployment Guide` / `build/docs/deploy-guide.pdf`):
+
+#### Local Model Setup (Ollama)
+
+1. Download and install Ollama from <https://ollama.com/download> (or on Windows run `winget install Ollama.Ollama`), and keep it running in the background.
+2. Pull models from a terminal:
+   ```bash
+   ollama pull qwen2.5:7b    # recommended default chat model
+   ollama pull qwen2.5:1.5b  # lightweight chat model
+   ollama pull qwen2.5vl:3b  # optional vision model
+   ollama list
+   ```
+3. In MomoTalk, open **More → General → Connection**, keep `http://127.0.0.1:11434/v1` (API Key empty), and click **Fetch** / **Test**.
+
+Release helper scripts:
 
 - `setup-momotalk.command` / `.bat` — one-click setup on a new machine (Ollama + models + voice services)
 - `make-migration-pack.command` / `.bat` — build a migration pack on the old machine to move all models and settings offline

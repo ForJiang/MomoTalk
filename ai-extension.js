@@ -90,7 +90,10 @@
       entry: 'AI 設置', connTitle: '連線', genTitle2: '生成',
       title: 'AI 自動回覆', enabled: '啟用 AI 自動回覆', baseUrl: 'API 位址', apiKey: 'API Key',
       model: '模型', fetch: '拉取', prompt: '人設提示詞（{name} = 學生名）', temperature: '溫度',
-      test: '測試', reply: '生成回覆', hint: '相容 OpenAI /v1/chat/completions：DeepSeek、OpenAI、Moonshot、Ollama（http://127.0.0.1:11434/v1）、LM Studio 等。',
+      test: '測試', reply: '生成回覆', hint: '相容 OpenAI /v1/chat/completions：本地模型目前支援 Ollama（http://127.0.0.1:11434/v1）；雲端支援 DeepSeek、OpenAI、Moonshot 等。',
+      autoSwitched: '本機未安裝預設模型，已自動切換為：{model}',
+      ollamaOffline: '無法連線本機 Ollama（127.0.0.1:11434），請先安裝並啟動 Ollama（詳見「更多 → 教學」）',
+      ollamaNoModel: '已連線本機 Ollama，但尚未下載聊天模型（請執行 ollama pull qwen2.5:7b 或 qwen2.5:1.5b）',
       personaTitle: '目前學生人設', personaHint: '開啟一個聊天後，可為該學生單獨編輯人設', personaSave: '儲存', personaClear: '恢復預設', personaSaved: '已儲存該學生人設',
       srcCustom: '自訂', srcBuiltin: '內建原作', srcGlobal: '全域預設',
       visCard: '視覺識別', visOnLabel: '自動識別圖片內容（支援本機 Ollama 與多模態 API）', visBaseUrlLabel: '視覺 API 位址（可選）', visBaseUrlHint: '留空則跟隨上方 API 位址；使用 Ollama 填 http://127.0.0.1:11434/v1 即可。', visModelLabel: '視覺模型', visHint: '傳送圖片後 AI 會自動看圖再回覆。首次識別需載入視覺模型（約 1 分鐘內），之後很快。',
@@ -103,7 +106,10 @@
       entry: 'AI', connTitle: 'Connection', genTitle2: 'Generation',
       title: 'AI Auto-Reply', enabled: 'Enable AI auto-reply', baseUrl: 'API Base URL', apiKey: 'API Key',
       model: 'Model', fetch: 'Fetch', prompt: 'Persona prompt ({name} = student name)', temperature: 'Temperature',
-      test: 'Test', reply: 'Generate reply', hint: 'Works with any OpenAI-compatible /v1/chat/completions: DeepSeek, OpenAI, Moonshot, Ollama (http://127.0.0.1:11434/v1), LM Studio…',
+      test: 'Test', reply: 'Generate reply', hint: 'OpenAI-compatible /v1/chat/completions: local chat currently supports Ollama (http://127.0.0.1:11434/v1); also supports DeepSeek, OpenAI, Moonshot cloud APIs.',
+      autoSwitched: 'Default model not installed locally — auto-switched to: {model}',
+      ollamaOffline: 'Cannot reach local Ollama (127.0.0.1:11434). Please install and launch Ollama first (see More → Tutorials).',
+      ollamaNoModel: 'Connected to local Ollama, but no chat model is downloaded yet (run: ollama pull qwen2.5:7b or qwen2.5:1.5b).',
       personaTitle: 'Persona for this student', personaHint: 'Open a chat to edit a per-student persona', personaSave: 'Save', personaClear: 'Reset', personaSaved: 'Persona saved for this student',
       srcCustom: 'Custom', srcBuiltin: 'Canon', srcGlobal: 'Global',
       visCard: 'Vision', visOnLabel: 'Auto-recognize image content (Ollama or multimodal API)', visBaseUrlLabel: 'Vision API URL (optional)', visBaseUrlHint: 'Leave empty to follow the API Base URL above.', visModelLabel: 'Vision model', visHint: 'After you send an image, the AI looks at it before replying. The first local recognition loads the vision model (about a minute); later ones are fast.',
@@ -116,7 +122,10 @@
       entry: 'AI', connTitle: '接続', genTitle2: '生成',
       title: 'AI自動返信', enabled: 'AI自動返信を有効化', baseUrl: 'APIアドレス', apiKey: 'API Key',
       model: 'モデル', fetch: '取得', prompt: 'キャラ設定プロンプト（{name} = 生徒名）', temperature: '温度',
-      test: 'テスト', reply: '返信を生成', hint: 'OpenAI互換 /v1/chat/completions に対応：DeepSeek、OpenAI、Moonshot、Ollama（http://127.0.0.1:11434/v1）、LM Studio など。',
+      test: 'テスト', reply: '返信を生成', hint: 'OpenAI互換 /v1/chat/completions に対応：ローカル実行は現在 Ollama（http://127.0.0.1:11434/v1）をサポート。DeepSeek、OpenAI、Moonshot 等にも対応。',
+      autoSwitched: '既定モデルがローカルに未導入のため自動切替しました：{model}',
+      ollamaOffline: 'ローカル Ollama（127.0.0.1:11434）に接続できません。Ollama を起動してください（その他 → チュートリアル参照）',
+      ollamaNoModel: 'Ollama に接続しましたがチャットモデルが未取得です（ollama pull qwen2.5:7b または qwen2.5:1.5b を実行してください）',
       personaTitle: 'この生徒のキャラ設定', personaHint: 'チャットを開くと生徒ごとに編集できます', personaSave: '保存', personaClear: 'リセット', personaSaved: 'この生徒の設定を保存しました',
       srcCustom: 'カスタム', srcBuiltin: '原作設定', srcGlobal: '共通設定',
       visCard: '視覚認識', visOnLabel: '画像内容を自動認識（Ollama またはマルチモーダル API）', visBaseUrlLabel: '視覚 API アドレス（任意）', visBaseUrlHint: '空欄時は上の API アドレスを使用します。', visModelLabel: '視覚モデル', visHint: '画像を送ると、返信の前に AI が画像を見ます。初回は視覚モデルの読み込み（1 分程度）が必要で、以後は高速です。',
@@ -161,22 +170,68 @@
     return rec && rec.summary ? rec.summary : '';
   }
 
+  const VISION_RE = /vl|vision|llava|bakllava|moondream|minicpm|internvl|cogvlm|gpt-4o|gpt-4\.1|gemini|claude-3|claude-sonnet-4/i;
+  let aiRefreshModelUI = null;
+  let aiSetStatus = null;
+
   function isOllamaEndpoint(url) {
     return /^https?:\/\/(127\.0\.0\.1|localhost):11434(\/|$)/i.test(String(url || '')) || /\/api\/chat$/i.test(String(url || ''));
   }
 
+  function normalizeBaseUrl(raw) {
+    let u = String(raw || '').trim().replace(/\/+$/, '');
+    if (!u) return DEFAULTS.baseUrl;
+    u = u.replace(/\/(?:chat\/completions|models)$/i, '').replace(/\/+$/, '');
+    if (isOllamaEndpoint(u) && !/\/v1$/i.test(u) && !/\/api\/chat$/i.test(u)) {
+      u = u.replace(/\/api$/i, '') + '/v1';
+    }
+    return u;
+  }
+
+  function isEmbeddingModel(name) {
+    return /embed|bge-|nomic-embed|mxbai-embed|all-minilm|snowflake-arctic-embed/i.test(String(name || ''));
+  }
+
+  function pickBestLocalChatModel(list) {
+    const clean = (Array.isArray(list) ? list : []).filter(Boolean);
+    if (!clean.length) return '';
+    const nonEmbed = clean.filter((m) => !isEmbeddingModel(m));
+    const pool = nonEmbed.length ? nonEmbed : clean;
+    if (pool.includes('qwen2.5:7b')) return 'qwen2.5:7b';
+    const qwenChat = pool.find((m) => /^qwen/i.test(m) && !VISION_RE.test(m));
+    if (qwenChat) return qwenChat;
+    const anyChat = pool.find((m) => !VISION_RE.test(m));
+    return anyChat || pool[0];
+  }
+
+  function syncLocalOllamaModel(list, notify) {
+    if (!isOllamaEndpoint(S.baseUrl) || !Array.isArray(list) || !list.length) return false;
+    if (list.includes(S.model)) return false;
+    const best = pickBestLocalChatModel(list);
+    if (!best) return false;
+    S.model = best;
+    save();
+    if (typeof aiRefreshModelUI === 'function') aiRefreshModelUI(list);
+    const msg = a('autoSwitched', '本机未安装原默认模型，已自动切换为：{model}').replace('{model}', best);
+    if (typeof aiSetStatus === 'function') aiSetStatus(msg);
+    if (notify) toast(msg, true);
+    return true;
+  }
+
   async function chatCompletion(messages, temperature) {
-    const url = S.baseUrl.replace(/\/+$/, '') + '/chat/completions';
-    const isOllama = isOllamaEndpoint(url);
+    const base = normalizeBaseUrl(S.baseUrl);
+    const url = /\/chat\/completions$/i.test(base) ? base : (base + '/chat/completions');
+    const isOllama = isOllamaEndpoint(base);
     const tempNum = Number(temperature);
     const safeTemp = Number.isFinite(tempNum) ? tempNum : 0.8;
     let lastErr = null;
+    let localRetried = false;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        if (attempt > 0) await new Promise((r) => setTimeout(r, 800)); // 失败后短暂等待重试一次
+        if (attempt > 0 && !localRetried) await new Promise((r) => setTimeout(r, 800));
         const r = await window.mmtVoiceBridge.request(url, {
           method: 'POST',
-          timeoutMs: 60000,
+          timeoutMs: isOllama ? 180000 : 60000,
           headers: {
             'Content-Type': 'application/json',
             ...(S.apiKey ? { Authorization: 'Bearer ' + S.apiKey } : {}),
@@ -187,32 +242,83 @@
             temperature: safeTemp,
           }, isOllama ? { options: { num_ctx: 8192 } } : {})), // 仅向 Ollama 端点附加 num_ctx
         });
+        if (isOllama && r.status === 0) {
+          lastErr = new Error(a('ollamaOffline', '无法连接本机 Ollama（127.0.0.1:11434），请先安装并启动 Ollama（详见「更多 → 教程」）'));
+          break;
+        }
+        if (isOllama && r.status === 404 && !localRetried) {
+          localRetried = true;
+          try {
+            const list = await listModels();
+            if (!list.length) {
+              lastErr = new Error(a('ollamaNoModel', '已连接本机 Ollama，但尚未下载聊天模型（请在终端运行 ollama pull qwen2.5:7b 或 qwen2.5:1.5b）'));
+              break;
+            }
+            if (!list.includes(S.model) && syncLocalOllamaModel(list, true)) {
+              attempt = -1; // 切换至本机已安装模型后立即重试
+              continue;
+            }
+          } catch {}
+        }
         if (r.status < 200 || r.status >= 300 || !r.text) {
-          throw new Error('HTTP ' + r.status + ' ' + String(r.error || r.text || '').slice(0, 160));
+          let detail = '';
+          if (r.text) {
+            try {
+              const ed = JSON.parse(r.text);
+              detail = String(ed?.error?.message || ed?.error || '');
+            } catch {}
+          }
+          detail = detail || String(r.error || r.text || '').slice(0, 160);
+          throw new Error('HTTP ' + r.status + (detail ? ' ' + detail : ''));
         }
         const data = JSON.parse(r.text);
-        const text = data && data.choices && data.choices[0] && data.choices[0].message
+        let text = data && data.choices && data.choices[0] && data.choices[0].message
           ? String(data.choices[0].message.content || '').trim() : '';
+        const stripped = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+        if (stripped) text = stripped;
         if (!text) throw new Error('empty response');
         return text;
       } catch (e) {
         lastErr = e;
-        // 鉴权/参数类错误不重试
-        if (/HTTP 40[13]|HTTP 422/.test(String(lastErr))) break;
+        if (/HTTP 40[0134]|HTTP 422/.test(String(lastErr))) break;
       }
     }
     throw lastErr;
   }
 
   async function listModels() {
-    const url = S.baseUrl.replace(/\/+$/, '') + '/models';
-    const r = await window.mmtVoiceBridge.request(url, {
-      method: 'GET', timeoutMs: 10000,
-      headers: S.apiKey ? { Authorization: 'Bearer ' + S.apiKey } : {},
-    });
-    if (r.status < 200 || r.status >= 300 || !r.text) throw new Error('HTTP ' + r.status);
-    const d = JSON.parse(r.text);
-    return (d.data || d.models || []).map((m) => m.id || m.name).filter(Boolean);
+    const base = normalizeBaseUrl(S.baseUrl);
+    const url = base + '/models';
+    let primaryErr = null;
+    try {
+      const r = await window.mmtVoiceBridge.request(url, {
+        method: 'GET', timeoutMs: 10000,
+        headers: S.apiKey ? { Authorization: 'Bearer ' + S.apiKey } : {},
+      });
+      if (r.status >= 200 && r.status < 300 && r.text) {
+        const d = JSON.parse(r.text);
+        const list = (d.data || d.models || []).map((m) => m.id || m.name).filter(Boolean);
+        if (list.length || !isOllamaEndpoint(base)) return list;
+      } else {
+        primaryErr = new Error('HTTP ' + r.status);
+      }
+    } catch (e) {
+      primaryErr = e;
+    }
+    if (isOllamaEndpoint(base)) {
+      let origin = 'http://127.0.0.1:11434';
+      try { origin = new URL(base).origin; } catch {}
+      const tr = await window.mmtVoiceBridge.request(origin + '/api/tags', { method: 'GET', timeoutMs: 8000 });
+      if (tr.status >= 200 && tr.status < 300 && tr.text) {
+        const td = JSON.parse(tr.text);
+        return (td.models || []).map((m) => m.name || m.model).filter(Boolean);
+      }
+      if (tr.status === 0) {
+        throw new Error(a('ollamaOffline', '无法连接本机 Ollama（127.0.0.1:11434），请先安装并启动 Ollama（详见「更多 → 教程」）'));
+      }
+      throw new Error('HTTP ' + tr.status);
+    }
+    throw primaryErr || new Error('listModels failed');
   }
 
   // ── 上下文与回复写入 ─────────────────────────────────────
@@ -315,7 +421,12 @@
       if (m.role === 'sensei') msgs.push({ role: 'user', content: t });
       else if (m.role === 'student') msgs.push({ role: 'assistant', content: t });
     }
-    if (msgs.length === 1) msgs.push({ role: 'user', content: '……' });
+    if (msgs.length === 1) {
+      msgs.push({ role: 'user', content: '……' });
+    } else if (msgs[msgs.length - 1].role === 'assistant') {
+      // 点击头像续聊/重新生成时末尾为 assistant，Ollama 等 ChatML 模板会返回空串；附加瞬态 user 提示（不写入聊天记录）
+      msgs.push({ role: 'user', content: '（请接着刚才的话题继续自然地补充一两句，不要重复刚才那句话。）' });
+    }
     return msgs;
   }
 
@@ -452,20 +563,47 @@
       toast(a('fail', 'AI 回复失败：') + (e.message || e), false);
     } finally {
       generating = false;
+      if (pendingGenerate) {
+        pendingGenerate = false;
+        try {
+          const stNow = window.__mmtChatState && window.__mmtChatState();
+          const lastNow = stNow && stNow.history[stNow.history.length - 1];
+          if (S.enabled && localStorage.getItem('mmt_demo_mode_v1') !== '1' && stNow && stNow.id && lastNow && lastNow.role === 'sensei') {
+            setTimeout(generate, 200);
+          }
+        } catch {}
+      }
     }
   }
 
-  // ── 老师发信后自动回复 ────────────────────────────────────
+  // ── 老师发信后自动回复（空发不触发、Demo 模式不触发、连发合并追问）──────────
+  let autoTimer = null;
+  let pendingGenerate = false;
   function hookSend() {
     if (typeof window.sendMessage !== 'function' || window.sendMessage.__mmtAiHooked) return;
     const orig = window.sendMessage;
+    const triggerAutoGenerate = () => {
+      autoTimer = null;
+      if (!S.enabled) return;
+      try { if (localStorage.getItem('mmt_demo_mode_v1') === '1') return; } catch {}
+      if (generating) { pendingGenerate = true; return; }
+      generate();
+    };
     window.sendMessage = function () {
+      let prevCount = -1;
+      try {
+        const st0 = window.__mmtChatState && window.__mmtChatState();
+        if (st0) prevCount = st0.count;
+      } catch {}
       const r = orig.apply(this, arguments);
       try {
-        const st = window.__mmtChatState();
+        if (localStorage.getItem('mmt_demo_mode_v1') === '1') return r;
+        const st = window.__mmtChatState && window.__mmtChatState();
         const last = st && st.history[st.history.length - 1];
-        if (S.enabled && st && st.id && last && last.role === 'sensei') {
-          setTimeout(generate, 600);
+        const appended = prevCount < 0 ? true : (st && st.count > prevCount);
+        if (S.enabled && st && st.id && appended && last && last.role === 'sensei') {
+          if (autoTimer) clearTimeout(autoTimer);
+          autoTimer = setTimeout(triggerAutoGenerate, 600);
         }
       } catch {}
       return r;
@@ -553,7 +691,7 @@
             <button class="mini" id="mmta-fetch">${a('fetch', '拉取')}</button></div>
           <datalist id="mmta-model-list"></datalist>
           <div class="status" id="mmta-status"></div>
-          <div class="hint" style="margin-top:8px;">${a('hint', '兼容 OpenAI /v1/chat/completions：DeepSeek、OpenAI、Moonshot、Ollama（http://127.0.0.1:11434/v1）、LM Studio 等。')}</div>
+          <div class="hint" style="margin-top:8px;">${a('hint', '兼容 OpenAI /v1/chat/completions：本地模型目前支持 Ollama（http://127.0.0.1:11434/v1）；云端支持 DeepSeek、OpenAI、Moonshot 等。')}</div>
         </div>
         <div class="about-card mmt-ai-card card-2col">
           <div>
@@ -615,7 +753,11 @@
     enabled.onchange = () => { S.enabled = enabled.checked; save(); };
     const enabledRow = enabled.closest('.arow');
     if (enabledRow) enabledRow.addEventListener('click', (e) => { if (e.target === enabled) return; enabled.checked = !enabled.checked; enabled.dispatchEvent(new Event('change')); });
-    url.onchange = () => { S.baseUrl = url.value.trim() || DEFAULTS.baseUrl; save(); };
+    url.onchange = () => {
+      S.baseUrl = normalizeBaseUrl(url.value.trim() || DEFAULTS.baseUrl);
+      url.value = S.baseUrl;
+      save();
+    };
     key.oninput = () => { keyInputDirty = true; };
     key.onchange = async () => {
       keyInputDirty = true;
@@ -644,13 +786,12 @@
     if (visRow) visRow.addEventListener('click', (e) => { if (e.target === visOn) return; visOn.checked = !visOn.checked; visOn.dispatchEvent(new Event('change')); });
     visModel.onchange = () => { S.visModel = visModel.value.trim(); save(); };
 
-    const VISION_RE = /vl|vision|llava|bakllava|moondream|minicpm|internvl|cogvlm|gpt-4o|gpt-4\.1|gemini|claude-3|claude-sonnet-4/i;
     const MODEL_CUSTOM = '__custom__';
     const modelSel = $('mmta-model-sel'), visSel = $('mmta-vis-model-sel');
     const syncModelRow = (sel, input) => {
       const custom = sel.value === MODEL_CUSTOM;
       input.classList.toggle('mmt-hide', !custom);
-      sel.classList.toggle('mmt-hide', custom);
+      sel.classList.toggle('mmt-hide', !sel.options.length);
     };
     if (modelSel) modelSel.onchange = () => {
       if (modelSel.value === MODEL_CUSTOM) { syncModelRow(modelSel, model); model.focus(); return; }
@@ -665,7 +806,11 @@
 
     const fillSel = (sel, list, cur, input) => {
       if (!sel || !input) return;
-      if (!list || !list.length) { sel.classList.add('mmt-hide'); return; }
+      if (!list || !list.length) {
+        sel.classList.add('mmt-hide');
+        input.classList.remove('mmt-hide');
+        return;
+      }
       const opts = [];
       const seen = new Set();
       const add = (m) => {
@@ -680,16 +825,19 @@
       sel.innerHTML = opts.join('');
       const isKnown = !!cur && seen.has(cur);
       sel.value = isKnown ? cur : MODEL_CUSTOM;
-      input.classList.toggle('mmt-hide', isKnown); // 列表里有当前模型 → 只显示下拉，避免重复
-      sel.classList.toggle('mmt-hide', !isKnown);
+      sel.classList.remove('mmt-hide'); // 有拉取列表时始终保留下拉框，防止回退自定义后无法选择已下载模型
+      input.classList.toggle('mmt-hide', isKnown);
       if (!isKnown) input.value = cur || '';
     };
     const setModelOptions = (list) => {
       const dl = $('mmta-model-list');
-      if (dl) dl.innerHTML = list.map((m) => `<option value="${escHtml(m)}"></option>`).join('');
-      fillSel($('mmta-model-sel'), list, model ? model.value.trim() : '', model);
+      if (dl) dl.innerHTML = (list || []).map((m) => `<option value="${escHtml(m)}"></option>`).join('');
+      fillSel($('mmta-model-sel'), list, model ? (S.model || model.value.trim()) : '', model);
       fillSel($('mmta-vis-model-sel'), list, visModel ? (visModel.value.trim() || 'qwen2.5vl:3b') : '', visModel);
+      if (model && S.model && list && list.includes(S.model)) model.value = S.model;
     };
+    aiRefreshModelUI = setModelOptions;
+    aiSetStatus = (msg) => { if (status) status.textContent = msg; };
 
     const personaTa = $('mmta-persona'), pname = $('mmta-pname'), psrc = $('mmta-psrc');
     const srcLabels = {
@@ -762,15 +910,31 @@
       status.textContent = '';
     };
 
+    const syncInputsNow = () => {
+      S.baseUrl = normalizeBaseUrl(url.value.trim() || DEFAULTS.baseUrl);
+      url.value = S.baseUrl;
+      if (!model.classList.contains('mmt-hide') && model.value.trim()) S.model = model.value.trim();
+      else if (modelSel && !modelSel.classList.contains('mmt-hide') && modelSel.value && modelSel.value !== MODEL_CUSTOM) S.model = modelSel.value;
+      save();
+    };
+
     $('mmta-fetch').onclick = async () => {
+      syncInputsNow();
       status.textContent = '…';
       try {
         const list = await listModels();
+        if (!list.length && isOllamaEndpoint(S.baseUrl)) {
+          setModelOptions([]);
+          status.textContent = a('ollamaNoModel', '已连上本机 Ollama，但尚未下载模型（请运行 ollama pull qwen2.5:7b 或 qwen2.5:1.5b）');
+          return;
+        }
+        const switched = syncLocalOllamaModel(list, false);
         setModelOptions(list);
-        status.textContent = `${list.length} models`;
+        if (!switched) status.textContent = `${list.length} models`;
       } catch (e) { status.textContent = String(e.message || e).slice(0, 120); }
     };
     $('mmta-test').onclick = async () => {
+      syncInputsNow();
       status.textContent = '…';
       try {
         const reply = await chatCompletion([
@@ -794,7 +958,7 @@
     const hAv = document.getElementById('chat-header-avatar');
     if (hAv) hAv.title = a('genTitle', '点击生成回复');
 
-    // 接入页面的分区导航：补标题 + 打开时刷新当前学生人设
+    // 接入页面的分区导航：补标题 + 打开时刷新当前学生人设与本地模型列表
     let navTries = 0;
     const patchNav = () => {
       if (typeof window.openMoreSection !== 'function' || window.openMoreSection.__mmtAiNav) return;
@@ -804,7 +968,19 @@
         if (name === 'general' && typeof refreshPersona === 'function') refreshPersona();
         if (name === 'general') {
           (async () => {
-            try { setModelOptions(await listModels()); } catch {}
+            try {
+              const list = await listModels();
+              if (!list.length && isOllamaEndpoint(S.baseUrl)) {
+                setModelOptions([]);
+                status.textContent = a('ollamaNoModel', '已连上本机 Ollama，但尚未下载模型（请运行 ollama pull qwen2.5:7b 或 qwen2.5:1.5b）');
+                return;
+              }
+              const switched = syncLocalOllamaModel(list, false);
+              setModelOptions(list);
+              if (!switched && isOllamaEndpoint(S.baseUrl) && !status.textContent) {
+                status.textContent = `${list.length} models`;
+              }
+            } catch {}
           })();
         }
       };
@@ -817,6 +993,21 @@
         if ((window.openMoreSection && window.openMoreSection.__mmtAiNav) || ++navTries > 15) clearInterval(navTimer);
       }, 300);
     }
+
+    // 启动静默探测：若配置为本机 Ollama 且默认模型未安装，自动切换为已下载的本地模型（冷启动拉起时延迟复查一次）
+    if (isOllamaEndpoint(S.baseUrl)) {
+      const probeLocalModels = () => listModels().then((list) => {
+        if (list && list.length) {
+          syncLocalOllamaModel(list, false);
+          setModelOptions(list);
+          return true;
+        }
+        return false;
+      }).catch(() => false);
+      probeLocalModels().then((ok) => {
+        if (!ok) setTimeout(probeLocalModels, 4500);
+      });
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', buildUI);
@@ -828,5 +1019,8 @@
     describeImage: (url) => describeImage(url),
     visionState: () => ({ visOn: S.visOn, visModel: S.visModel, visBaseUrl: S.visBaseUrl }),
     resolvePersonaBase,
+    listModels,
+    normalizeBaseUrl,
+    pickBestLocalChatModel,
   };
 })();

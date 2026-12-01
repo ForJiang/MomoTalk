@@ -271,20 +271,26 @@ function startStaticServer() {
         res.end('Internal Error');
       }
     });
-    // 固定端口（被占则递增）：localStorage 按源隔离，端口必须稳定，否则每次启动数据全丢
+    // 固定端口（被占则递增）：localStorage 按源隔离，端口必须稳定；单次监听事件避免 EADDRINUSE 重试累加回调导致返回旧端口
     let attempt = 0;
+    const onError = (e) => {
+      if (e && e.code === 'EADDRINUSE') tryListen();
+      else reject(e);
+    };
+    server.on('error', onError);
+    server.once('listening', () => {
+      server.removeListener('error', onError);
+      servingPort = server.address().port;
+      resolve(servingPort);
+    });
     const tryListen = () => {
       const fixedPort = 43110 + attempt++;
-      if (attempt > 40) { reject(new Error('no free port')); return; }
-      server.once('error', (e) => {
-        if (e && e.code === 'EADDRINUSE') tryListen();
-        else reject(e);
-      });
-      server.listen(fixedPort, '127.0.0.1', () => {
-        server.removeAllListeners('error');
-        servingPort = fixedPort;
-        resolve(fixedPort);
-      });
+      if (attempt > 40) {
+        server.removeListener('error', onError);
+        reject(new Error('no free port'));
+        return;
+      }
+      server.listen(fixedPort, '127.0.0.1');
     };
     tryListen();
   });
@@ -854,13 +860,48 @@ app.setAboutPanelOptions({
   copyright: 'ForJiang · MomoTalk 桌面版',
 });
 
+function spawnHiddenBackground(cmd, args, extraOpts = {}) {
+  const child = require('child_process').spawn(cmd, args, {
+    ...extraOpts,
+    // Windows 下严禁同时传 detached: true 与 windowsHide: true：
+    // Win32 CreateProcessW 中 DETACHED_PROCESS 会使 CREATE_NO_WINDOW 失效，导致子进程无隐藏伪控制台（conhost.exe 0x4），
+    // 进而令其派生的所有控制台孙进程（如 Ollama GPU/VRAM 探测与模型加载进程、ffmpeg 等）不断弹出瞬时 CMD 窗口。
+    detached: !IS_WIN,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  child.on('error', () => {});
+  if (typeof child.unref === 'function') child.unref();
+  return child;
+}
+
+function findOllamaBin() {
+  const home = require('os').homedir();
+  const candidates = IS_WIN ? [...new Set([
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Ollama', 'ollama.exe'),
+    path.join(home, 'AppData', 'Local', 'Programs', 'Ollama', 'ollama.exe'),
+    'C:\\Program Files\\Ollama\\ollama.exe',
+    ...(process.env.PATH || '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, 'ollama.exe')),
+  ])] : [
+    path.join(home, '.local', 'opt', 'ollama', 'ollama'),
+    '/opt/homebrew/bin/ollama',
+    '/usr/local/bin/ollama',
+    '/Applications/Ollama.app/Contents/Resources/ollama',
+  ];
+  return candidates.find((p) => { try { return fs.existsSync(p); } catch { return false; } }) || '';
+}
+
 function isProcessRunning(target) {
   const { execFile } = require('child_process');
   return new Promise((resolve) => {
     if (IS_WIN) {
-      const ps = target === 'ollama'
-        ? "Get-CimInstance Win32_Process -Filter \"Name='ollama.exe'\" | Select-Object -First 1 -ExpandProperty ProcessId"
-        : "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*services.main*' } | Select-Object -First 1 -ExpandProperty ProcessId";
+      if (target === 'ollama') {
+        execFile('tasklist.exe', ['/FI', 'IMAGENAME eq ollama.exe', '/FO', 'CSV', '/NH'], { timeout: 3000, windowsHide: true }, (err, stdout) => {
+          resolve(!err && /ollama\.exe/i.test(String(stdout || '')));
+        });
+        return;
+      }
+      const ps = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*services.main*' } | Select-Object -First 1 -ExpandProperty ProcessId";
       execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { timeout: 4000, windowsHide: true }, (err, stdout) => {
         resolve(!err && /^\d+/.test(String(stdout || '').trim()));
       });
@@ -871,6 +912,78 @@ function isProcessRunning(target) {
       });
     }
   });
+}
+
+// 识别旧版 detached:true 遗留的无控制台 ollama.exe serve 进程（无 conhost/OpenConsole 子进程、非终端手动启动、且无 ollama app.exe 托管）
+function findConsolelessOllamaServePids(rows) {
+  const list = Array.isArray(rows) ? rows.filter(Boolean) : (rows ? [rows] : []);
+  if (!list.length) return [];
+  if (list.some((r) => String(r.Name || '').toLowerCase() === 'ollama app.exe')) return [];
+  const hasConhost = new Set(
+    list
+      .filter((r) => /^(conhost|openconsole)\.exe$/i.test(String(r.Name || '')))
+      .map((r) => Number(r.ParentProcessId))
+      .filter((n) => Number.isInteger(n) && n > 0)
+  );
+  const shellPids = new Set(
+    list
+      .filter((r) => /^(cmd|powershell|pwsh|bash)\.exe$/i.test(String(r.Name || '')))
+      .map((r) => Number(r.ProcessId))
+      .filter((n) => Number.isInteger(n) && n > 0)
+  );
+  const servePids = list
+    .filter((r) => String(r.Name || '').toLowerCase() === 'ollama.exe'
+      && /(?:^|[\s"\\/])ollama(?:\.exe)?"?\s+serve(?:\s|$)/i.test(String(r.CommandLine || '')))
+    .filter((r) => {
+      const pid = Number(r.ProcessId);
+      const ppid = Number(r.ParentProcessId);
+      return Number.isInteger(pid) && pid > 0 && !hasConhost.has(pid) && !shellPids.has(ppid);
+    })
+    .map((r) => Number(r.ProcessId));
+  if (!servePids.length) return [];
+  const serveSet = new Set(servePids);
+  const childPids = list
+    .filter((r) => String(r.Name || '').toLowerCase() === 'ollama.exe' && serveSet.has(Number(r.ParentProcessId)))
+    .map((r) => Number(r.ProcessId))
+    .filter((pid) => Number.isInteger(pid) && pid > 0);
+  return [...new Set([...childPids, ...servePids])];
+}
+
+async function healConsolelessWindowsOllama(bin, ollamaOrigin) {
+  if (!IS_WIN || !bin) return false;
+  const { execFile } = require('child_process');
+  const ps = "@(Get-CimInstance Win32_Process -Filter \"Name='ollama.exe' OR Name='ollama app.exe' OR Name='conhost.exe' OR Name='OpenConsole.exe' OR Name='cmd.exe' OR Name='powershell.exe' OR Name='pwsh.exe' OR Name='bash.exe'\" | Select-Object ProcessId,ParentProcessId,Name,CommandLine) | ConvertTo-Json -Compress";
+  const raw = await new Promise((resolve) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { timeout: 5000, windowsHide: true }, (err, stdout) => {
+      resolve(err ? '' : String(stdout || '').trim());
+    });
+  });
+  if (!raw) return false;
+  let parsed = null;
+  try { parsed = JSON.parse(raw); } catch { return false; }
+  const stalePids = findConsolelessOllamaServePids(parsed);
+  if (!stalePids.length) return false;
+  for (const pid of stalePids) {
+    try { process.kill(pid); } catch {}
+  }
+  for (let i = 0; i < 10; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    try {
+      await net.fetch(ollamaOrigin + '/api/version', { signal: AbortSignal.timeout(400) });
+    } catch {
+      break;
+    }
+  }
+  spawnHiddenBackground(bin, ['serve']);
+  for (let i = 0; i < 15; i++) {
+    await new Promise((r) => setTimeout(r, 300));
+    try {
+      const r = await net.fetch(ollamaOrigin + '/api/version', { signal: AbortSignal.timeout(1000) });
+      if (r.ok) break;
+    } catch {}
+  }
+  console.log('[ollama] 已重建带隐藏伪控制台的 ollama serve');
+  return true;
 }
 
 if (GOT_LOCK) {
@@ -974,16 +1087,15 @@ if (GOT_LOCK) {
             .catch(() => tryFallback());
         } catch { tryFallback(); }
         async function tryFallback() {
-          if (await isProcessRunning('voice-studio')) return;
           try {
             const py = IS_WIN ? path.join(VOICE_STUDIO_DIR, '.venv', 'Scripts', 'python.exe')
                               : path.join(VOICE_STUDIO_DIR, '.venv', 'bin', 'python');
-            if (fs.existsSync(py)) {
-              require('child_process').spawn(py, ['-m', 'services.main'], {
-                cwd: path.join(VOICE_STUDIO_DIR, 'src'), detached: true, stdio: 'ignore', windowsHide: true,
-              }).unref();
-              console.log('[voice] voice-studio 服务已拉起');
-            }
+            if (!fs.existsSync(py)) return;
+            if (await isProcessRunning('voice-studio')) return;
+            spawnHiddenBackground(py, ['-m', 'services.main'], {
+              cwd: path.join(VOICE_STUDIO_DIR, 'src'),
+            });
+            console.log('[voice] voice-studio 服务已拉起');
           } catch {}
         }
       }, 2500);
@@ -1010,53 +1122,61 @@ if (GOT_LOCK) {
           ollamaOrigin = new URL(needChatOllama ? aiCfg.baseUrl : visTarget).origin;
         } catch {}
 
+        const bin = findOllamaBin();
         try {
           const ver = await net.fetch(ollamaOrigin + '/api/version', { signal: AbortSignal.timeout(2500) });
           if (!ver.ok) throw new Error('not ok');
+          if (IS_WIN && bin) {
+            await healConsolelessWindowsOllama(bin, ollamaOrigin);
+          }
         } catch {
-          if (!(await isProcessRunning('ollama'))) {
-            const home = require('os').homedir();
-            const candidates = IS_WIN ? [...new Set([
-              path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Ollama', 'ollama.exe'),
-              path.join(home, 'AppData', 'Local', 'Programs', 'Ollama', 'ollama.exe'),
-              'C:\\Program Files\\Ollama\\ollama.exe',
-              ...(process.env.PATH || '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, 'ollama.exe')),
-            ])] : [
-              path.join(home, '.local', 'opt', 'ollama', 'ollama'),
-              '/opt/homebrew/bin/ollama',
-              '/usr/local/bin/ollama',
-              '/Applications/Ollama.app/Contents/Resources/ollama',
-            ];
-            const bin = candidates.find((p) => { try { return fs.existsSync(p); } catch { return false; } });
-            if (bin) {
-              require('child_process').spawn(bin, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-              console.log('[ollama] 服务不可达,已拉起 ollama serve');
-            }
+          if (bin && !(await isProcessRunning('ollama'))) {
+            spawnHiddenBackground(bin, ['serve']);
+            console.log('[ollama] 服务不可达,已拉起 ollama serve');
           }
         }
 
-        // 等待 2.5s 后按用户配置模型做轻量预热
+        // 等待 2.5s 后先查已安装模型列表，仅对本机真实存在的模型做轻量预热
         setTimeout(async () => {
-          if (needChatOllama && aiCfg.model) {
-            try {
-              const res = await net.fetch(ollamaOrigin + '/api/generate', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ model: aiCfg.model, prompt: ' ', stream: false, keep_alive: '30m', options: { num_predict: 1 } }),
-              });
-              console.log('[prewarm] local model ready (' + res.status + ')');
-            } catch {}
+          let installedList = [];
+          try {
+            const tagsRes = await net.fetch(ollamaOrigin + '/api/tags', { signal: AbortSignal.timeout(3000) });
+            if (tagsRes.ok) {
+              const td = await tagsRes.json();
+              installedList = (td && Array.isArray(td.models) ? td.models : []).map((m) => m.name || m.model).filter(Boolean);
+            }
+          } catch {}
+          if (!installedList.length) return;
+          const installed = new Set(installedList);
+          const isEmbed = (n) => /embed|bge-|nomic-embed|mxbai-embed|all-minilm|snowflake-arctic-embed/i.test(String(n || ''));
+          const isVis = (n) => /vl|vision|llava|bakllava|moondream|minicpm|internvl|cogvlm/i.test(String(n || ''));
+          if (needChatOllama) {
+            const chatModel = installed.has(aiCfg.model)
+              ? aiCfg.model
+              : (installedList.find((n) => !isEmbed(n) && !isVis(n)) || installedList.find((n) => !isEmbed(n)) || '');
+            if (chatModel) {
+              try {
+                const res = await net.fetch(ollamaOrigin + '/api/generate', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ model: chatModel, prompt: ' ', stream: false, keep_alive: '30m', options: { num_predict: 1 } }),
+                });
+                if (res.ok) console.log('[prewarm] local model ready: ' + chatModel);
+              } catch {}
+            }
           }
           if (needVisOllama) {
             const visM = aiCfg.visModel || 'qwen2.5vl:3b';
-            try {
-              const res = await net.fetch(ollamaOrigin + '/api/generate', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ model: visM, prompt: ' ', stream: false, keep_alive: '30m', options: { num_predict: 1 } }),
-              });
-              console.log('[prewarm] vision model ready (' + res.status + ')');
-            } catch {}
+            if (installed.has(visM)) {
+              try {
+                const res = await net.fetch(ollamaOrigin + '/api/generate', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ model: visM, prompt: ' ', stream: false, keep_alive: '30m', options: { num_predict: 1 } }),
+                });
+                if (res.ok) console.log('[prewarm] vision model ready: ' + visM);
+              } catch {}
+            }
           }
         }, 2500);
       }, 1500);
@@ -1065,3 +1185,5 @@ if (GOT_LOCK) {
 }
 
 app.on('window-all-closed', () => app.quit());
+
+module.exports = { spawnHiddenBackground, findConsolelessOllamaServePids, findOllamaBin };

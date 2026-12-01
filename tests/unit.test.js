@@ -834,6 +834,109 @@ test('main.js: SHELL dictionary has 4-locale parity and complete zh-CN values', 
   assert.equal(SHELL['zh-CN'].github, 'ForJiang 主页（GitHub）');
 });
 
+test('main.js: Windows hidden background spawn avoids DETACHED_PROCESS + CREATE_NO_WINDOW conflict & heals console-less ollama serve', () => {
+  const src = fs.readFileSync(MAIN_PATH, 'utf8');
+  // 静态源码防回退断言（剔除注释后）：严禁将 detached: true 与 windowsHide: true 直接混用
+  const codeOnly = src.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '');
+  assert.equal(/detached\s*:\s*true[\s\S]{0,80}windowsHide\s*:\s*true/.test(codeOnly), false);
+
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-bg-'));
+  const origLoad = Module._load;
+  const origSpawn = childProcess.spawn;
+  const spawnCalls = [];
+  let unrefCalled = false;
+  let errorListenerBound = false;
+
+  childProcess.spawn = (cmd, args, opts) => {
+    spawnCalls.push({ cmd, args, opts });
+    return {
+      pid: 99999,
+      on: (ev) => { if (ev === 'error') errorListenerBound = true; },
+      unref: () => { unrefCalled = true; },
+    };
+  };
+  Module._load = function (request, parent, isMain) {
+    if (request === 'electron') {
+      return {
+        app: {
+          setName: () => {},
+          setAppUserModelId: () => {},
+          getPath: () => userData,
+          getVersion: () => PKG_JSON.version,
+          getLocale: () => 'zh-CN',
+          requestSingleInstanceLock: () => false,
+          quit: () => {},
+          on: () => {},
+          whenReady: () => new Promise(() => {}),
+          setAboutPanelOptions: () => {},
+        },
+        BrowserWindow: { getAllWindows: () => [] },
+        Menu: { setApplicationMenu: () => {}, buildFromTemplate: () => ({}) },
+        dialog: {}, screen: {}, ipcMain: { handle: () => {} }, net: {}, shell: {},
+        safeStorage: { isEncryptionAvailable: () => false },
+      };
+    }
+    return origLoad.call(this, request, parent, isMain);
+  };
+
+  delete require.cache[require.resolve(MAIN_PATH)];
+  try {
+    const exported = require(MAIN_PATH);
+    exported.spawnHiddenBackground('C:\\Ollama\\ollama.exe', ['serve'], { cwd: 'C:\\Ollama' });
+    assert.equal(spawnCalls.length, 1);
+    assert.equal(spawnCalls[0].opts.detached, process.platform !== 'win32');
+    assert.equal(spawnCalls[0].opts.stdio, 'ignore');
+    assert.equal(spawnCalls[0].opts.windowsHide, true);
+    assert.equal(spawnCalls[0].opts.cwd, 'C:\\Ollama');
+    assert.equal(unrefCalled, true);
+    assert.equal(errorListenerBound, true);
+
+    const { findConsolelessOllamaServePids } = exported;
+    // 1) 旧版 MomoTalk detached:true 遗留的无控制台 ollama.exe serve（含其 runner 子进程）→ 精准命中
+    assert.deepEqual(
+      findConsolelessOllamaServePids([
+        { ProcessId: 62556, ParentProcessId: 45612, Name: 'ollama.exe', CommandLine: 'C:\\Users\\u\\AppData\\Local\\Programs\\Ollama\\ollama.exe serve' },
+        { ProcessId: 77777, ParentProcessId: 62556, Name: 'ollama.exe', CommandLine: 'C:\\Users\\u\\AppData\\Local\\Programs\\Ollama\\ollama.exe runner --model x' },
+      ]),
+      [77777, 62556]
+    );
+    // 2) PowerShell 5.1 单对象解包兼容
+    assert.deepEqual(
+      findConsolelessOllamaServePids({ ProcessId: 62556, ParentProcessId: 45612, Name: 'ollama.exe', CommandLine: '"C:\\Ollama\\ollama.exe" serve' }),
+      [62556]
+    );
+    // 3) 已拥有隐藏伪控制台 conhost.exe 0x4 的健康实例 → 不干预
+    assert.deepEqual(
+      findConsolelessOllamaServePids([
+        { ProcessId: 62556, ParentProcessId: 45612, Name: 'ollama.exe', CommandLine: 'C:\\Ollama\\ollama.exe serve' },
+        { ProcessId: 63000, ParentProcessId: 62556, Name: 'conhost.exe', CommandLine: '\\??\\C:\\Windows\\system32\\conhost.exe 0x4' },
+      ]),
+      []
+    );
+    // 4) 官方托盘程序 ollama app.exe 正在托管 → 不干预
+    assert.deepEqual(
+      findConsolelessOllamaServePids([
+        { ProcessId: 10000, ParentProcessId: 5000, Name: 'ollama app.exe', CommandLine: '"C:\\Ollama\\ollama app.exe"' },
+        { ProcessId: 62556, ParentProcessId: 10000, Name: 'ollama.exe', CommandLine: 'C:\\Ollama\\ollama.exe serve' },
+      ]),
+      []
+    );
+    // 5) 用户自己在 PowerShell / CMD 交互终端内手动启动 ollama serve → 不干预
+    assert.deepEqual(
+      findConsolelessOllamaServePids([
+        { ProcessId: 20000, ParentProcessId: 4000, Name: 'powershell.exe', CommandLine: 'powershell.exe' },
+        { ProcessId: 62556, ParentProcessId: 20000, Name: 'ollama.exe', CommandLine: 'ollama serve' },
+      ]),
+      []
+    );
+  } finally {
+    childProcess.spawn = origSpawn;
+    Module._load = origLoad;
+    delete require.cache[require.resolve(MAIN_PATH)];
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
 // ── Suite B: mmt-locale.js 四语完整性、v8 ID 映射与跨聊天隔离 ──────────────────
 test('mmt-locale.js: dictionary matches all 223 running_datas keys & fixes v8 composite chatId + race', async () => {
   const env = createDomSandbox('http://127.0.0.1:9999/tok/index.html');
@@ -1096,6 +1199,184 @@ test('ai-extension.js: swimsuit personas reachable, temp=0 kept, dynamic vision 
   const dlOpt = [...doc.getElementById('mmta-model-list').querySelectorAll('option')].find((o) => o.value.includes('bad'));
   assert.ok(dlOpt);
   assert.equal(dlOpt.getAttribute('onclick'), null);
+});
+
+test('ai-extension.js: Ollama URL normalization, /api/tags fallback, auto-switch on 404, <think> strip, & hookSend guards', async () => {
+  const env = createDomSandbox('http://127.0.0.1:18083/tok/index.html');
+  const { windowObj, doc, localStorage } = env;
+
+  const moreGen = doc.createElement('div');
+  moreGen.id = 'more-general';
+  doc.body.appendChild(moreGen);
+
+  let mode = 'tags-fallback'; // 'tags-fallback' | 'retry-404' | 'offline' | 'empty-models'
+  const callUrls = [];
+  const usedModels = [];
+  windowObj.mmtVoiceBridge = {
+    request: async (url, opts) => {
+      callUrls.push(url);
+      if (mode === 'offline') return { status: 0, error: 'connect ECONNREFUSED' };
+      if (url.endsWith('/v1/models')) {
+        if (mode === 'tags-fallback') return { status: 404, text: 'Not Found' };
+        if (mode === 'empty-models') return { status: 200, text: JSON.stringify({ data: [] }) };
+        return { status: 200, text: JSON.stringify({ data: [{ id: 'qwen2.5:1.5b' }, { id: 'bge-m3:latest' }] }) };
+      }
+      if (url.endsWith('/api/tags')) {
+        if (mode === 'empty-models') return { status: 200, text: JSON.stringify({ models: [] }) };
+        return { status: 200, text: JSON.stringify({ models: [{ name: 'bge-m3:latest' }, { name: 'qwen2.5vl:3b' }, { name: 'qwen2.5:1.5b' }] }) };
+      }
+      if (url.endsWith('/chat/completions')) {
+        const body = JSON.parse(opts.body);
+        usedModels.push(body.model);
+        if (mode === 'retry-404' && body.model === 'qwen2.5:7b') {
+          return { status: 404, text: JSON.stringify({ error: { message: "model 'qwen2.5:7b' not found" } }) };
+        }
+        return {
+          status: 200,
+          text: JSON.stringify({
+            choices: [{ message: { content: '<think>reasoning trace</think>唔嘿～老师，今天也很有精神呐！' } }],
+          }),
+        };
+      }
+      return { status: 404, text: '' };
+    },
+  };
+  windowObj.mmtSafe = { encrypt: async (s) => s, decrypt: async (s) => s };
+  windowObj.mmtImages = { list: async () => [] };
+
+  let fakeState = {
+    id: 'chat_100',
+    name: '小鸟游 星野',
+    nameCn: '小鸟游星野',
+    get count() { return this.history.length; },
+    history: [{ role: 'sensei', text: '早上好！' }],
+    pushStudent: (t) => fakeState.history.push({ role: 'student', text: t }),
+  };
+  windowObj.__mmtChatState = () => fakeState;
+  let sendShouldAdd = false;
+  windowObj.sendMessage = () => {
+    if (sendShouldAdd) fakeState.history.push({ role: 'sensei', text: '新消息' });
+  };
+
+  // 默认配置未包含 /v1（用户输入 http://127.0.0.1:11434）且默认模型为缺失的 qwen2.5:7b
+  localStorage.setItem('mmt_ai_settings_v1', JSON.stringify({
+    enabled: true,
+    baseUrl: 'http://127.0.0.1:11434',
+    model: 'qwen2.5:7b',
+    visOn: false,
+  }));
+
+  vm.runInContext(AI_SRC, env.ctx);
+  await new Promise((r) => setTimeout(r, 40));
+
+  // 1. normalizeBaseUrl 自动补 /v1；启动静默拉取回退 /api/tags 并跳过 embedding/视觉模型选中 qwen2.5:1.5b
+  assert.equal(windowObj.mmtAi.normalizeBaseUrl('http://127.0.0.1:11434'), 'http://127.0.0.1:11434/v1');
+  assert.ok(callUrls.some((u) => u.endsWith('/api/tags')));
+  assert.equal(windowObj.mmtAi.settings.model, 'qwen2.5:1.5b');
+  const modelSel = doc.getElementById('mmta-model-sel');
+  assert.equal(modelSel.classList.contains('mmt-hide'), false);
+
+  // 2. 输入自定义/未下载模型后再点拉取，下拉框不应隐藏（避免无法选回已安装模型）
+  doc.getElementById('mmta-model').value = 'missing-custom-model';
+  windowObj.mmtAi.settings.model = 'missing-custom-model';
+  mode = 'retry-404';
+  doc.getElementById('mmta-fetch').click();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(doc.getElementById('mmta-model-sel').classList.contains('mmt-hide'), false);
+
+  // 3. 聊天时若仍停留在缺失的 qwen2.5:7b 收到 404，自动切换 qwen2.5:1.5b 重试并剥离 <think> 标签
+  windowObj.mmtAi.settings.model = 'qwen2.5:7b';
+  usedModels.length = 0;
+  await windowObj.mmtAi.generate();
+  assert.deepEqual(usedModels, ['qwen2.5:7b', 'qwen2.5:1.5b']);
+  assert.equal(fakeState.history.slice(-1)[0].text, '唔嘿～老师，今天也很有精神呐！');
+
+  // 4. 空发送（未增加消息数）和 Demo 模式下 hookSend 不应触发 AI 自动回复
+  let genScheduledCalls = 0;
+  const origGenerate = windowObj.mmtAi.generate;
+  // 用真实 hookSend 验证 count 未变 / demo 模式不生成
+  await new Promise((r) => setTimeout(r, 350)); // 等待 hookTimer 挂载
+  const beforeLen = fakeState.history.length;
+  sendShouldAdd = false;
+  windowObj.sendMessage();
+  await new Promise((r) => setTimeout(r, 650));
+  assert.equal(fakeState.history.length, beforeLen);
+
+  localStorage.setItem('mmt_demo_mode_v1', '1');
+  sendShouldAdd = true;
+  windowObj.sendMessage();
+  await new Promise((r) => setTimeout(r, 650));
+  assert.equal(fakeState.history.slice(-1)[0].role, 'sensei');
+  localStorage.setItem('mmt_demo_mode_v1', '0');
+  assert.equal(typeof origGenerate, 'function');
+
+  // 5. 本地 Ollama 未启动时在测试连接给出清晰离线提示
+  mode = 'offline';
+  doc.getElementById('mmta-test').click();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.match(doc.getElementById('mmta-status').textContent, /Ollama|11434/);
+
+  // 6. 本地 Ollama 无任何模型时在拉取给出明确拉取提示
+  mode = 'empty-models';
+  doc.getElementById('mmta-fetch').click();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.match(doc.getElementById('mmta-status').textContent, /ollama pull/);
+
+  // 7. 当历史末尾为 student 消息（点击头像续写）时，发送给模型的最后一条消息必须为 user 角色（防 Ollama 返回空串）
+  mode = 'retry-404';
+  let capturedMsgs = null;
+  const origReq = windowObj.mmtVoiceBridge.request;
+  windowObj.mmtVoiceBridge.request = async (u, o) => {
+    if (u.endsWith('/chat/completions')) capturedMsgs = JSON.parse(o.body).messages;
+    return origReq(u, o);
+  };
+  fakeState.history.push({ role: 'student', text: '刚才说到哪里来着？' });
+  await windowObj.mmtAi.generate();
+  assert.ok(Array.isArray(capturedMsgs));
+  assert.equal(capturedMsgs[capturedMsgs.length - 1].role, 'user');
+});
+
+test('mmt-locale.js: all 4 tutorial locales include Ollama download URL & pull guide, and local image triggers AI', async () => {
+  for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja']) {
+    const env = createDomSandbox('http://127.0.0.1:9999/tok/index.html');
+    env.windowObj.__MMT_LOCALE = loc;
+    const tutList = env.doc.createElement('div');
+    tutList.id = 'tutorial-list';
+    env.doc.body.appendChild(tutList);
+    vm.runInContext(LOCALE_SRC, env.ctx);
+    const guideEl = env.doc.getElementById('mmt-tutorial-guide');
+    assert.ok(guideEl, `Tutorial guide missing for ${loc}`);
+    assert.match(guideEl.innerHTML, /https:\/\/ollama\.com\/download/);
+    assert.match(guideEl.innerHTML, /ollama pull qwen2\.5:7b/);
+    assert.match(guideEl.innerHTML, /ollama pull qwen2\.5:1\.5b/);
+  }
+
+  // 验证通过瓷贴选中本地图片保存后会自动触发 mmtAi.generate()
+  const imgEnv = createDomSandbox('http://127.0.0.1:9999/tok/index.html');
+  const { windowObj } = imgEnv;
+  windowObj.currentStudentId = '1700000_100';
+  windowObj.currentRole = 'sensei';
+  windowObj.chats = { '1700000_100': [] };
+  windowObj.saveChats = () => {};
+  windowObj.renderChat = () => {};
+  windowObj.mmtImages = { save: async () => 'http://127.0.0.1:9999/tok/u/img1.png' };
+  windowObj.compressImage = async (u) => u;
+  windowObj.emptyBox = (role) => ({ id: 'b1', role, time: Date.now(), items: [] });
+  windowObj.newItem = (type, extra) => Object.assign({ id: 'i1', type }, extra);
+  windowObj.chatBoxes = () => windowObj.chats[windowObj.currentStudentId];
+  windowObj.onLocalImage = () => {};
+  let aiTriggered = 0;
+  windowObj.mmtAi = { settings: { enabled: true }, generate: () => { aiTriggered++; } };
+  windowObj.FileReader = class {
+    readAsDataURL() {
+      this.result = 'data:image/png;base64,AAA';
+      this.onload && this.onload({ target: { result: this.result } });
+    }
+  };
+  vm.runInContext(LOCALE_SRC, imgEnv.ctx);
+  await windowObj.onLocalImage({ target: { value: '', files: [{ type: 'image/png', name: 'x.png' }] } });
+  await new Promise((r) => setTimeout(r, 650));
+  assert.equal(aiTriggered, 1);
 });
 
 // ── Suite D: voice-extension.js wait/RVC修复/撤销URL/自动朗读/UI 保留 ──────────

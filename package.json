@@ -1,7 +1,7 @@
 {
   "name": "momotalk",
   "productName": "MomoTalk",
-  "version": "1.29.0",
+  "version": "1.29.1",
   "description": "蔚蓝档案 Momotalk（桃信）桌面版，基于开源 MomoTalk 网页项目封装，署名 ForJiang",
   "main": "main.js",
   "author": "ForJiang",
@@ -9,6 +9,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/unit.test.js",
+    "test:ollama": "electron tests/ollama-live.e2e.js",
     "selftest": "electron . --self-test",
     "dist": "electron-builder --mac --arm64",
     "dist:mac": "electron-builder --mac --arm64",
