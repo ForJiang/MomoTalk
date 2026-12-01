@@ -1,0 +1,159 @@
+name: Build macOS (arm64)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '可选：填写已有 Release 标签（如 v1.29.1）自动上传 DMG；留空则仅生成 Artifact'
+        required: false
+        default: ''
+        type: string
+      runner:
+        description: 'macOS runner 镜像（均产出原生 arm64 DMG；默认 macos-15-intel 避开 arm64 高峰拥堵，可按需切换 macos-15 / macos-latest）'
+        required: false
+        default: 'macos-15-intel'
+        type: choice
+        options:
+          - macos-15-intel
+          - macos-15
+          - macos-latest
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-mac-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-mac-arm64:
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Resolve version & artifact names
+        shell: bash
+        run: |
+          APP_VERSION=$(node -p "require('./package.json').version")
+          DMG_NAME="MomoTalk-${APP_VERSION}-arm64.dmg"
+          DMG_PATH="dist/${DMG_NAME}"
+          {
+            echo "APP_VERSION=${APP_VERSION}"
+            echo "DMG_NAME=${DMG_NAME}"
+            echo "DMG_PATH=${DMG_PATH}"
+          } >> "$GITHUB_ENV"
+
+      - name: Build macOS arm64 DMG
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "${CSC_LINK:-}" ]; then
+            echo "Notice: CSC_LINK secret not set; building macOS arm64 DMG with valid ad-hoc signing (identity='-', hardenedRuntime=false)."
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+            npm run dist:mac -- --publish never -c.mac.identity="-" -c.mac.hardenedRuntime=false
+          else
+            echo "Notice: CSC_LINK detected; using configured Developer ID signing/notarization secrets."
+            npm run dist:mac -- --publish never
+          fi
+
+      - name: Verify DMG, architecture, bundled docs, and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -la dist/
+          test -s "$DMG_PATH"
+          shasum -a 256 "$DMG_PATH" | tee "${DMG_PATH}.sha256"
+          test -f "dist/mac-arm64/MomoTalk.app/Contents/Resources/docs/MomoTalk-部署指南.pdf"
+          lipo -archs "dist/mac-arm64/MomoTalk.app/Contents/MacOS/MomoTalk" | grep -qw arm64
+          hdiutil verify "$DMG_PATH"
+          codesign --verify --deep --strict --verbose=2 "dist/mac-arm64/MomoTalk.app"
+          codesign -dv --verbose=2 "dist/mac-arm64/MomoTalk.app" 2>&1
+
+      - name: Run macOS smoke test (--self-test)
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mmt-userdata"
+          HOST_ARCH=$(uname -m)
+          echo "Runner host arch: $HOST_ARCH"
+          if [ "$HOST_ARCH" = "arm64" ]; then
+            "dist/mac-arm64/MomoTalk.app/Contents/MacOS/MomoTalk" \
+              --self-test \
+              --locale=zh-CN \
+              --user-data-dir="$RUNNER_TEMP/mmt-userdata" 2>&1 | tee "$RUNNER_TEMP/selftest.log"
+          else
+            npx electron . \
+              --self-test \
+              --locale=zh-CN \
+              --user-data-dir="$RUNNER_TEMP/mmt-userdata" 2>&1 | tee "$RUNNER_TEMP/selftest.log"
+          fi
+          grep -q "SELFTEST_OK" "$RUNNER_TEMP/selftest.log"
+
+      - name: Upload smoke test debug files on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-selftest-debug
+          path: |
+            /tmp/momotalk_selftest*.png
+            ${{ runner.temp }}/selftest.log
+          if-no-files-found: ignore
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomoTalk-${{ env.APP_VERSION }}-mac-arm64-dmg
+          path: |
+            ${{ env.DMG_PATH }}
+            ${{ env.DMG_PATH }}.sha256
+          retention-days: 14
+
+      - name: Upload DMG to GitHub Release (tag push or manual release_tag)
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET_TAG="$INPUT_RELEASE_TAG"
+          else
+            TARGET_TAG="$GITHUB_REF_NAME"
+          fi
+          echo "Target Release tag: $TARGET_TAG"
+          if gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+            gh release upload "$TARGET_TAG" "$DMG_PATH" --clobber
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            gh release create "$TARGET_TAG" "$DMG_PATH" --title "$TARGET_TAG" --generate-notes
+          else
+            echo "Error: Release '$TARGET_TAG' does not exist for workflow_dispatch upload." >&2
+            exit 1
+          fi

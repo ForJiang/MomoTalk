@@ -28,9 +28,11 @@ English intro at the bottom: [English](#english)
 | 平台 | 安装包 | 部署脚本 |
 |---|---|---|
 | macOS(Apple Silicon) | `MomoTalk-*-arm64.dmg` | `setup-momotalk.command` |
-| Windows 10/11 x64 | `MomoTalk-Setup-*.exe` | `setup-momotalk.bat` |
+| Windows 10/11 x64 | `MomoTalk-*-windows-x64.exe` | `setup-momotalk.bat` |
 
 从 [Releases](https://github.com/ForJiang/MomoTalk/releases) 下载对应安装包与部署脚本。部署指南见应用内自带指南（菜单 文件 → 新电脑部署指南 / 更多 → 教程 / `build/docs/deploy-guide.pdf`）。
+
+> **macOS 首次打开提示说明**：未配置 Apple 开发者证书公证的 `.dmg` 安装后，若首次打开提示“已损坏”或“无法验证开发者”，请在拖入 `/Applications` 后在终端执行一次 `xattr -cr /Applications/MomoTalk.app` 再打开。
 
 ### 本地模型安装（目前暂仅支持 Ollama）
 
@@ -101,6 +103,8 @@ npm run dist         # 产出 dist/MomoTalk-*.dmg
 ### Install
 
 Download the installer and deployment scripts for your OS from [Releases](https://github.com/ForJiang/MomoTalk/releases). First-time setup is also documented in **More → Tutorials** inside the app and in the deployment guide (`File → Deployment Guide` / `build/docs/deploy-guide.pdf`):
+
+> **macOS Gatekeeper note**: If an unsigned macOS build shows "damaged" or "cannot be verified" on first launch after moving `MomoTalk.app` to `/Applications`, run `xattr -cr /Applications/MomoTalk.app` once in Terminal and reopen it.
 
 #### Local Model Setup (Ollama)
 
