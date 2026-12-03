@@ -135,6 +135,26 @@ const FJ_BRAND = {
     site: 'https://forjiang.github.io',
     bilibili: 'https://b23.tv/edD6tm9',
   },
+  contributors: [
+    {
+      id: 'shiroya',
+      name: '星野白夜',
+      avatar: BASE + '/__fj/shiroya-avatar.jpg',
+      contact: {
+        site: 'https://hoshinoshiroya.uk',
+        github: 'https://github.com/hoshinohatsuka',
+        wechatQr: BASE + '/__fj/shiroya-wechat.jpg',
+      },
+    },
+  ],
+};
+
+const FJ_ASSETS = {
+  '/__fj/avatar.jpg': { rel: ['build', 'forjiang-avatar.jpg'], mime: 'image/jpeg' },
+  '/__fj/shiroya-avatar.jpg': { rel: ['build', 'contributors', 'shiroya', 'avatar.jpg'], mime: 'image/jpeg' },
+  '/__fj/shiroya-wechat.jpg': { rel: ['build', 'contributors', 'shiroya', 'wechat-qr.jpg'], mime: 'image/jpeg' },
+  '/__fj/shiroya-donate-alipay.jpg': { rel: ['build', 'contributors', 'shiroya', 'donate-alipay.jpg'], mime: 'image/jpeg' },
+  '/__fj/shiroya-donate-wechat.png': { rel: ['build', 'contributors', 'shiroya', 'donate-wechat.png'], mime: 'image/png' },
 };
 
 const MIME = {
@@ -161,10 +181,12 @@ const FRAME_CSS = `
   .header, .chat-header, .more-header { -webkit-app-region: drag; }
   .header a, .header button, .chat-header .back-btn,
   .more-header .back-btn, #more-back-btn,
-  #btn-play, #btn-screenshot, #btn-playback-stop, #mmt-clear-chat,
+  #mmt-persona-btn, #btn-play, #btn-screenshot, #btn-playback-stop, #mmt-clear-chat,
   #chat-header-avatar { -webkit-app-region: no-drag; }
 ` + (IS_WIN ? `
   .header, .chat-header, .more-header { padding-right: 140px !important; padding-left: 12px !important; }
+  .chat-header-tools { gap: 4px !important; }
+  .chat-tool-btn { width: 32px !important; }
 ` : `
   .header, .chat-header, .more-header { padding-left: 80px !important; }
 `);
@@ -222,10 +244,12 @@ function startStaticServer() {
           }
           res.writeHead(404); res.end('Not Found'); return;
         }
-        if (urlPath === '/__fj/avatar.jpg') {
+        if (urlPath.startsWith('/__fj/')) {
+          const hit = Object.prototype.hasOwnProperty.call(FJ_ASSETS, urlPath) ? FJ_ASSETS[urlPath] : null;
+          if (!hit) { res.writeHead(404); res.end('Not Found'); return; }
           try {
-            const data = await fsp.readFile(path.join(__dirname, 'build', 'forjiang-avatar.jpg'));
-            res.writeHead(200, { 'Content-Type': 'image/jpeg' });
+            const data = await fsp.readFile(path.join(__dirname, ...hit.rel));
+            res.writeHead(200, { 'Content-Type': hit.mime });
             res.end(data);
           } catch {
             res.writeHead(404); res.end('Not Found');

@@ -788,9 +788,9 @@
         <div class="g-title">AI 自动回复</div>
         <div class="g-step"><span class="g-num">1</span><span>进入 <b>更多 → 通用设置 → 连接</b>。<b>本地模型目前暂仅支持 Ollama</b>（默认地址 <code>http://127.0.0.1:11434/v1</code>，API Key 留空）；也支持 DeepSeek / OpenAI 等云端 API。</span></div>
         <div class="g-step"><span class="g-num">2</span><span>勾选 <b>启用 AI 自动回复</b> 后每发一条消息学生自动回信；点击聊天中<b>学生头像或顶栏头像</b>可重新生成一条回复。</span></div>
-        <div class="g-step"><span class="g-num">3</span><span><b>原作人设</b>：30 余位核心学生内置了贴合原作的性格与口癖（星野的大叔腔、白子的沉默、未花的"诶嘿嘿☆"……），自动匹配无需配置；"当前学生人设"卡还可单独定制。</span></div>
+        <div class="g-step"><span class="g-num">3</span><span><b>原作人设</b>：30 余位核心学生内置了贴合原作的性格与口癖（星野的大叔腔、白子的沉默、未花的"诶嘿嘿☆"……），自动匹配无需配置；点击聊天框顶栏或展开栏的「学生人设」按钮可随时编辑人设与补充当前情境设定。</span></div>
         <div class="g-step"><span class="g-num">4</span><span><b>图片识别</b>：发送图片后 AI 会先"看图"再回复；发过的图片也会出现在学生的回复选项里（提示词可用 [图:编号] 引导）。</span></div>
-        <div class="g-step"><span class="g-num">5</span><span><b>长期记忆</b>：AI 会自动总结更早的对话并长期记住；可在"当前学生人设"卡查看记忆状态或一键清除。</span></div>
+        <div class="g-step"><span class="g-num">5</span><span><b>长期记忆</b>：AI 会自动总结更早的对话并长期记住；可在聊天框的「学生人设」弹窗查看记忆状态或一键清除。</span></div>
         <div class="g-tip">API Key 保存在本机并经系统钥匙串加密，不会明文落盘。</div>
       </div>
       <div class="g-card">
@@ -1195,6 +1195,174 @@
     en: 'Original web version by zako-sensei',
     ja: 'Web版原作:zako先生',
   };
+  const CONTRIBUTOR_LABELS = {
+    'zh-CN': { tag: '贡献者', site: '个人网站', github: 'GitHub 主页', wechatQr: '微信二维码', viewQr: '点击查看 ›', qrTitle: '{name} · 微信二维码', qrTip: '打开微信扫一扫添加好友', close: '关闭' },
+    'zh-TW': { tag: '貢獻者', site: '個人網站', github: 'GitHub 主頁', wechatQr: '微信二維碼', viewQr: '點擊查看 ›', qrTitle: '{name} · 微信二維碼', qrTip: '開啟微信掃一掃加為好友', close: '關閉' },
+    en: { tag: 'Contributor', site: 'Website', github: 'GitHub', wechatQr: 'WeChat QR', viewQr: 'View QR ›', qrTitle: '{name} · WeChat QR', qrTip: 'Scan in WeChat to add as friend', close: 'Close' },
+    ja: { tag: 'コントリビューター', site: 'ウェブサイト', github: 'GitHub', wechatQr: 'WeChat QRコード', viewQr: '表示 ›', qrTitle: '{name} · WeChat QRコード', qrTip: 'WeChatでスキャンして友だち追加', close: '閉じる' },
+  };
+  const DEFAULT_CONTRIBUTORS = [
+    {
+      id: 'shiroya',
+      name: '星野白夜',
+      avatar: './__fj/shiroya-avatar.jpg',
+      contact: {
+        site: 'https://hoshinoshiroya.uk',
+        github: 'https://github.com/hoshinohatsuka',
+        wechatQr: './__fj/shiroya-wechat.jpg',
+      },
+    },
+  ];
+  function isSafeBrandUrl(u) {
+    return typeof u === 'string' && /^(?:https?:\/\/|\.?\/|\/)[^\s"'<>]+$/i.test(u.trim());
+  }
+  function showWechatQrModal(name, qrSrc) {
+    if (!isSafeBrandUrl(qrSrc)) return null;
+    document.getElementById('mmt-wechat-qr-overlay')?.remove();
+    const CL = CONTRIBUTOR_LABELS[window.__MMT_LOCALE] || CONTRIBUTOR_LABELS['zh-CN'];
+    const ov = document.createElement('div');
+    ov.id = 'mmt-wechat-qr-overlay';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(43,34,48,.55);z-index:9004;display:flex;align-items:center;justify-content:center;padding:18px;';
+
+    const win = document.createElement('div');
+    win.style.cssText = 'background:#fff;border-radius:16px;width:100%;max-width:360px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(40,20,30,.3);';
+
+    const head = document.createElement('div');
+    head.style.cssText = 'padding:12px 16px;background:#e56d84;color:#fff;font-weight:600;font-size:14.5px;display:flex;align-items:center;justify-content:space-between;';
+    const titleSpan = document.createElement('span');
+    titleSpan.textContent = CL.qrTitle.replace('{name}', name || '');
+    const closeIcon = document.createElement('button');
+    closeIcon.type = 'button';
+    closeIcon.className = 'mmt-wxqr-close';
+    closeIcon.textContent = '✕';
+    closeIcon.style.cssText = 'border:none;background:rgba(255,255,255,.25);color:#fff;width:26px;height:26px;border-radius:8px;cursor:pointer;font-size:13px;';
+    head.append(titleSpan, closeIcon);
+
+    const body = document.createElement('div');
+    body.style.cssText = 'padding:18px 16px;display:flex;flex-direction:column;align-items:center;gap:10px;';
+    const img = document.createElement('img');
+    img.src = qrSrc;
+    img.alt = CL.wechatQr;
+    img.style.cssText = 'width:min(100%, 280px);border-radius:10px;display:block;border:1px solid #f0e3e8;';
+    const tip = document.createElement('div');
+    tip.textContent = CL.qrTip;
+    tip.style.cssText = 'font-size:12px;color:#8a7a83;text-align:center;';
+    body.append(img, tip);
+
+    const foot = document.createElement('div');
+    foot.style.cssText = 'padding:10px 16px 14px;border-top:1px solid #f0e3e8;';
+    const doneBtn = document.createElement('button');
+    doneBtn.type = 'button';
+    doneBtn.className = 'mmt-wxqr-done';
+    doneBtn.textContent = CL.close;
+    doneBtn.style.cssText = 'width:100%;padding:9px 0;border-radius:10px;border:none;background:#e56d84;color:#fff;font-weight:600;font-size:13px;cursor:pointer;';
+    foot.appendChild(doneBtn);
+
+    win.append(head, body, foot);
+    ov.appendChild(win);
+    document.body.appendChild(ov);
+
+    const close = () => ov.remove();
+    closeIcon.onclick = close;
+    doneBtn.onclick = close;
+    ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
+    return ov;
+  }
+  function renderContributors() {
+    const about = document.getElementById('more-about');
+    if (!about) return;
+    const list = (Array.isArray(FJ.contributors) && FJ.contributors.length) ? FJ.contributors : DEFAULT_CONTRIBUTORS;
+    const CL = CONTRIBUTOR_LABELS[window.__MMT_LOCALE] || CONTRIBUTOR_LABELS['zh-CN'];
+
+    let wrap = document.getElementById('mmt-contributors-wrap');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.id = 'mmt-contributors-wrap';
+      const credits = document.getElementById('credits-card');
+      if (credits && credits.parentElement === about) about.insertBefore(wrap, credits);
+      else about.appendChild(wrap);
+    }
+    wrap.innerHTML = '';
+
+    for (const c of list) {
+      if (!c || !c.name) continue;
+      const card = document.createElement('div');
+      card.className = 'about-card mmt-contrib-card';
+      if (c.id) card.setAttribute('data-contributor-id', String(c.id));
+
+      const head = document.createElement('div');
+      head.style.cssText = 'display:flex;align-items:center;gap:14px;padding-bottom:12px;border-bottom:1px solid #f4f4f4;margin-bottom:2px;';
+      if (isSafeBrandUrl(c.avatar)) {
+        const img = document.createElement('img');
+        img.className = 'dev-avatar mmt-contrib-avatar';
+        img.src = c.avatar;
+        img.alt = c.name;
+        img.setAttribute('referrerpolicy', 'no-referrer');
+        head.appendChild(img);
+      }
+      const info = document.createElement('div');
+      info.className = 'dev-info';
+      const tag = document.createElement('div');
+      tag.className = 'dev-tag';
+      tag.textContent = CL.tag;
+      const nm = document.createElement('div');
+      nm.className = 'dev-name mmt-contrib-name';
+      nm.textContent = c.name;
+      info.append(tag, nm);
+      head.appendChild(info);
+      card.appendChild(head);
+
+      const cc = c.contact || {};
+      if (cc.site && isSafeBrandUrl(cc.site)) {
+        const a = document.createElement('a');
+        a.className = 'about-row about-link mmt-contrib-site';
+        a.href = cc.site;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        const l = document.createElement('span');
+        l.className = 'about-label';
+        l.textContent = CL.site;
+        const v = document.createElement('span');
+        v.className = 'about-value';
+        v.textContent = cc.site.replace(/^https?:\/\//, '');
+        a.append(l, v);
+        card.appendChild(a);
+      }
+      if (cc.github && isSafeBrandUrl(cc.github)) {
+        const a = document.createElement('a');
+        a.className = 'about-row about-link mmt-contrib-github';
+        a.href = cc.github;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        const l = document.createElement('span');
+        l.className = 'about-label';
+        l.textContent = CL.github;
+        const v = document.createElement('span');
+        v.className = 'about-value';
+        v.textContent = cc.github.replace(/^https?:\/\//, '');
+        a.append(l, v);
+        card.appendChild(a);
+      }
+      if (cc.wechatQr && isSafeBrandUrl(cc.wechatQr)) {
+        const row = document.createElement('div');
+        row.className = 'about-row about-link mmt-contrib-wx';
+        row.setAttribute('role', 'button');
+        row.setAttribute('tabindex', '0');
+        row.style.cursor = 'pointer';
+        const l = document.createElement('span');
+        l.className = 'about-label';
+        l.textContent = CL.wechatQr;
+        const v = document.createElement('span');
+        v.className = 'about-value';
+        v.textContent = CL.viewQr;
+        row.append(l, v);
+        row.onclick = () => showWechatQrModal(c.name, cc.wechatQr);
+        card.appendChild(row);
+      }
+
+      wrap.appendChild(card);
+    }
+  }
   function applyUpstreamCredit() {
     const nameEl = document.getElementById('developer-name');
     if (!nameEl || !nameEl.parentNode) return;
@@ -1287,6 +1455,7 @@
         if (val) val.textContent = C.email;
       } else em.style.setProperty('display', 'none');
     }
+    renderContributors();
   }
   function wrapFill(name) {
     const orig = window[name];

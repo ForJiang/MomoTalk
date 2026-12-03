@@ -41,6 +41,22 @@
     #mmt-deploy-overlay .dg-foot button{flex:1;padding:9px 0;border-radius:10px;border:1px solid #f0c9d4;
       font-size:13px;cursor:pointer;background:#fdf0f3;color:#e56d84;font-weight:600;}
     #mmt-deploy-overlay .dg-foot button:hover{filter:brightness(.97);}
+    .mmt-donate-folder{border:1px solid #eee0e5;border-radius:12px;overflow:hidden;background:#fff;flex:none;}
+    .mmt-donate-folder-btn{width:100%;display:flex;align-items:center;gap:10px;padding:12px 14px;border:none;
+      background:#fdf7f9;color:#2b2230;cursor:pointer;font-family:inherit;text-align:left;transition:background .15s;}
+    .mmt-donate-folder-btn:hover{background:#fceef2;}
+    .mmt-donate-folder-ico{width:28px;height:28px;border-radius:8px;background:rgba(229,109,132,.14);color:#e56d84;
+      display:flex;align-items:center;justify-content:center;flex:none;}
+    .mmt-donate-folder-ico svg{width:17px;height:17px;fill:currentColor;display:block;}
+    .mmt-donate-folder-name{font-size:14px;font-weight:700;color:#2b2230;}
+    .mmt-donate-folder-sub{margin-left:auto;font-size:11px;color:#8a7a83;padding:2px 7px;border-radius:6px;
+      background:#fff;border:1px solid #f0e3e8;white-space:nowrap;}
+    .mmt-donate-folder-arrow{color:#c98a9a;font-size:18px;line-height:1;transition:transform .2s ease;margin-left:4px;}
+    .mmt-donate-folder.open .mmt-donate-folder-arrow{transform:rotate(90deg);}
+    .mmt-donate-folder-body{display:none;flex-direction:column;gap:12px;padding:12px;border-top:1px solid #f0e3e8;background:#fff;}
+    .mmt-donate-folder.open .mmt-donate-folder-body{display:flex;}
+    .mmt-donate-qr-card{border:1px solid #eee0e5;border-radius:10px;padding:12px;text-align:center;flex:none;}
+    .mmt-donate-qr-card img{width:min(100%, 260px);border-radius:8px;display:block;margin:0 auto;}
   `;
   document.head.appendChild(Object.assign(document.createElement('style'), { textContent: CSS }));
   // 列表页页头标题居中(.header-logo 自带 margin-right:auto 会压过 justify-content,需一并覆盖);
@@ -234,12 +250,12 @@
     ov.addEventListener('click', (e) => { if (e.target === ov) ov.style.display = 'none'; });
   }
 
-  // ── 上游瓷贴栏追加:清空聊天 + 部署指南(表情/图片/回复框/好感故事/旁白为上游原生) ──
+  // ── 上游瓷贴栏追加:学生人设 + 清空聊天 + 部署指南(表情/图片/回复框/好感故事/旁白为上游原生) ──
   const TILE_LABELS = {
-    'zh-CN': { clear: '清空聊天', clearAsk: '确定要清空当前聊天记录吗？', cancel: '取消', confirm: '确定清空', guide: '部署指南' },
-    'zh-TW': { clear: '清空聊天', clearAsk: '確定要清空目前聊天紀錄嗎？', cancel: '取消', confirm: '確定清空', guide: '部署指南' },
-    en: { clear: 'Clear Chat', clearAsk: 'Clear all messages in the current chat?', cancel: 'Cancel', confirm: 'Clear', guide: 'Setup Guide' },
-    ja: { clear: '履歴消去', clearAsk: '現在のチャット履歴をすべて削除しますか？', cancel: 'キャンセル', confirm: '消去する', guide: 'セットアップ' },
+    'zh-CN': { persona: '学生人设', clear: '清空聊天', clearAsk: '确定要清空当前聊天记录吗？', cancel: '取消', confirm: '确定清空', guide: '部署指南' },
+    'zh-TW': { persona: '學生人設', clear: '清空聊天', clearAsk: '確定要清空目前聊天紀錄嗎？', cancel: '取消', confirm: '確定清空', guide: '部署指南' },
+    en: { persona: 'Persona', clear: 'Clear Chat', clearAsk: 'Clear all messages in the current chat?', cancel: 'Cancel', confirm: 'Clear', guide: 'Setup Guide' },
+    ja: { persona: '生徒設定', clear: '履歴消去', clearAsk: '現在のチャット履歴をすべて削除しますか？', cancel: 'キャンセル', confirm: '消去する', guide: 'セットアップ' },
   };
   const TL = TILE_LABELS[window.__MMT_LOCALE] || TILE_LABELS['zh-CN'];
   function openClearFallbackModal(st) {
@@ -285,6 +301,16 @@
       b.innerHTML = `<span class="more-tile-icon">${svg}</span><span class="more-tile-label">${label}</span>`;
       return b;
     };
+    const personaBtn = mk('mmt-tile-persona', TL.persona,
+      '<svg viewBox="0 0 24 24" style="fill:none" fill="none" stroke="#e56d84" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="7.5" r="3.5"/><path d="M4.5 19.5c.6-2.7 3.1-4.5 6.5-4.5.9 0 1.8.1 2.6.4"/><path d="M15.2 19.2l4.6-4.6 1.6 1.6-4.6 4.6-2 .4.4-2z"/></svg>');
+    const personaIconBox = personaBtn.querySelector('.more-tile-icon');
+    if (personaIconBox) personaIconBox.style.background = '#fff0f4';
+    personaBtn.addEventListener('click', () => {
+      if (typeof window.closeMorePanel === 'function') window.closeMorePanel();
+      if (window.mmtAi && typeof window.mmtAi.openPersonaModal === 'function') {
+        window.mmtAi.openPersonaModal();
+      }
+    });
     const clearBtn = mk('mmt-tile-clear', TL.clear,
       '<svg viewBox="0 0 24 24" fill="none" stroke="#7a8aa0" stroke-width="1.7"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13"/></svg>');
     clearBtn.addEventListener('click', () => {
@@ -296,6 +322,7 @@
     const guideBtn = mk('mmt-tile-guide', TL.guide,
       '<svg viewBox="0 0 24 24" fill="none" stroke="#7a8aa0" stroke-width="1.7"><path d="M12 6.5c-1.6-1.3-3.8-2-6-2v13c2.2 0 4.4.7 6 2 1.6-1.3 3.8-2 6-2v-13c-2.2 0-4.4.7-6 2z"/><path d="M12 6.5v13"/></svg>');
     guideBtn.addEventListener('click', () => showDeployGuide());
+    tiles.appendChild(personaBtn);
     tiles.appendChild(clearBtn);
     tiles.appendChild(guideBtn);
   }
@@ -475,45 +502,93 @@
   `;
   document.head.appendChild(myavCss);
 
-  // ── 赞助弹窗:微信 / 支付宝收款码(更多页「赞助开发者」入口) ──
+  // ── 赞助弹窗:按开发者分组文件夹(forjiang / 星野白夜)，各含微信支付 / 支付宝收款码 ──
   const DONATE_LABELS = {
-    'zh-CN': { title: '赞助开发者', wechat: '微信支付', alipay: '支付宝', done: '完成', tip: '扫码请作者喝杯咖啡 · 感谢支持' },
-    'zh-TW': { title: '贊助開發者', wechat: '微信支付', alipay: '支付寶', done: '完成', tip: '掃碼請作者喝杯咖啡 · 感謝支持' },
-    en: { title: 'Sponsor the Developer', wechat: 'WeChat Pay', alipay: 'Alipay', done: 'Done', tip: 'Scan to buy the author a coffee · Thanks for your support' },
-    ja: { title: '開発者を支援', wechat: 'WeChat Pay', alipay: 'Alipay', done: '完了', tip: 'スキャンして作者にコーヒーを · ご支援ありがとうございます' },
+    'zh-CN': { title: '赞助开发者', wechat: '微信支付', alipay: '支付宝', sub: '微信 / 支付宝', done: '完成', tip: '点击上方文件夹展开收款码 · 感谢支持' },
+    'zh-TW': { title: '贊助開發者', wechat: '微信支付', alipay: '支付寶', sub: '微信 / 支付寶', done: '完成', tip: '點擊上方資料夾展開收款碼 · 感謝支持' },
+    en: { title: 'Sponsor the Developers', wechat: 'WeChat Pay', alipay: 'Alipay', sub: 'WeChat / Alipay', done: 'Done', tip: 'Tap a folder above to view QR codes · Thanks for your support' },
+    ja: { title: '開発者を支援', wechat: 'WeChat Pay', alipay: 'Alipay', sub: 'WeChat / Alipay', done: '完了', tip: '上のフォルダをタップしてQRコードを表示 · ご支援ありがとうございます' },
   };
+  const DONATE_FOLDERS = [
+    {
+      id: 'forjiang',
+      label: 'forjiang',
+      wechat: './resources/donate-wechat.png',
+      alipay: './resources/donate-alipay.png',
+    },
+    {
+      id: 'shiroya',
+      label: '星野白夜',
+      wechat: './__fj/shiroya-donate-wechat.png',
+      alipay: './__fj/shiroya-donate-alipay.jpg',
+    },
+  ];
   function showDonateModal() {
     const L = DONATE_LABELS[window.__MMT_LOCALE] || DONATE_LABELS['zh-CN'];
     let ov = document.getElementById('mmt-donate-overlay');
-    if (ov) { ov.style.display = 'flex'; return; }
+    if (ov) { ov.style.display = 'flex'; return ov; }
     ov = document.createElement('div');
     ov.id = 'mmt-donate-overlay';
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(43,34,48,.55);z-index:9001;display:flex;align-items:center;justify-content:center;padding:18px;';
     ov.innerHTML = `
-      <div style="background:#fff;border-radius:16px;width:100%;max-width:420px;max-height:100%;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(40,20,30,.3);">
-        <div style="padding:12px 16px;background:#e56d84;color:#fff;font-weight:600;font-size:15px;display:flex;align-items:center;justify-content:space-between;">
+      <div style="background:#fff;border-radius:16px;width:100%;max-width:420px;max-height:86vh;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(40,20,30,.3);">
+        <div style="flex:none;padding:12px 16px;background:#e56d84;color:#fff;font-weight:600;font-size:15px;display:flex;align-items:center;justify-content:space-between;">
           <span>${L.title}</span>
-          <button class="mmt-donate-close" style="border:none;background:rgba(255,255,255,.25);color:#fff;width:26px;height:26px;border-radius:8px;cursor:pointer;font-size:13px;">✕</button>
+          <button type="button" class="mmt-donate-close" style="border:none;background:rgba(255,255,255,.25);color:#fff;width:26px;height:26px;border-radius:8px;cursor:pointer;font-size:13px;">✕</button>
         </div>
-        <div style="flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:14px;">
-          <div style="border:1px solid #eee0e5;border-radius:12px;padding:12px;text-align:center;">
-            <div style="font-size:13px;font-weight:700;color:#1aad19;margin-bottom:8px;">${L.wechat}</div>
-            <img src="./resources/donate-wechat.png" alt="WeChat" style="width:min(100%, 280px);border-radius:8px;display:block;margin:0 auto;">
-          </div>
-          <div style="border:1px solid #eee0e5;border-radius:12px;padding:12px;text-align:center;">
-            <div style="font-size:13px;font-weight:700;color:#1677ff;margin-bottom:8px;">${L.alipay}</div>
-            <img src="./resources/donate-alipay.png" alt="Alipay" style="width:min(100%, 280px);border-radius:8px;display:block;margin:0 auto;">
-          </div>
-          <div style="text-align:center;font-size:11.5px;color:#8a7a83;">${L.tip}</div>
+        <div class="mmt-donate-list" style="flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 16px;display:flex;flex-direction:column;gap:12px;">
+          ${DONATE_FOLDERS.map((f) => `
+            <div class="mmt-donate-folder" data-folder="${f.id}">
+              <button type="button" class="mmt-donate-folder-btn" aria-expanded="false">
+                <span class="mmt-donate-folder-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg></span>
+                <span class="mmt-donate-folder-name">${f.label}</span>
+                <span class="mmt-donate-folder-sub">${L.sub}</span>
+                <span class="mmt-donate-folder-arrow">›</span>
+              </button>
+              <div class="mmt-donate-folder-body" style="display:none;">
+                <div class="mmt-donate-qr-card">
+                  <div style="font-size:13px;font-weight:700;color:#1aad19;margin-bottom:8px;">${L.wechat}</div>
+                  <img src="${f.wechat}" alt="${f.label} ${L.wechat}">
+                </div>
+                <div class="mmt-donate-qr-card">
+                  <div style="font-size:13px;font-weight:700;color:#1677ff;margin-bottom:8px;">${L.alipay}</div>
+                  <img src="${f.alipay}" alt="${f.label} ${L.alipay}">
+                </div>
+              </div>
+            </div>
+          `).join('')}
+          <div style="flex:none;text-align:center;font-size:11.5px;color:#8a7a83;padding-top:2px;">${L.tip}</div>
         </div>
-        <div style="padding:10px 16px 14px;border-top:1px solid #f0e3e8;">
-          <button class="mmt-donate-done" style="width:100%;padding:9px 0;border-radius:10px;border:none;background:#e56d84;color:#fff;font-weight:600;font-size:13px;cursor:pointer;">${L.done}</button>
+        <div style="flex:none;padding:10px 16px 14px;border-top:1px solid #f0e3e8;">
+          <button type="button" class="mmt-donate-done" style="width:100%;padding:9px 0;border-radius:10px;border:none;background:#e56d84;color:#fff;font-weight:600;font-size:13px;cursor:pointer;">${L.done}</button>
         </div>
       </div>`;
     document.body.appendChild(ov);
+    const listEl = ov.querySelector('.mmt-donate-list');
+    const folders = [...ov.querySelectorAll('.mmt-donate-folder')];
+    const setOpen = (targetFolder, open) => {
+      targetFolder.classList.toggle('open', open);
+      const btn = targetFolder.querySelector('.mmt-donate-folder-btn');
+      const body = targetFolder.querySelector('.mmt-donate-folder-body');
+      if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (body) body.style.display = open ? 'flex' : 'none';
+    };
+    folders.forEach((folder) => {
+      const btn = folder.querySelector('.mmt-donate-folder-btn');
+      if (!btn) return;
+      btn.onclick = () => {
+        const nextOpen = !folder.classList.contains('open');
+        folders.forEach((other) => {
+          if (other !== folder) setOpen(other, false);
+        });
+        setOpen(folder, nextOpen);
+        if (nextOpen && listEl) listEl.scrollTop = 0;
+      };
+    });
     ov.querySelector('.mmt-donate-close').onclick = () => { ov.style.display = 'none'; };
     ov.querySelector('.mmt-donate-done').onclick = () => { ov.style.display = 'none'; };
     ov.addEventListener('click', (e) => { if (e.target === ov) ov.style.display = 'none'; });
+    return ov;
   }
 
   // ── Demo 模式(开关):上游网页版编辑体验——手动扮演师生双方 + 回复框/旁白/播放 ──

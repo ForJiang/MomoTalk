@@ -94,11 +94,17 @@
       autoSwitched: '本機未安裝預設模型，已自動切換為：{model}',
       ollamaOffline: '無法連線本機 Ollama（127.0.0.1:11434），請先安裝並啟動 Ollama（詳見「更多 → 教學」）',
       ollamaNoModel: '已連線本機 Ollama，但尚未下載聊天模型（請執行 ollama pull qwen2.5:7b 或 qwen2.5:1.5b）',
-      personaTitle: '目前學生人設', personaHint: '開啟一個聊天後，可為該學生單獨編輯人設', personaSave: '儲存', personaClear: '恢復預設', personaSaved: '已儲存該學生人設',
+      personaTitle: '目前學生人設', personaHint: '可為目前學生單獨編輯人設', personaSave: '儲存', personaClear: '恢復預設', personaSaved: '已儲存人設與補充設定，後續對話立即生效',
+      personaBtnTitle: '學生人設', personaBaseLabel: '角色人設',
+      personaExtraLabel: '補充設定 / 當前情境（注入對話上下文）',
+      personaExtraPlaceholder: '例如：當前所在場景、關係進展、口癖要求、禁止出戲事項…儲存後立即注入後續對話上下文',
+      personaSaveHint: '儲存後將作為系統提示詞立即注入後續對話上下文，點擊上方頭像即可依新設定重新生成回覆。',
+      personaResetToast: '已恢復預設人設', personaExtraTag: '已補充設定', personaClose: '關閉',
+      personaNeedChat: '請先開啟一個學生對話',
       srcCustom: '自訂', srcBuiltin: '內建原作', srcGlobal: '全域預設',
       visCard: '視覺識別', visOnLabel: '自動識別圖片內容（支援本機 Ollama 與多模態 API）', visBaseUrlLabel: '視覺 API 位址（可選）', visBaseUrlHint: '留空則跟隨上方 API 位址；使用 Ollama 填 http://127.0.0.1:11434/v1 即可。', visModelLabel: '視覺模型', visHint: '傳送圖片後 AI 會自動看圖再回覆。首次識別需載入視覺模型（約 1 分鐘內），之後很快。',
       visDoing: '正在識別圖片內容…（首次需載入視覺模型，請稍候）', visFail: '圖片識別逾時或失敗，本次回覆未參考圖片內容', modelCustom: '自訂模型…',
-      memClear: '清除長期記憶', memInfo: (n) => `長期記憶：已記住更早的 ${n} 條對話`,
+      memClear: '清除長期記憶', memClearedToast: '已清除此學生的長期記憶', memInfo: (n) => `長期記憶：已記住更早的 ${n} 條對話`,
       typing: '正在輸入…', fail: 'AI 回覆失敗：', ok: '連線成功：', btnTitle: 'AI 設定', genTitle: '讓 AI 生成回覆',
       safeUnavailable: '系統鑰匙圈加密不可用，API Key 僅在本次工作階段生效',
     },
@@ -110,11 +116,17 @@
       autoSwitched: 'Default model not installed locally — auto-switched to: {model}',
       ollamaOffline: 'Cannot reach local Ollama (127.0.0.1:11434). Please install and launch Ollama first (see More → Tutorials).',
       ollamaNoModel: 'Connected to local Ollama, but no chat model is downloaded yet (run: ollama pull qwen2.5:7b or qwen2.5:1.5b).',
-      personaTitle: 'Persona for this student', personaHint: 'Open a chat to edit a per-student persona', personaSave: 'Save', personaClear: 'Reset', personaSaved: 'Persona saved for this student',
+      personaTitle: 'Student Persona', personaHint: 'Edit the base persona for this student', personaSave: 'Save', personaClear: 'Reset', personaSaved: 'Persona & supplemental context saved for this chat',
+      personaBtnTitle: 'Student Persona', personaBaseLabel: 'Base Persona',
+      personaExtraLabel: 'Supplemental Context / Scenario (injected into chat)',
+      personaExtraPlaceholder: 'e.g., current scene, relationship state, speech quirks, stay-in-character rules… injected into subsequent replies',
+      personaSaveHint: 'Saved edits are injected into the system prompt immediately. Tap the student avatar above to regenerate.',
+      personaResetToast: 'Reset to default persona', personaExtraTag: 'Extra Note', personaClose: 'Close',
+      personaNeedChat: 'Please open a student chat first',
       srcCustom: 'Custom', srcBuiltin: 'Canon', srcGlobal: 'Global',
       visCard: 'Vision', visOnLabel: 'Auto-recognize image content (Ollama or multimodal API)', visBaseUrlLabel: 'Vision API URL (optional)', visBaseUrlHint: 'Leave empty to follow the API Base URL above.', visModelLabel: 'Vision model', visHint: 'After you send an image, the AI looks at it before replying. The first local recognition loads the vision model (about a minute); later ones are fast.',
       visDoing: 'Recognizing the image… (first time loads the vision model, please wait)', visFail: 'Image recognition timed out or failed — this reply did not use the image', modelCustom: 'Custom model…',
-      memClear: 'Clear Long-term Memory', memInfo: (n) => `Long-term memory: ${n} earlier messages remembered`,
+      memClear: 'Clear Long-term Memory', memClearedToast: 'Cleared long-term memory for this student', memInfo: (n) => `Long-term memory: ${n} earlier messages remembered`,
       typing: 'typing…', fail: 'AI reply failed: ', ok: 'Connected: ', btnTitle: 'AI Settings', genTitle: 'Generate AI reply',
       safeUnavailable: 'OS keychain encryption unavailable; API key kept in memory only',
     },
@@ -126,11 +138,17 @@
       autoSwitched: '既定モデルがローカルに未導入のため自動切替しました：{model}',
       ollamaOffline: 'ローカル Ollama（127.0.0.1:11434）に接続できません。Ollama を起動してください（その他 → チュートリアル参照）',
       ollamaNoModel: 'Ollama に接続しましたがチャットモデルが未取得です（ollama pull qwen2.5:7b または qwen2.5:1.5b を実行してください）',
-      personaTitle: 'この生徒のキャラ設定', personaHint: 'チャットを開くと生徒ごとに編集できます', personaSave: '保存', personaClear: 'リセット', personaSaved: 'この生徒の設定を保存しました',
+      personaTitle: 'この生徒のキャラ設定', personaHint: 'この生徒の基本設定を編集できます', personaSave: '保存', personaClear: 'リセット', personaSaved: 'キャラ設定と補足設定を保存しました',
+      personaBtnTitle: '生徒設定', personaBaseLabel: 'キャラ設定',
+      personaExtraLabel: '補足設定 / 現在の状況（会話コンテキストに注入）',
+      personaExtraPlaceholder: '例：現在のシーン、関係性、口癖ルール、キャラ崩壊防止など…保存後の返信コンテキストに即座に反映されます',
+      personaSaveHint: '保存後はシステムプロンプトとして即座に反映されます。上部のアイコンをタップすると再生成できます。',
+      personaResetToast: '初期設定に戻しました', personaExtraTag: '補足あり', personaClose: '閉じる',
+      personaNeedChat: '先に生徒とのチャットを開いてください',
       srcCustom: 'カスタム', srcBuiltin: '原作設定', srcGlobal: '共通設定',
       visCard: '視覚認識', visOnLabel: '画像内容を自動認識（Ollama またはマルチモーダル API）', visBaseUrlLabel: '視覚 API アドレス（任意）', visBaseUrlHint: '空欄時は上の API アドレスを使用します。', visModelLabel: '視覚モデル', visHint: '画像を送ると、返信の前に AI が画像を見ます。初回は視覚モデルの読み込み（1 分程度）が必要で、以後は高速です。',
       visDoing: '画像を認識中…（初回は視覚モデルの読み込みが必要です）', visFail: '画像認識がタイムアウトまたは失敗しました。今回の返信は画像を参照していません', modelCustom: 'カスタムモデル…',
-      memClear: '長期記憶を消去', memInfo: (n) => `長期記憶：より早い ${n} 件の対話を記憶済み`,
+      memClear: '長期記憶を消去', memClearedToast: 'この生徒の長期記憶を消去しました', memInfo: (n) => `長期記憶：より早い ${n} 件の対話を記憶済み`,
       typing: '入力中…', fail: 'AI返信に失敗しました：', ok: '接続成功：', btnTitle: 'AI設定', genTitle: 'AIに返信を生成させる',
       safeUnavailable: 'OSキーチェーン暗号化が利用できないため、API Keyはメモリのみに保持されます',
     },
@@ -323,11 +341,23 @@
 
   // ── 上下文与回复写入 ─────────────────────────────────────
   const PERSONA_KEY = 'mmt_ai_persona_v1';
+  const PERSONA_EXTRA_KEY = 'mmt_ai_persona_extra_v1';
   function loadPersonas() {
     try { return JSON.parse(localStorage.getItem(PERSONA_KEY) || '{}'); } catch { return {}; }
   }
   function savePersonas(map) {
     try { localStorage.setItem(PERSONA_KEY, JSON.stringify(map)); } catch {}
+  }
+  function loadPersonaExtras() {
+    try { return JSON.parse(localStorage.getItem(PERSONA_EXTRA_KEY) || '{}'); } catch { return {}; }
+  }
+  function savePersonaExtras(map) {
+    try { localStorage.setItem(PERSONA_EXTRA_KEY, JSON.stringify(map)); } catch {}
+  }
+  function resolvePersonaExtra(state) {
+    if (!state || state.id == null) return '';
+    const extras = loadPersonaExtras();
+    return String(extras[state.id] || '').trim();
   }
 
   // 视觉识别：禁止硬编码端点，自动适配配置的 Ollama 原生端点或 OpenAI 兼容多模态端点
@@ -401,6 +431,10 @@
   function buildMessages(state, imageList) {
     const base = resolvePersonaBase(state).text;
     let sys = String(base).replace(/\{name\}/g, state.name || '学生');
+    const extra = resolvePersonaExtra(state);
+    if (extra) {
+      sys += '\n\n【补充设定与当前情境（请严格遵守，不要出戏）】\n' + extra;
+    }
     sys += '\n\n【重要】下面的对话历史是你和老师之间真实发生过的对话——其中提到的名字、喜好、约定等信息都是事实，后续回答必须与它们保持一致。';
     const mem = state.id != null ? memoryFor(state.id) : '';
     if (mem) sys += '\n\n【你们更早对话的记忆摘要】\n' + mem;
@@ -619,6 +653,193 @@
     else if (++hookTries > 20) clearInterval(hookTimer);
   }, 300);
 
+  function syncPersonaBtnState() {
+    const btn = document.getElementById('mmt-persona-btn');
+    if (!btn) return;
+    const st = window.__mmtChatState && window.__mmtChatState();
+    if (!st || st.id == null) {
+      btn.classList.remove('has-custom');
+      return;
+    }
+    const personas = loadPersonas();
+    const hasCustomBase = !!(personas[st.id] || (st.studentId != null && personas[st.studentId]));
+    const hasExtra = !!resolvePersonaExtra(st);
+    btn.classList.toggle('has-custom', hasCustomBase || hasExtra);
+  }
+
+  function openPersonaModal() {
+    const st = window.__mmtChatState && window.__mmtChatState();
+    if (!st || st.id == null) {
+      toast(a('personaNeedChat', '请先打开一个学生对话'), false);
+      return null;
+    }
+    document.getElementById('mmt-persona-overlay')?.remove();
+
+    const srcLabels = {
+      custom: a('srcCustom', '自定义'),
+      builtin: a('srcBuiltin', '内置原作'),
+      global: a('srcGlobal', '全局默认'),
+    };
+
+    const ov = document.createElement('div');
+    ov.id = 'mmt-persona-overlay';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(43,34,48,.55);z-index:9003;display:flex;align-items:center;justify-content:center;padding:14px;';
+    ov.innerHTML = `
+      <div class="mmt-pwin">
+        <div class="mmt-phead">
+          <div class="mmt-phead-title">
+            <span>${escHtml(a('personaTitle', '当前学生人设'))}</span>
+            <b id="mmta-pname"></b>
+            <span id="mmta-psrc" class="mmta-src-tag mmt-hide"></span>
+            <span id="mmta-pextra-tag" class="mmta-src-tag mmt-hide">${escHtml(a('personaExtraTag', '已补充设定'))}</span>
+          </div>
+          <button type="button" class="mmt-pclose" aria-label="${escHtml(a('personaClose', '关闭'))}">✕</button>
+        </div>
+        <div class="mmt-pbody">
+          <div class="arow" style="margin-top:0;">${escHtml(a('personaBaseLabel', '角色人设'))}</div>
+          <textarea id="mmta-persona" rows="5" placeholder="${escHtml(a('personaHint', '可为此学生单独编辑基础人设'))}"></textarea>
+          <div class="arow">${escHtml(a('personaExtraLabel', '补充设定 / 当前情境（注入对话上下文）'))}</div>
+          <textarea id="mmta-persona-extra" rows="3" placeholder="${escHtml(a('personaExtraPlaceholder', '例如：当前所在场景、关系进展、口癖要求、禁止出戏事项…保存后立即注入后续对话上下文'))}"></textarea>
+          <div class="hint" style="margin-top:6px;">${escHtml(a('personaSaveHint', '保存后将作为系统提示词立即注入后续对话上下文，点击上方头像即可按新设定重新生成回复。'))}</div>
+          <div class="row2 mmt-pmem-row" style="margin-top:10px;">
+            <span class="status" id="mmta-mem" style="flex:1;margin:0;"></span>
+            <button type="button" class="mini" id="mmta-memclear">${escHtml(a('memClear', '清除长期记忆'))}</button>
+          </div>
+        </div>
+        <div class="mmt-pfoot">
+          <button type="button" class="mini" id="mmta-pclear" style="flex:1;">${escHtml(a('personaClear', '恢复默认'))}</button>
+          <button type="button" class="mini mmt-psave-primary" id="mmta-psave" style="flex:1;">${escHtml(a('personaSave', '保存'))}</button>
+        </div>
+      </div>`;
+    document.body.appendChild(ov);
+
+    const q = (id) => ov.querySelector('#' + id);
+    const personaTa = q('mmta-persona');
+    const extraTa = q('mmta-persona-extra');
+    const pname = q('mmta-pname');
+    const psrc = q('mmta-psrc');
+    const pextraTag = q('mmta-pextra-tag');
+    const memStatus = q('mmta-mem');
+
+    const refreshMem = () => {
+      const cur = window.__mmtChatState && window.__mmtChatState();
+      const rec = cur && cur.id != null ? (loadMemories()[String(cur.id)] || null) : null;
+      if (rec && rec.upto > 0) {
+        const fn = a('memInfo', null);
+        memStatus.textContent = typeof fn === 'function' ? fn(rec.upto) : `长期记忆：已记住更早的 ${rec.upto} 条对话`;
+      } else {
+        memStatus.textContent = '';
+      }
+    };
+
+    const fillModal = () => {
+      const cur = window.__mmtChatState && window.__mmtChatState();
+      if (!cur || cur.id == null) return;
+      const resolved = resolvePersonaBase(cur);
+      const extra = resolvePersonaExtra(cur);
+      personaTa.value = resolved.text;
+      personaTa.disabled = false;
+      extraTa.value = extra;
+      extraTa.disabled = false;
+      pname.textContent = cur.name || '';
+      if (psrc) {
+        psrc.textContent = srcLabels[resolved.source] || '';
+        psrc.classList.remove('mmt-hide');
+      }
+      if (pextraTag) {
+        pextraTag.classList.toggle('mmt-hide', !extra);
+      }
+      refreshMem();
+    };
+    fillModal();
+
+    const closeModal = () => ov.remove();
+    ov.querySelector('.mmt-pclose').onclick = closeModal;
+    ov.addEventListener('click', (e) => { if (e.target === ov) closeModal(); });
+
+    q('mmta-memclear').onclick = () => {
+      const cur = window.__mmtChatState && window.__mmtChatState();
+      if (cur && cur.id != null) {
+        const m = loadMemories();
+        delete m[String(cur.id)];
+        try { localStorage.setItem(MEM_KEY, JSON.stringify(m)); } catch {}
+      }
+      refreshMem();
+      toast(a('memClearedToast', '已清除该学生的长期记忆'), true);
+    };
+
+    q('mmta-psave').onclick = () => {
+      const cur = window.__mmtChatState && window.__mmtChatState();
+      if (!cur || cur.id == null) return;
+      const personas = loadPersonas();
+      const v = personaTa.value.trim();
+      const resolved = resolvePersonaBase(cur);
+      if (v && v !== resolved.defaultText) personas[cur.id] = v;
+      else {
+        delete personas[cur.id];
+        if (cur.studentId != null) delete personas[cur.studentId];
+      }
+      savePersonas(personas);
+
+      const extras = loadPersonaExtras();
+      const ev = extraTa.value.trim();
+      if (ev) extras[cur.id] = ev;
+      else delete extras[cur.id];
+      savePersonaExtras(extras);
+
+      syncPersonaBtnState();
+      closeModal();
+      toast(a('personaSaved', '已保存人设与补充设定，后续对话立即生效'), true);
+    };
+
+    q('mmta-pclear').onclick = () => {
+      const cur = window.__mmtChatState && window.__mmtChatState();
+      if (cur && cur.id != null) {
+        const personas = loadPersonas();
+        delete personas[cur.id];
+        if (cur.studentId != null) delete personas[cur.studentId];
+        savePersonas(personas);
+
+        const extras = loadPersonaExtras();
+        delete extras[cur.id];
+        savePersonaExtras(extras);
+      }
+      fillModal();
+      syncPersonaBtnState();
+      toast(a('personaResetToast', '已恢复默认人设'), true);
+    };
+
+    return ov;
+  }
+
+  function buildChatPersonaEntry() {
+    const tools = document.querySelector('.chat-header-tools');
+    if (tools && !document.getElementById('mmt-persona-btn')) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'mmt-persona-btn';
+      btn.className = 'chat-tool-btn';
+      btn.title = a('personaBtnTitle', '学生人设');
+      btn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M11 4a3.8 3.8 0 1 0 0 7.6A3.8 3.8 0 0 0 11 4zm-7 15.5c0-2.7 3.2-4.5 7-4.5.9 0 1.8.1 2.6.3L12 16.9V19.5H4zm10-1.9V20h2.4l5.3-5.3-2.4-2.4-5.3 5.3zm8.5-3.7l-1.4-1.4a.8.8 0 0 0-1.1 0l-.8.8 2.4 2.4.8-.8a.8.8 0 0 0 .1-1z"/></svg><i class="mmt-persona-dot" aria-hidden="true"></i>';
+      btn.onclick = () => openPersonaModal();
+      const playBtn = document.getElementById('btn-play');
+      if (playBtn && playBtn.parentElement === tools) tools.insertBefore(btn, playBtn);
+      else tools.insertBefore(btn, tools.firstChild);
+      syncPersonaBtnState();
+    }
+    if (typeof window.openChat === 'function' && !window.openChat.__mmtPersonaHook) {
+      const origOpen = window.openChat;
+      window.openChat = function () {
+        const res = origOpen.apply(this, arguments);
+        try { syncPersonaBtnState(); } catch {}
+        return res;
+      };
+      window.openChat.__mmtPersonaHook = true;
+    }
+    return !!document.getElementById('mmt-persona-btn')
+      && !!(window.openChat && window.openChat.__mmtPersonaHook);
+  }
+
   // ── 设置分区：前插注入到「更多 → 通用设置」（#more-general），保留上游自动备份与清空卡片 ────
   function buildUI() {
     const css = document.createElement('style');
@@ -630,25 +851,49 @@
       .msg-box.student .box-avatar:hover{transform:scale(1.08);}
       #more-general .about-card{padding:16px 16px 14px;margin-bottom:12px;}
       #more-general .about-section-title{margin-bottom:6px;}
-      #more-general .arow{display:block;margin:12px 0 4px;color:#5a5060;font-size:11.5px;font-weight:500;}
+      #more-general .arow,#mmt-persona-overlay .arow{display:block;margin:12px 0 4px;color:#5a5060;font-size:11.5px;font-weight:500;}
       #more-general .arow:first-of-type{margin-top:2px;}
-      #more-general input[type=text],#more-general input[type=password],#more-general textarea{
+      #more-general input[type=text],#more-general input[type=password],#more-general textarea,#mmt-persona-overlay textarea{
         width:100%;border:1px solid #eee0e5;border-radius:9px;padding:7px 10px;font-size:12.5px;
-        font-family:inherit;box-sizing:border-box;background:#fff;color:#2b2230;transition:border-color .15s;}
-      #more-general input:focus,#more-general textarea:focus{outline:none;border-color:#f0a4b4;}
+        font-family:inherit;box-sizing:border-box;background:#fff;color:#2b2230;transition:border-color .15s;
+        user-select:text !important;-webkit-user-select:text !important;}
+      #more-general input:focus,#more-general textarea:focus,#mmt-persona-overlay textarea:focus{outline:none;border-color:#f0a4b4;}
       #more-general textarea{height:68px;resize:vertical;line-height:1.6;}
-      #more-general .row2{display:flex;gap:8px;align-items:center;margin-top:4px;}
+      #mmt-persona-overlay textarea{min-height:86px;resize:vertical;line-height:1.6;}
+      #mmt-persona-extra{min-height:72px !important;}
+      #more-general .row2,#mmt-persona-overlay .row2{display:flex;gap:8px;align-items:center;margin-top:4px;}
       #more-general .row2 input{flex:1;min-width:0;}
-      #more-general .mini{border:1px solid #eee0e5;background:#fdf0f3;color:#e56d84;
-        border-radius:9px;padding:6px 14px;cursor:pointer;font-size:12px;white-space:nowrap;
+      #more-general .mini,#mmt-persona-overlay .mini{border:1px solid #eee0e5;background:#fdf0f3;color:#e56d84;
+        border-radius:9px;padding:7px 14px;cursor:pointer;font-size:12px;font-weight:600;white-space:nowrap;
         transition:filter .15s;}
-      #more-general .mini:hover{filter:brightness(.97);}
-      #more-general .row2 .mini{flex:none;}
-      #more-general .status{font-size:11px;color:#8d8394;margin-top:8px;min-height:15px;
+      #more-general .mini:hover,#mmt-persona-overlay .mini:hover{filter:brightness(.97);}
+      #more-general .row2 .mini,#mmt-persona-overlay .row2 .mini{flex:none;}
+      #more-general .status,#mmt-persona-overlay .status{font-size:11px;color:#8d8394;margin-top:8px;min-height:15px;
         word-break:break-all;}
-      #more-general .hint{color:#a99fae;font-size:11px;line-height:1.6;margin-top:2px;
-        padding:0 4px;overflow-wrap:anywhere;}
+      #more-general .hint,#mmt-persona-overlay .hint{color:#a99fae;font-size:11px;line-height:1.6;margin-top:2px;
+        padding:0 2px;overflow-wrap:anywhere;}
       #more-general input[type=range]{width:100%;accent-color:#e56d84;}
+      #mmt-persona-overlay .mmt-pwin{background:#fff;border-radius:16px;width:100%;max-width:440px;max-height:86vh;
+        overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(40,20,30,.3);}
+      #mmt-persona-overlay .mmt-phead{padding:12px 16px;background:#e56d84;color:#fff;font-weight:600;font-size:14.5px;
+        display:flex;align-items:center;justify-content:space-between;gap:8px;}
+      #mmt-persona-overlay .mmt-phead-title{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;}
+      #mmt-persona-overlay #mmta-pname{font-weight:700;color:#fff;background:rgba(255,255,255,.22);padding:1px 8px;border-radius:10px;font-size:12px;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+      #mmt-persona-overlay .mmt-pclose{border:none;background:rgba(255,255,255,.25);color:#fff;width:26px;height:26px;
+        border-radius:8px;cursor:pointer;font-size:13px;flex:none;}
+      #mmt-persona-overlay .mmt-pbody{flex:1;overflow-y:auto;padding:14px 16px;-webkit-overflow-scrolling:touch;}
+      #mmt-persona-overlay .mmt-pfoot{display:flex;gap:10px;padding:10px 16px 14px;border-top:1px solid #f0e3e8;background:#fdf8fa;}
+      #mmt-persona-overlay .mmt-psave-primary{background:#e56d84 !important;border-color:#e56d84 !important;color:#fff !important;}
+      #mmt-persona-overlay .mmta-src-tag{margin-left:0;background:rgba(255,255,255,.92);color:#d95472;}
+      #mmt-persona-btn{position:relative;}
+      #mmt-persona-btn .mmt-persona-dot{position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;
+        background:#ffe169;box-shadow:0 0 0 1.5px rgba(229,109,132,.9);opacity:0;transform:scale(.5);
+        transition:opacity .15s,transform .15s;pointer-events:none;display:block;}
+      #mmt-persona-btn.has-custom .mmt-persona-dot{opacity:1;transform:scale(1);}
+      @media (max-width:480px){
+        .chat-header-tools{gap:4px !important;}
+        .chat-tool-btn{width:32px !important;}
+      }
       select.mmta-sel{appearance:none;-webkit-appearance:none;flex:1;width:100%;min-width:0;
         border:1px solid #eee0e5;border-radius:9px;padding:7px 28px 7px 10px;font-size:12.5px;
         font-family:inherit;box-sizing:border-box;color:#2b2230;cursor:pointer;transition:border-color .15s;
@@ -671,6 +916,29 @@
         box-shadow:0 6px 18px rgba(0,0,0,.25);overflow-wrap:anywhere;}
     `;
     document.head.appendChild(css);
+
+    if (!buildChatPersonaEntry()) {
+      let personaTries = 0;
+      const personaTimer = setInterval(() => {
+        if (buildChatPersonaEntry() || ++personaTries > 20) clearInterval(personaTimer);
+      }, 250);
+    }
+
+    // 点击角色头像生成回复：聊天页顶部头像 + 学生消息旁的头像
+    if (!window.__mmtAiAvatarClickBound) {
+      window.__mmtAiAvatarClickBound = true;
+      document.addEventListener('click', (e) => {
+        const t = e.target;
+        if (!(t instanceof HTMLElement)) return;
+        if (t.id === 'chat-header-avatar') { generate(); return; }
+        if (t.classList.contains('box-avatar')) {
+          const row = t.closest('.msg-box');
+          if (row && row.classList.contains('student') && !row.classList.contains('mmt-typing-row')) generate();
+        }
+      });
+    }
+    const hAv = document.getElementById('chat-header-avatar');
+    if (hAv) hAv.title = a('genTitle', '点击生成回复');
 
     // 大模型设置卡片前插进「通用设置」面板，保留上游「数据与备份（自动备份）」「本地数据」卡片
     const gen = document.getElementById('more-general');
@@ -719,18 +987,6 @@
           <input type="text" id="mmta-vis-model" placeholder="qwen2.5vl:3b">
           <select id="mmta-vis-model-sel" class="mmta-sel mmt-hide"></select>
           <div class="hint" style="margin-top:8px;">${a('visHint', '发送图片后 AI 会自动看图再回复。首次识别需加载视觉模型（约 1 分钟内），之后很快。')}</div>
-        </div>
-        <div class="about-card mmt-ai-card">
-          <div class="about-section-title">${a('personaTitle', '当前学生人设')} <b id="mmta-pname" style="color:#e56d84;font-weight:600"></b> <span id="mmta-psrc" class="mmta-src-tag mmt-hide"></span></div>
-          <textarea id="mmta-persona" placeholder="${a('personaHint', '打开一个聊天后，可为此学生单独编辑人设')}"></textarea>
-          <div class="row2">
-            <button class="mini" id="mmta-psave" style="flex:1;">${a('personaSave', '保存')}</button>
-            <button class="mini" id="mmta-pclear" style="flex:1;">${a('personaClear', '恢复默认')}</button>
-          </div>
-          <div class="row2" style="margin-top:8px;">
-            <span class="status" id="mmta-mem" style="flex:1;margin:0;"></span>
-            <button class="mini" id="mmta-memclear">${a('memClear', '清除长期记忆')}</button>
-          </div>
         </div>
       `;
       const firstChild = gen.firstChild;
@@ -839,77 +1095,6 @@
     aiRefreshModelUI = setModelOptions;
     aiSetStatus = (msg) => { if (status) status.textContent = msg; };
 
-    const personaTa = $('mmta-persona'), pname = $('mmta-pname'), psrc = $('mmta-psrc');
-    const srcLabels = {
-      custom: a('srcCustom', '自定义'),
-      builtin: a('srcBuiltin', '内置原作'),
-      global: a('srcGlobal', '全局默认'),
-    };
-    const refreshPersona = () => {
-      const st = window.__mmtChatState && window.__mmtChatState();
-      if (st && st.id != null) {
-        const resolved = resolvePersonaBase(st);
-        personaTa.value = resolved.text;
-        pname.textContent = st.name || '';
-        if (psrc) {
-          psrc.textContent = srcLabels[resolved.source] || '';
-          psrc.classList.remove('mmt-hide');
-        }
-        personaTa.disabled = false;
-      } else {
-        pname.textContent = '';
-        if (psrc) { psrc.textContent = ''; psrc.classList.add('mmt-hide'); }
-        personaTa.value = '';
-        personaTa.disabled = true;
-      }
-      if (typeof refreshMem === 'function') refreshMem();
-    };
-    const memStatus = $('mmta-mem');
-    const refreshMem = () => {
-      const st = window.__mmtChatState && window.__mmtChatState();
-      const rec = st && st.id != null ? (loadMemories()[String(st.id)] || null) : null;
-      if (rec && rec.upto > 0) {
-        const fn = a('memInfo', null);
-        memStatus.textContent = typeof fn === 'function' ? fn(rec.upto) : `长期记忆：已记住更早的 ${rec.upto} 条对话`;
-      } else memStatus.textContent = '';
-    };
-    $('mmta-memclear').onclick = () => {
-      const st = window.__mmtChatState && window.__mmtChatState();
-      if (st && st.id != null) {
-        const m = loadMemories();
-        delete m[String(st.id)];
-        try { localStorage.setItem(MEM_KEY, JSON.stringify(m)); } catch {}
-      }
-      refreshMem();
-    };
-
-    $('mmta-psave').onclick = () => {
-      const st = window.__mmtChatState && window.__mmtChatState();
-      if (!st || st.id == null) return;
-      const personas = loadPersonas();
-      const v = personaTa.value.trim();
-      const resolved = resolvePersonaBase(st);
-      if (v && v !== resolved.defaultText) personas[st.id] = v;
-      else {
-        delete personas[st.id];
-        if (st.studentId != null) delete personas[st.studentId];
-      }
-      savePersonas(personas);
-      refreshPersona();
-      status.textContent = a('personaSaved', '已保存该学生人设');
-    };
-    $('mmta-pclear').onclick = () => {
-      const st = window.__mmtChatState && window.__mmtChatState();
-      if (st && st.id != null) {
-        const personas = loadPersonas();
-        delete personas[st.id];
-        if (st.studentId != null) delete personas[st.studentId];
-        savePersonas(personas);
-      }
-      refreshPersona();
-      status.textContent = '';
-    };
-
     const syncInputsNow = () => {
       S.baseUrl = normalizeBaseUrl(url.value.trim() || DEFAULTS.baseUrl);
       url.value = S.baseUrl;
@@ -945,27 +1130,13 @@
       } catch (e) { status.textContent = a('fail', 'AI 回复失败：') + String(e.message || e).slice(0, 120); }
     };
 
-    // 点击角色头像生成回复：聊天页顶部头像 + 学生消息旁的头像
-    document.addEventListener('click', (e) => {
-      const t = e.target;
-      if (!(t instanceof HTMLElement)) return;
-      if (t.id === 'chat-header-avatar') { generate(); return; }
-      if (t.classList.contains('box-avatar')) {
-        const row = t.closest('.msg-box');
-        if (row && row.classList.contains('student') && !row.classList.contains('mmt-typing-row')) generate();
-      }
-    });
-    const hAv = document.getElementById('chat-header-avatar');
-    if (hAv) hAv.title = a('genTitle', '点击生成回复');
-
-    // 接入页面的分区导航：补标题 + 打开时刷新当前学生人设与本地模型列表
+    // 接入页面的分区导航：打开通用设置时刷新本地模型列表
     let navTries = 0;
     const patchNav = () => {
       if (typeof window.openMoreSection !== 'function' || window.openMoreSection.__mmtAiNav) return;
       const orig = window.openMoreSection;
       window.openMoreSection = function (name) {
         orig.apply(this, arguments);
-        if (name === 'general' && typeof refreshPersona === 'function') refreshPersona();
         if (name === 'general') {
           (async () => {
             try {
@@ -1019,6 +1190,9 @@
     describeImage: (url) => describeImage(url),
     visionState: () => ({ visOn: S.visOn, visModel: S.visModel, visBaseUrl: S.visBaseUrl }),
     resolvePersonaBase,
+    resolvePersonaExtra,
+    buildMessages,
+    openPersonaModal,
     listModels,
     normalizeBaseUrl,
     pickBestLocalChatModel,

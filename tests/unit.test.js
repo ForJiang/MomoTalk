@@ -781,6 +781,20 @@ test('main.js: static server token gate, SSRF guard, SHELL localization, version
   assert.equal(pthRes.status, 200);
   assert.equal(pthRes.body.toString('utf8'), 'FAKEPTH');
 
+  for (const [assetPath, expectedMime] of [
+    ['/__fj/avatar.jpg', 'image/jpeg'],
+    ['/__fj/shiroya-avatar.jpg', 'image/jpeg'],
+    ['/__fj/shiroya-wechat.jpg', 'image/jpeg'],
+    ['/__fj/shiroya-donate-alipay.jpg', 'image/jpeg'],
+    ['/__fj/shiroya-donate-wechat.png', 'image/png'],
+  ]) {
+    const fjRes = await getStatus(`/${tokenSeg}${assetPath}`);
+    assert.equal(fjRes.status, 200, `Expected 200 for ${assetPath}`);
+    assert.equal(fjRes.headers['content-type'], expectedMime);
+    assert.ok(fjRes.body.length > 1000);
+  }
+  assert.equal((await getStatus(`/${tokenSeg}/__fj/unknown.png`)).status, 404);
+
   // 3. SSRF 守卫：拒绝非 HTTP/S、云元数据、0.0.0.0 与超大响应
   const reqHandler = handlers.get('mmt-voice:request');
   assert.equal((await reqHandler({}, { url: 'file:///etc/passwd' })).status, 0);
@@ -1562,4 +1576,192 @@ test('mmt-features.js: relative PDF link, safe clear modal, avatar XSS defense, 
   clearTile.click();
   doc.getElementById('mmt-clear-overlay').querySelector('.mmt-clear-confirm').click();
   assert.equal(clearedCount, 1);
+});
+
+// ── Suite F: 聊天内学生人设补充注入、关于页贡献者星野白夜与微信二维码、赞助双文件夹 ─────────
+test('ai-extension.js: persona editor moved to chat dialog & injects base + supplemental context into LLM messages', async () => {
+  const env = createDomSandbox('http://127.0.0.1:18084/tok/index.html');
+  const { windowObj, doc, localStorage } = env;
+
+  const moreGen = doc.createElement('div');
+  moreGen.id = 'more-general';
+  doc.body.appendChild(moreGen);
+
+  const chatHeaderTools = doc.createElement('div');
+  chatHeaderTools.className = 'chat-header-tools';
+  const playBtn = doc.createElement('button');
+  playBtn.id = 'btn-play';
+  chatHeaderTools.appendChild(playBtn);
+  doc.body.appendChild(chatHeaderTools);
+
+  let sentPayload = null;
+  windowObj.mmtVoiceBridge = {
+    request: async (url, opts) => {
+      if (url.endsWith('/chat/completions')) {
+        sentPayload = JSON.parse(opts.body);
+        return { status: 200, text: JSON.stringify({ choices: [{ message: { content: '收到补充设定了呐~' } }] }) };
+      }
+      return { status: 200, text: JSON.stringify({ data: [] }) };
+    },
+  };
+  windowObj.mmtSafe = { encrypt: async (s) => s, decrypt: async (s) => s };
+  windowObj.mmtImages = { list: async () => [] };
+
+  const curState = {
+    id: 'chat_100_hoshino',
+    studentId: 100,
+    name: '小鸟游星野',
+    nameCn: '小鸟游星野',
+    history: [{ role: 'sensei', text: '下午好' }],
+    pushStudent: (t) => curState.history.push({ role: 'student', text: t }),
+  };
+  windowObj.__mmtChatState = () => curState;
+  windowObj.openChat = () => {};
+
+  vm.runInContext(AI_SRC, env.ctx);
+  await new Promise((r) => setTimeout(r, 20));
+
+  // 1. 通用设置中不再包含无法点开的 #mmta-persona
+  assert.equal(moreGen.querySelector('#mmta-persona'), null);
+
+  // 2. 聊天顶栏工具区已注入人设按钮，且在播放按钮之前
+  const pBtn = doc.getElementById('mmt-persona-btn');
+  assert.ok(pBtn);
+  assert.equal(chatHeaderTools.children[0], pBtn);
+  assert.equal(pBtn.classList.contains('has-custom'), false);
+
+  // 3. 打开弹窗，基础人设与补充设定框均可正常输入（disabled === false）
+  pBtn.click();
+  const ov = doc.getElementById('mmt-persona-overlay');
+  assert.ok(ov);
+  const ta = doc.getElementById('mmta-persona');
+  const extraTa = doc.getElementById('mmta-persona-extra');
+  assert.ok(ta && extraTa);
+  assert.equal(ta.disabled, false);
+  assert.equal(extraTa.disabled, false);
+  assert.match(ta.value, /阿拜多斯/);
+
+  ta.value = '你是加班中的小鸟游星野，语气温柔慵懒。';
+  extraTa.value = '当前情境：在阿拜多斯天台一起喝冰咖啡，严格称呼对方为“老师”，绝对不要提及AI或系统提示词。';
+  doc.getElementById('mmta-psave').click();
+
+  assert.equal(doc.getElementById('mmt-persona-overlay'), null);
+  assert.equal(pBtn.classList.contains('has-custom'), true);
+  assert.equal(windowObj.mmtAi.resolvePersonaExtra(curState), '当前情境：在阿拜多斯天台一起喝冰咖啡，严格称呼对方为“老师”，绝对不要提及AI或系统提示词。');
+
+  // 4. 生成回复时，基础人设与补充设定全部注入到系统上下文 messages[0]
+  Object.assign(windowObj.mmtAi.settings, {
+    enabled: true,
+    baseUrl: 'https://cloud.example.com/v1',
+    model: 'test-model',
+    visOn: false,
+  });
+  await windowObj.mmtAi.generate();
+  assert.ok(sentPayload && Array.isArray(sentPayload.messages));
+  assert.equal(sentPayload.messages[0].role, 'system');
+  assert.match(sentPayload.messages[0].content, /你是加班中的小鸟游星野/);
+  assert.match(sentPayload.messages[0].content, /在阿拜多斯天台一起喝冰咖啡/);
+
+  // 5. 恢复默认后同时清空自定义人设与补充设定
+  pBtn.click();
+  assert.equal(doc.getElementById('mmta-persona-extra').value.includes('冰咖啡'), true);
+  doc.getElementById('mmta-pclear').click();
+  assert.equal(doc.getElementById('mmta-persona-extra').value, '');
+  assert.equal(pBtn.classList.contains('has-custom'), false);
+  assert.equal(JSON.parse(localStorage.getItem('mmt_ai_persona_extra_v1') || '{}')[curState.id], undefined);
+});
+
+test('mmt-locale.js & mmt-features.js: contributor 星野白夜 card + WeChat QR modal & donate folders (forjiang / 星野白夜)', async () => {
+  const env = createDomSandbox('http://127.0.0.1:18085/tok/index.html');
+  const { windowObj, doc } = env;
+  windowObj.__MMT_LOCALE = 'zh-CN';
+  windowObj.__MMT_FJ = {
+    name: 'ForJiang',
+    avatar: './__fj/avatar.jpg',
+    url: 'https://forjiang.github.io',
+    version: 'ForJiang · v1.3.0',
+    contact: {
+      email: 'jianghaoda.1@outlook.com',
+      site: 'https://forjiang.github.io',
+      bilibili: 'https://b23.tv/edD6tm9',
+    },
+    contributors: [
+      {
+        id: 'shiroya',
+        name: '星野白夜',
+        avatar: './__fj/shiroya-avatar.jpg',
+        contact: {
+          site: 'https://hoshinoshiroya.uk',
+          github: 'https://github.com/hoshinohatsuka',
+          wechatQr: './__fj/shiroya-wechat.jpg',
+        },
+      },
+    ],
+  };
+
+  // 构建关于页核心 DOM + 瓷贴栏
+  const moreAbout = doc.createElement('div');
+  moreAbout.id = 'more-about';
+  const creditsCard = doc.createElement('div');
+  creditsCard.id = 'credits-card';
+  moreAbout.appendChild(creditsCard);
+  const devName = doc.createElement('div');
+  devName.id = 'developer-name';
+  moreAbout.appendChild(devName);
+  doc.body.appendChild(moreAbout);
+
+  const tiles = doc.createElement('div');
+  tiles.id = 'more-tiles';
+  doc.body.appendChild(tiles);
+
+  vm.runInContext(LOCALE_SRC, env.ctx);
+  vm.runInContext(FEATURES_SRC, env.ctx);
+  await new Promise((r) => setTimeout(r, 20));
+
+  // 1. 关于页：星野白夜贡献者卡片存在且不含邮箱，包含网站、GitHub 与微信二维码入口
+  const card = doc.querySelector('.mmt-contrib-card[data-contributor-id="shiroya"]');
+  assert.ok(card);
+  assert.equal(card.querySelector('.mmt-contrib-name').textContent, '星野白夜');
+  assert.equal(card.querySelector('.mmt-contrib-avatar').src, './__fj/shiroya-avatar.jpg');
+  const siteLink = card.querySelector('.mmt-contrib-site');
+  assert.equal(siteLink.href, 'https://hoshinoshiroya.uk');
+  assert.equal(siteLink.textContent.includes('hoshinoshiroya.uk'), true);
+  const ghLink = card.querySelector('.mmt-contrib-github');
+  assert.equal(ghLink.href, 'https://github.com/hoshinohatsuka');
+  assert.equal(card.textContent.includes('@'), false, 'Contributor card must not include email');
+
+  // 点击微信二维码行，弹出二维码弹窗显示图片3
+  const wxRow = card.querySelector('.mmt-contrib-wx');
+  assert.ok(wxRow);
+  wxRow.click();
+  const wxOv = doc.getElementById('mmt-wechat-qr-overlay');
+  assert.ok(wxOv);
+  assert.equal(wxOv.querySelector('img').src, './__fj/shiroya-wechat.jpg');
+  wxOv.querySelector('.mmt-wxqr-done').click();
+  assert.equal(doc.getElementById('mmt-wechat-qr-overlay'), null);
+
+  // 2. 聊天展开栏存在 #mmt-tile-persona，赞助弹窗分为 forjiang 与 星野白夜 两个文件夹
+  assert.ok(doc.getElementById('mmt-tile-persona'));
+  const donateOv = windowObj.mmtFeatures.showDonateModal();
+  assert.ok(donateOv);
+  const fjFolder = donateOv.querySelector('.mmt-donate-folder[data-folder="forjiang"]');
+  const syFolder = donateOv.querySelector('.mmt-donate-folder[data-folder="shiroya"]');
+  assert.ok(fjFolder && syFolder);
+  assert.equal(fjFolder.querySelector('.mmt-donate-folder-name').textContent, 'forjiang');
+  assert.equal(syFolder.querySelector('.mmt-donate-folder-name').textContent, '星野白夜');
+
+  // 初始折叠；点击 forjiang 展开原收款码；再点击 星野白夜 自动收起 forjiang 并展示图片4/图片5
+  assert.equal(fjFolder.classList.contains('open'), false);
+  assert.equal(syFolder.classList.contains('open'), false);
+  fjFolder.querySelector('.mmt-donate-folder-btn').click();
+  assert.equal(fjFolder.classList.contains('open'), true);
+  assert.equal(syFolder.classList.contains('open'), false);
+  const fjImgs = fjFolder.querySelectorAll('img').map((im) => im.src);
+  assert.deepEqual(fjImgs, ['./resources/donate-wechat.png', './resources/donate-alipay.png']);
+
+  syFolder.querySelector('.mmt-donate-folder-btn').click();
+  assert.equal(syFolder.classList.contains('open'), true);
+  assert.equal(fjFolder.classList.contains('open'), false);
+  const syImgs = syFolder.querySelectorAll('img').map((im) => im.src);
+  assert.deepEqual(syImgs, ['./__fj/shiroya-donate-wechat.png', './__fj/shiroya-donate-alipay.jpg']);
 });

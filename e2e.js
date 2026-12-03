@@ -154,9 +154,20 @@ function startStaticServer() {
           fs.createReadStream(p).pipe(res); return;
         }
       }
-      if (urlPath === '/__fj/avatar.jpg') {
-        const p = path.join(__dirname, 'build', 'forjiang-avatar.jpg');
-        if (fs.existsSync(p)) { res.writeHead(200, { 'Content-Type': 'image/jpeg' }); fs.createReadStream(p).pipe(res); return; }
+      if (urlPath.startsWith('/__fj/')) {
+        const fjMap = {
+          '/__fj/avatar.jpg': { rel: ['build', 'forjiang-avatar.jpg'], mime: 'image/jpeg' },
+          '/__fj/shiroya-avatar.jpg': { rel: ['build', 'contributors', 'shiroya', 'avatar.jpg'], mime: 'image/jpeg' },
+          '/__fj/shiroya-wechat.jpg': { rel: ['build', 'contributors', 'shiroya', 'wechat-qr.jpg'], mime: 'image/jpeg' },
+          '/__fj/shiroya-donate-alipay.jpg': { rel: ['build', 'contributors', 'shiroya', 'donate-alipay.jpg'], mime: 'image/jpeg' },
+          '/__fj/shiroya-donate-wechat.png': { rel: ['build', 'contributors', 'shiroya', 'donate-wechat.png'], mime: 'image/png' },
+        };
+        const hit = Object.prototype.hasOwnProperty.call(fjMap, urlPath) ? fjMap[urlPath] : null;
+        if (hit) {
+          const p = path.join(__dirname, ...hit.rel);
+          if (fs.existsSync(p)) { res.writeHead(200, { 'Content-Type': hit.mime }); fs.createReadStream(p).pipe(res); return; }
+        }
+        res.writeHead(404); res.end(); return;
       }
       let filePath = path.normalize(path.join(WWW_ROOT, urlPath));
       if (!filePath.startsWith(WWW_ROOT + path.sep) && filePath !== WWW_ROOT) { res.writeHead(403); res.end(); return; }
@@ -210,7 +221,17 @@ app.whenReady().then(async () => {
   win.webContents.on('dom-ready', async () => {
     const fj = { name: 'ForJiang', avatar: '/' + E2E_TOKEN + '/__fj/avatar.jpg', url: 'https://forjiang.github.io',
       version: 'ForJiang · v-test',
-      contact: { email: 'jianghaoda.1@outlook.com', site: 'https://forjiang.github.io', bilibili: 'https://b23.tv/edD6tm9' } };
+      contact: { email: 'jianghaoda.1@outlook.com', site: 'https://forjiang.github.io', bilibili: 'https://b23.tv/edD6tm9' },
+      contributors: [{
+        id: 'shiroya',
+        name: '星野白夜',
+        avatar: '/' + E2E_TOKEN + '/__fj/shiroya-avatar.jpg',
+        contact: {
+          site: 'https://hoshinoshiroya.uk',
+          github: 'https://github.com/hoshinohatsuka',
+          wechatQr: '/' + E2E_TOKEN + '/__fj/shiroya-wechat.jpg',
+        },
+      }] };
     const preBoot = `window.__MMT_LOCALE = 'zh-CN'; window.__MMT_FJ = ${JSON.stringify(fj)};`;
     for (const s of [preBoot, localeSrc, voiceSrc, aiSrc, featSrc]) {
       if (s) { try { await win.webContents.executeJavaScript(s); } catch {} }
