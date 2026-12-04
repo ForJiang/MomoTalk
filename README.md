@@ -10,8 +10,6 @@ ForJiang · GPL-3.0
 
 </div>
 
-立即体验网页版：https://forjiang.github.io/MomoTalk/
-
 ---
 
 English intro at the bottom: [English](#english)
@@ -24,6 +22,8 @@ English intro at the bottom: [English](#english)
 - **角色克隆语音** — 四引擎:系统 TTS / VoiceStudio / GPT-SoVITS / RVC 变声;每位学生自动分配不同音色与音高,RVC 引擎下可为每位学生分配不同音色模型
 - **四语界面** — 简体中文 / 繁體中文 / English / 日本語,学生名字同步官方译名
 - **桌面体验** — 图片收发(按钮/粘贴/拖拽)、AI 回复配图、聊天长图导出、备份(自选位置)、四语、窗口置顶……支持本地推理,数据不出本机
+
+免安装立即体验网页版：https://forjiang.github.io/MomoTalk
 
 ## 安装
 
