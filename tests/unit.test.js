@@ -1679,7 +1679,7 @@ test('mmt-locale.js & mmt-features.js: contributor 星野白夜 card + WeChat QR
     name: 'ForJiang',
     avatar: './__fj/avatar.jpg',
     url: 'https://forjiang.github.io',
-    version: 'ForJiang · v1.3.0',
+    version: 'ForJiang · v1.30.0',
     contact: {
       email: 'jianghaoda.1@outlook.com',
       site: 'https://forjiang.github.io',
