@@ -1679,7 +1679,7 @@ test('mmt-locale.js & mmt-features.js: contributor 星野白夜 card + WeChat QR
     name: 'ForJiang',
     avatar: './__fj/avatar.jpg',
     url: 'https://forjiang.github.io',
-    version: 'ForJiang · v1.30.0',
+    version: 'ForJiang · v1.30.1',
     contact: {
       email: 'jianghaoda.1@outlook.com',
       site: 'https://forjiang.github.io',
@@ -1764,4 +1764,64 @@ test('mmt-locale.js & mmt-features.js: contributor 星野白夜 card + WeChat QR
   assert.equal(fjFolder.classList.contains('open'), false);
   const syImgs = syFolder.querySelectorAll('img').map((im) => im.src);
   assert.deepEqual(syImgs, ['./__fj/shiroya-donate-wechat.png', './__fj/shiroya-donate-alipay.jpg']);
+});
+
+test('mmt-locale.js: light/dark theme toggle persists to localStorage and updates root class & controls', async () => {
+  const env = createDomSandbox('http://127.0.0.1:18086/tok/index.html');
+  const { windowObj, doc } = env;
+  windowObj.__MMT_LOCALE = 'zh-CN';
+  windowObj.mmtShell = {
+    setLocale: () => Promise.resolve(),
+    isAlwaysOnTop: () => Promise.resolve(false),
+    setAlwaysOnTop: () => Promise.resolve(false),
+    backupAll: () => Promise.resolve(true),
+    clearAll: () => Promise.resolve(true),
+  };
+
+  const listPage = doc.createElement('div');
+  listPage.id = 'list-page';
+  const header = doc.createElement('div');
+  header.className = 'header';
+  listPage.appendChild(header);
+  doc.body.appendChild(listPage);
+
+  const moreMain = doc.createElement('div');
+  moreMain.id = 'more-main';
+  doc.body.appendChild(moreMain);
+
+  vm.runInContext(LOCALE_SRC, env.ctx);
+  await new Promise((r) => setTimeout(r, 25));
+
+  // 默认浅色模式
+  assert.ok(windowObj.mmtTheme);
+  assert.equal(windowObj.mmtTheme.get(), 'light');
+  assert.equal(doc.documentElement.classList.contains('mmt-dark'), false);
+  assert.equal(doc.documentElement.dataset.mmtTheme, 'light');
+  assert.ok(doc.getElementById('mmt-theme-style'));
+
+  // 「更多 → 外观模式」与顶部快捷按钮均已挂载
+  const themeSwitch = doc.getElementById('opt-theme-switch');
+  const quickBtn = doc.getElementById('mmt-theme-quick-btn');
+  assert.ok(themeSwitch && quickBtn);
+  const darkBtn = themeSwitch.querySelector('.seg-btn[data-theme="dark"]');
+  const lightBtn = themeSwitch.querySelector('.seg-btn[data-theme="light"]');
+  assert.ok(darkBtn && lightBtn);
+  assert.equal(lightBtn.classList.contains('active'), true);
+  assert.equal(darkBtn.classList.contains('active'), false);
+
+  // 点击深色按钮：立即切换并持久化
+  darkBtn.click();
+  assert.equal(windowObj.mmtTheme.get(), 'dark');
+  assert.equal(windowObj.localStorage.getItem('mmt_theme_v1'), 'dark');
+  assert.equal(doc.documentElement.classList.contains('mmt-dark'), true);
+  assert.equal(doc.documentElement.dataset.mmtTheme, 'dark');
+  assert.equal(darkBtn.classList.contains('active'), true);
+  assert.equal(lightBtn.classList.contains('active'), false);
+
+  // 点击顶部快捷按钮切回浅色模式
+  quickBtn.click();
+  assert.equal(windowObj.mmtTheme.get(), 'light');
+  assert.equal(windowObj.localStorage.getItem('mmt_theme_v1'), 'light');
+  assert.equal(doc.documentElement.classList.contains('mmt-dark'), false);
+  assert.equal(lightBtn.classList.contains('active'), true);
 });
