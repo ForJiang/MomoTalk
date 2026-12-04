@@ -10,6 +10,8 @@ ForJiang · GPL-3.0
 
 </div>
 
+立即体验网页版：https://forjiang.github.io/MomoTalk/
+
 ---
 
 English intro at the bottom: [English](#english)
