@@ -69,8 +69,17 @@
   // 持久化：API Key 只以 enc: 密文落盘（safeStorage），其余字段明文
   const save = () => {
     try {
-      const { apiKey: _plainApiKey, ...persisted } = S;
-      localStorage.setItem(LS_KEY, JSON.stringify({ ...persisted, apiKey: keyEnc ? 'enc:' + keyEnc : '' }));
+      localStorage.setItem(LS_KEY, JSON.stringify({
+        enabled: S.enabled,
+        baseUrl: S.baseUrl,
+        model: S.model,
+        prompt: S.prompt,
+        temperature: S.temperature,
+        visBaseUrl: S.visBaseUrl,
+        visOn: S.visOn,
+        visModel: S.visModel,
+        apiKey: keyEnc ? 'enc:' + keyEnc : '',
+      }));
     } catch {}
   };
   (async () => {
