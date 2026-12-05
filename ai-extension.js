@@ -68,10 +68,26 @@
   let keyInputDirty = false;
   // 持久化：API Key 只以 enc: 密文落盘（safeStorage），其余字段明文
   const save = () => {
-    try { localStorage.setItem(LS_KEY, JSON.stringify({ ...S, apiKey: keyEnc ? 'enc:' + keyEnc : '' })); } catch {}
+    try {
+      if (window.mmtSafe && window.mmtSafe.storeKey) window.mmtSafe.storeKey(keyEnc);
+      localStorage.setItem(LS_KEY, JSON.stringify({
+        enabled: S.enabled,
+        baseUrl: S.baseUrl,
+        model: S.model,
+        prompt: S.prompt,
+        temperature: S.temperature,
+        visBaseUrl: S.visBaseUrl,
+        visOn: S.visOn,
+        visModel: S.visModel,
+      }));
+    } catch {}
   };
   (async () => {
     try {
+      if (window.mmtSafe && window.mmtSafe.loadKey) {
+        const storedKey = await window.mmtSafe.loadKey();
+        if (storedKey) keyEnc = storedKey;
+      }
       if (keyEnc) {
         S.apiKey = (await window.mmtSafe.decrypt(keyEnc)) || '';
         const kEl = document.getElementById('mmta-key');

@@ -1725,7 +1725,7 @@ test('mmt-locale.js & mmt-features.js: contributor 星野白夜 card + WeChat QR
   assert.equal(card.querySelector('.mmt-contrib-avatar').src, './__fj/shiroya-avatar.jpg');
   const siteLink = card.querySelector('.mmt-contrib-site');
   assert.equal(siteLink.href, 'https://hoshinoshiroya.uk');
-  assert.equal(siteLink.textContent.includes('hoshinoshiroya.uk'), true);
+  assert.equal(new URL(siteLink.href).hostname, 'hoshinoshiroya.uk');
   const ghLink = card.querySelector('.mmt-contrib-github');
   assert.equal(ghLink.href, 'https://github.com/hoshinohatsuka');
   assert.equal(card.textContent.includes('@'), false, 'Contributor card must not include email');

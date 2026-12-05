@@ -830,6 +830,18 @@ ipcMain.handle('mmt-safe:decrypt', async (_e, b64) => {
     return String(out);
   } catch { return ''; }
 });
+const safeKeyPath = () => path.join(app.getPath('userData'), 'mmt-ai-api-key.enc');
+ipcMain.handle('mmt-safe:load-key', async () => {
+  try {
+    return (await fsp.readFile(safeKeyPath(), 'utf8')).trim();
+  } catch { return ''; }
+});
+ipcMain.handle('mmt-safe:store-key', async (_e, b64) => {
+  try {
+    await fsp.writeFile(safeKeyPath(), b64 ? String(b64).trim() : '', { mode: 0o600 });
+    return true;
+  } catch { return false; }
+});
 
 function validateProxyRequest(rawUrl, opts = {}) {
   let u;
