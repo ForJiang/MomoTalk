@@ -951,6 +951,18 @@ test('main.js: Windows hidden background spawn avoids DETACHED_PROCESS + CREATE_
   }
 });
 
+// ── Suite B: HTML stripping never decodes angle-bracket entities into tags ──
+test('www/index.html: stripHtml leaves encoded tags inert', () => {
+  const indexSrc = fs.readFileSync(path.join(ROOT, 'www', 'index.html'), 'utf8');
+  const match = indexSrc.match(/function stripHtml\(s\) \{[\s\S]*?\n\}/);
+  assert.ok(match, 'stripHtml should exist');
+  const stripHtml = vm.runInNewContext('(' + match[0] + ')');
+
+  assert.equal(stripHtml('&lt;script&gt;alert(1)&lt;/script&gt;'), '&lt;script&gt;alert(1)&lt;/script&gt;');
+  assert.equal(stripHtml('&amp;lt;script&amp;gt;'), '&lt;script&gt;');
+  assert.equal(stripHtml('<span>Hello<br></span>'), 'Hello\n');
+});
+
 // ── Suite B: mmt-locale.js 四语完整性、v8 ID 映射与跨聊天隔离 ──────────────────
 test('mmt-locale.js: dictionary matches all 223 running_datas keys & fixes v8 composite chatId + race', async () => {
   const env = createDomSandbox('http://127.0.0.1:9999/tok/index.html');
