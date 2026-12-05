@@ -35,4 +35,6 @@ contextBridge.exposeInMainWorld('mmtTTSBase', {
 contextBridge.exposeInMainWorld('mmtSafe', {
   encrypt: (plain) => ipcRenderer.invoke('mmt-safe:encrypt', plain),
   decrypt: (b64) => ipcRenderer.invoke('mmt-safe:decrypt', b64),
+  loadKey: () => ipcRenderer.invoke('mmt-safe:load-key'),
+  storeKey: (b64) => ipcRenderer.invoke('mmt-safe:store-key', b64),
 });

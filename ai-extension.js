@@ -63,16 +63,13 @@
   };
   let S = { ...DEFAULTS };
   try { S = { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(LS_KEY) || '{}')) }; } catch {}
-  const LEGACY_KEY = 'mmt_ai_apikey_v1';
-  let keyEnc = String(localStorage.getItem(LEGACY_KEY) || '').startsWith('enc:')
-    ? String(localStorage.getItem(LEGACY_KEY)).slice(4)
-    : (String(S.apiKey || '').startsWith('enc:') ? S.apiKey.slice(4) : '');
+  let keyEnc = String(S.apiKey || '').startsWith('enc:') ? S.apiKey.slice(4) : '';
   if (keyEnc) S.apiKey = ''; // 待异步解密
   let keyInputDirty = false;
   // 持久化：API Key 只以 enc: 密文落盘（safeStorage），其余字段明文
   const save = () => {
     try {
-      localStorage.setItem(LEGACY_KEY, keyEnc ? 'enc:' + keyEnc : '');
+      if (window.mmtSafe && window.mmtSafe.storeKey) window.mmtSafe.storeKey(keyEnc);
       localStorage.setItem(LS_KEY, JSON.stringify({
         enabled: S.enabled,
         baseUrl: S.baseUrl,
@@ -87,6 +84,10 @@
   };
   (async () => {
     try {
+      if (window.mmtSafe && window.mmtSafe.loadKey) {
+        const storedKey = await window.mmtSafe.loadKey();
+        if (storedKey) keyEnc = storedKey;
+      }
       if (keyEnc) {
         S.apiKey = (await window.mmtSafe.decrypt(keyEnc)) || '';
         const kEl = document.getElementById('mmta-key');
