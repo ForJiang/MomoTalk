@@ -68,7 +68,10 @@
   let keyInputDirty = false;
   // 持久化：API Key 只以 enc: 密文落盘（safeStorage），其余字段明文
   const save = () => {
-    try { localStorage.setItem(LS_KEY, JSON.stringify({ ...S, apiKey: keyEnc ? 'enc:' + keyEnc : '' })); } catch {}
+    try {
+      const { apiKey: _plainApiKey, ...persisted } = S;
+      localStorage.setItem(LS_KEY, JSON.stringify({ ...persisted, apiKey: keyEnc ? 'enc:' + keyEnc : '' }));
+    } catch {}
   };
   (async () => {
     try {
