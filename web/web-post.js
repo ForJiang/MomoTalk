@@ -119,4 +119,33 @@
       if (patchImportData() || ++wrapTries > 20) clearInterval(t);
     }, 250);
   }
+
+  // 5. 网页版首次访问自动以 Demo 模式初始化示例学生与演示对话（静默执行，不覆盖已有学生列表）
+  if (window.__MMT_WEB_DEMO_INIT) {
+    let demoTries = 0;
+    const tryInitDemo = () => {
+      try {
+        if (localStorage.getItem('mmt_demo_mode_v1') !== '1') return true;
+        const ready = (typeof libraryReady !== 'undefined') ? libraryReady : false;
+        if (!ready || !window.mmtFeatures || typeof window.mmtFeatures.setDemoMode !== 'function') return false;
+        const hasStudents = (typeof myStudents !== 'undefined') && Array.isArray(myStudents) && myStudents.length > 0;
+        if (!hasStudents) {
+          window.mmtFeatures.setDemoMode(true, { silent: true });
+        } else {
+          const rs = document.getElementById('role-switch');
+          if (rs) rs.style.removeProperty('display');
+        }
+        const demoToggle = document.getElementById('opt-demo-toggle');
+        if (demoToggle) demoToggle.checked = true;
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if (!tryInitDemo()) {
+      const dt = setInterval(() => {
+        if (tryInitDemo() || ++demoTries > 60) clearInterval(dt);
+      }, 250);
+    }
+  }
 })();

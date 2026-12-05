@@ -55,8 +55,10 @@
     .mmt-donate-folder.open .mmt-donate-folder-arrow{transform:rotate(90deg);}
     .mmt-donate-folder-body{display:none;flex-direction:column;gap:12px;padding:12px;border-top:1px solid #f0e3e8;background:#fff;}
     .mmt-donate-folder.open .mmt-donate-folder-body{display:flex;}
-    .mmt-donate-qr-card{border:1px solid #eee0e5;border-radius:10px;padding:12px;text-align:center;flex:none;}
-    .mmt-donate-qr-card img{width:min(100%, 260px);border-radius:8px;display:block;margin:0 auto;}
+    .mmt-donate-qr-card{border:1px solid #eee0e5;border-radius:10px;padding:12px;text-align:center;flex:none;
+      display:flex;flex-direction:column;align-items:center;justify-content:center;}
+    .mmt-donate-qr-card img{width:min(100%, 240px);max-width:100%;height:auto;border-radius:8px;display:block;
+      margin:0 auto;object-fit:contain;box-sizing:border-box;}
   `;
   document.head.appendChild(Object.assign(document.createElement('style'), { textContent: CSS }));
   // 列表页页头标题居中(.header-logo 自带 margin-right:auto 会压过 justify-content,需一并覆盖);
@@ -513,7 +515,7 @@
     {
       id: 'forjiang',
       label: 'forjiang',
-      wechat: './resources/donate-wechat.png',
+      wechat: './__fj/forjiang-donate-wechat.jpg',
       alipay: './resources/donate-alipay.png',
     },
     {
@@ -650,7 +652,8 @@
       }) || null;
     } catch { return null; }
   }
-  function setDemoMode(on) {
+  function setDemoMode(on, opts) {
+    const silent = !!(opts && opts.silent);
     const DL = DEMO_LABELS[window.__MMT_LOCALE] || DEMO_LABELS['zh-CN'];
     try {
       if (on) {
@@ -687,21 +690,21 @@
         // 显示身份切换徽章(Demo 模式核心:手动扮演双方)
         const rs = document.getElementById('role-switch');
         if (rs) rs.style.removeProperty('display');
-        toast(DL.onToast, true);
+        if (!silent) toast(DL.onToast, true);
       } else {
         if (window.mmtAi) window.mmtAi.settings.enabled = window.mmtAi._demoAiPrev !== undefined ? window.mmtAi._demoAiPrev : true;
         if (window.mmtVoice) window.mmtVoice.settings.auto = window.mmtVoice._demoAutoPrev !== undefined ? window.mmtVoice._demoAutoPrev : false;
         const rs = document.getElementById('role-switch');
         if (rs) rs.style.setProperty('display', 'none');
-        toast(DL.offToast, true);
+        if (!silent) toast(DL.offToast, true);
       }
       try { localStorage.setItem(DEMO_LS, on ? '1' : '0'); } catch {}
     } catch (e) {
-      toast(DL.errToast + String(e && e.message || e).slice(0, 60), false);
+      if (!silent) toast(DL.errToast + String(e && e.message || e).slice(0, 60), false);
       try { localStorage.setItem(DEMO_LS, '0'); } catch {}
     }
   }
-  window.mmtFeatures = { showDeployGuide: () => showDeployGuide(), setDemoMode: (on) => setDemoMode(on), demoStudentId: () => demoStudentId(), changeMyAvatar: () => openMyAvatarModal(), setMyAvatarShow: (v) => setMyAvatarShow(v), myAvatarShow: () => myAvatarShow(), showDonateModal: () => showDonateModal(), isDemoOn: () => { try { return localStorage.getItem(DEMO_LS) === '1'; } catch { return false; } } };
+  window.mmtFeatures = { showDeployGuide: () => showDeployGuide(), setDemoMode: (on, opts) => setDemoMode(on, opts), demoStudentId: () => demoStudentId(), changeMyAvatar: () => openMyAvatarModal(), setMyAvatarShow: (v) => setMyAvatarShow(v), myAvatarShow: () => myAvatarShow(), showDonateModal: () => showDonateModal(), isDemoOn: () => { try { return localStorage.getItem(DEMO_LS) === '1'; } catch { return false; } } };
 
   // 启动时:Demo 模式若处于开启状态(上次会话),恢复身份徽章显示;并追加瓷贴
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootstrap);

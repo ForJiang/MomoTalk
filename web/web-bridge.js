@@ -6,6 +6,14 @@
   if (window.__mmtWebBridgeReady) return;
   window.__mmtWebBridgeReady = true;
 
+  // 网页版首次访问默认启用 Demo 模式（用户手动关闭后持久化为 '0'，不再覆盖）
+  try {
+    if (localStorage.getItem('mmt_demo_mode_v1') === null) {
+      localStorage.setItem('mmt_demo_mode_v1', '1');
+      window.__MMT_WEB_DEMO_INIT = true;
+    }
+  } catch {}
+
   const SUPPORTED_LOCALES = { 'zh-CN': 1, 'zh-TW': 1, en: 1, ja: 1 };
   const ALLOWED_METHODS = { GET: 1, POST: 1, PUT: 1, DELETE: 1, HEAD: 1, OPTIONS: 1 };
   const WEB_IMAGES_KEY = 'mmt_web_images_v1';
@@ -333,7 +341,56 @@
     });
   }
 
+  function idbKeyOp(mode, fn) {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) {
+        reject(new Error('IndexedDB unavailable'));
+        return;
+      }
+      const req = window.indexedDB.open('mmt_web_safe_v1', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('keys')) db.createObjectStore('keys');
+      };
+      req.onerror = () => reject(req.error || new Error('idb open error'));
+      req.onsuccess = () => {
+        const db = req.result;
+        try {
+          const tx = db.transaction('keys', mode);
+          const store = tx.objectStore('keys');
+          const r = fn(store);
+          r.onsuccess = () => { db.close(); resolve(r.result); };
+          r.onerror = () => { db.close(); reject(r.error || new Error('idb op error')); };
+        } catch (err) {
+          db.close();
+          reject(err);
+        }
+      };
+    });
+  }
+
   window.mmtSafe = {
+    loadKey: async function () {
+      try {
+        const v = await idbKeyOp('readonly', (s) => s.get('api_key_enc_v1'));
+        if (typeof v === 'string') return v.trim();
+      } catch {}
+      try { return String(localStorage.getItem('mmt_web_apikey_enc_v1') || '').trim(); } catch { return ''; }
+    },
+    storeKey: async function (encoded) {
+      const val = encoded ? String(encoded).trim() : '';
+      try {
+        await idbKeyOp('readwrite', (s) => (val ? s.put(val, 'api_key_enc_v1') : s.delete('api_key_enc_v1')));
+        try { localStorage.removeItem('mmt_web_apikey_enc_v1'); } catch {}
+        return true;
+      } catch {
+        try {
+          if (val) localStorage.setItem('mmt_web_apikey_enc_v1', val);
+          else localStorage.removeItem('mmt_web_apikey_enc_v1');
+          return true;
+        } catch { return false; }
+      }
+    },
     encrypt: async function (plain) {
       const s = String(plain || '');
       if (!s) return '';

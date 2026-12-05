@@ -1769,7 +1769,7 @@ test('mmt-locale.js & mmt-features.js: contributor 星野白夜 card + WeChat QR
   assert.equal(fjFolder.classList.contains('open'), true);
   assert.equal(syFolder.classList.contains('open'), false);
   const fjImgs = fjFolder.querySelectorAll('img').map((im) => im.src);
-  assert.deepEqual(fjImgs, ['./resources/donate-wechat.png', './resources/donate-alipay.png']);
+  assert.deepEqual(fjImgs, ['./__fj/forjiang-donate-wechat.jpg', './resources/donate-alipay.png']);
 
   syFolder.querySelector('.mmt-donate-folder-btn').click();
   assert.equal(syFolder.classList.contains('open'), true);
@@ -1836,4 +1836,54 @@ test('mmt-locale.js: light/dark theme toggle persists to localStorage and update
   assert.equal(windowObj.localStorage.getItem('mmt_theme_v1'), 'light');
   assert.equal(doc.documentElement.classList.contains('mmt-dark'), false);
   assert.equal(lightBtn.classList.contains('active'), true);
+
+  // 验证深色样式覆盖添加学生选择器、弹窗底栏、消息编辑面板且使用中性深灰（无偏绿底色）
+  const themeCss = doc.getElementById('mmt-theme-style').textContent;
+  assert.match(themeCss, /html\.mmt-dark\s*\{[^}]*background-color:#121214/);
+  assert.match(themeCss, /html\.mmt-dark \.modal-actions\{background:#1f1f23 !important;\}/);
+  assert.match(themeCss, /html\.mmt-dark \.picker-list,html\.mmt-dark \.box-edit-list/);
+  assert.match(themeCss, /html\.mmt-dark \.reply-inner,html\.mmt-dark \.reply-option/);
+});
+
+test('mmt-locale.js: filters out test character #99 (？？？) from expandStudents without removing real students', async () => {
+  const env = createDomSandbox('http://127.0.0.1:18087/tok/index.html');
+  const { windowObj } = env;
+  windowObj.__MMT_LOCALE = 'zh-CN';
+  windowObj.mmtShell = {
+    setLocale: () => Promise.resolve(),
+    isAlwaysOnTop: () => Promise.resolve(false),
+    setAlwaysOnTop: () => Promise.resolve(false),
+    backupAll: () => Promise.resolve(true),
+    clearAll: () => Promise.resolve(true),
+  };
+  windowObj.expandStudents = (list) => list.map((x) => ({ id: x.id, baseId: x.id, displayName: x.name }));
+
+  vm.runInContext(LOCALE_SRC, env.ctx);
+  await new Promise((r) => setTimeout(r, 25));
+
+  const res = windowObj.expandStudents([
+    { id: 99, name: '？？？' },
+    { id: 100, name: '小鸟游 星野' },
+    { id: 409, name: '？？？' },
+  ]);
+  assert.deepEqual(res.map((s) => s.id), [100, 409]);
+});
+
+test('web-bridge.js: enables Demo Mode by default on first visit while respecting explicit opt-out', () => {
+  const WEB_BRIDGE_SRC = fs.readFileSync(path.join(ROOT, 'web', 'web-bridge.js'), 'utf8');
+
+  // 首次访问：mmt_demo_mode_v1 未设置时自动启用为 '1'
+  const env1 = createDomSandbox('https://forjiang.github.io/MomoTalk/');
+  vm.runInContext(WEB_BRIDGE_SRC, env1.ctx);
+  assert.equal(env1.windowObj.localStorage.getItem('mmt_demo_mode_v1'), '1');
+  assert.equal(env1.windowObj.__MMT_WEB_DEMO_INIT, true);
+  assert.equal(typeof env1.windowObj.mmtSafe.loadKey, 'function');
+  assert.equal(typeof env1.windowObj.mmtSafe.storeKey, 'function');
+
+  // 用户手动关闭后（'0'）：刷新页面不覆盖
+  const env2 = createDomSandbox('https://forjiang.github.io/MomoTalk/');
+  env2.windowObj.localStorage.setItem('mmt_demo_mode_v1', '0');
+  vm.runInContext(WEB_BRIDGE_SRC, env2.ctx);
+  assert.equal(env2.windowObj.localStorage.getItem('mmt_demo_mode_v1'), '0');
+  assert.notEqual(env2.windowObj.__MMT_WEB_DEMO_INIT, true);
 });

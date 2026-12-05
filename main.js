@@ -151,6 +151,7 @@ const FJ_BRAND = {
 
 const FJ_ASSETS = {
   '/__fj/avatar.jpg': { rel: ['build', 'forjiang-avatar.jpg'], mime: 'image/jpeg' },
+  '/__fj/forjiang-donate-wechat.jpg': { rel: ['build', 'forjiang-donate-wechat.jpg'], mime: 'image/jpeg' },
   '/__fj/shiroya-avatar.jpg': { rel: ['build', 'contributors', 'shiroya', 'avatar.jpg'], mime: 'image/jpeg' },
   '/__fj/shiroya-wechat.jpg': { rel: ['build', 'contributors', 'shiroya', 'wechat-qr.jpg'], mime: 'image/jpeg' },
   '/__fj/shiroya-donate-alipay.jpg': { rel: ['build', 'contributors', 'shiroya', 'donate-alipay.jpg'], mime: 'image/jpeg' },

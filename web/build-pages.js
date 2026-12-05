@@ -24,7 +24,7 @@ function copyFile(srcRel, dstRel) {
 }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const version = String(pkg.version || '1.30.1').trim();
+const version = String(pkg.version || '1.30.2').trim();
 
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
@@ -40,6 +40,7 @@ for (const f of ['web-bridge.js', 'web-post.js']) {
 
 // 2. Brand / contributor assets & deploy guide PDF
 copyFile('build/forjiang-avatar.jpg', '__fj/avatar.jpg');
+copyFile('build/forjiang-donate-wechat.jpg', '__fj/forjiang-donate-wechat.jpg');
 copyFile('build/contributors/shiroya/avatar.jpg', '__fj/shiroya-avatar.jpg');
 copyFile('build/contributors/shiroya/wechat-qr.jpg', '__fj/shiroya-wechat.jpg');
 copyFile('build/contributors/shiroya/donate-alipay.jpg', '__fj/shiroya-donate-alipay.jpg');
