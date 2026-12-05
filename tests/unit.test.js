@@ -1887,3 +1887,63 @@ test('web-bridge.js: enables Demo Mode by default on first visit while respectin
   assert.equal(env2.windowObj.localStorage.getItem('mmt_demo_mode_v1'), '0');
   assert.notEqual(env2.windowObj.__MMT_WEB_DEMO_INIT, true);
 });
+
+test('mmt-locale.js: updates emptyHint wording, adds hollow $ icon to donate-entry, and removes deprecated .nav-add', async () => {
+  const env = createDomSandbox('http://127.0.0.1:18088/tok/index.html');
+  const { windowObj, doc } = env;
+  windowObj.__MMT_LOCALE = 'zh-CN';
+  windowObj.T = (k, _v, fb) => fb || k;
+  windowObj.mmtShell = {
+    setLocale: () => Promise.resolve(),
+    isAlwaysOnTop: () => Promise.resolve(false),
+    setAlwaysOnTop: () => Promise.resolve(false),
+    backupAll: () => Promise.resolve(true),
+    clearAll: () => Promise.resolve(true),
+  };
+
+  const bnav = doc.createElement('div');
+  bnav.className = 'bottom-nav';
+  const navAdd = doc.createElement('div');
+  navAdd.className = 'nav-add';
+  bnav.appendChild(navAdd);
+  doc.body.appendChild(bnav);
+
+  const moreMain = doc.createElement('div');
+  moreMain.id = 'more-main';
+  const donateRow = doc.createElement('div');
+  donateRow.className = 'more-list-item';
+  donateRow.insertAdjacentHTML = (pos, html) => {
+    const tmp = doc.createElement('div');
+    tmp.innerHTML = html;
+    const nodes = [...tmp.children];
+    if (pos === 'afterbegin') donateRow.prepend(...nodes);
+    else donateRow.append(...nodes);
+  };
+  const donateSpan = doc.createElement('span');
+  donateSpan.id = 'donate-entry';
+  donateRow.appendChild(donateSpan);
+  moreMain.appendChild(donateRow);
+  doc.body.appendChild(moreMain);
+
+  const domReadyCbs = [];
+  doc.addEventListener = (type, fn) => {
+    if (type === 'DOMContentLoaded' && typeof fn === 'function') domReadyCbs.push(fn);
+  };
+  vm.runInContext(LOCALE_SRC, env.ctx);
+  domReadyCbs.forEach((fn) => fn());
+  await new Promise((r) => setTimeout(r, 25));
+
+  // 1. 底部弃用的 + 按钮被彻底移除
+  assert.equal(doc.querySelector('.nav-add'), null);
+
+  // 2. 赞助开发者前已添加粉色镂空 $ 图标
+  const donateIco = donateRow.querySelector('.mmt-ico.mmt-ico-box');
+  assert.ok(donateIco);
+  const donateSvg = donateIco.querySelector('svg');
+  assert.ok(donateSvg);
+  assert.match(donateSvg.getAttribute('style') || '', /fill:none;stroke:currentColor/);
+  assert.ok(donateSvg.querySelector('circle'));
+
+  // 3. 首页空列表提示文案已更新为「点击下方的“更多”从学生库中选择」
+  assert.equal(windowObj.T('emptyHint', null, '点击下方 + 从学生库中选择'), '点击下方的“更多”从学生库中选择');
+});

@@ -24,7 +24,7 @@ function copyFile(srcRel, dstRel) {
 }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const version = String(pkg.version || '1.30.2').trim();
+const version = String(pkg.version || '1.30.3').trim();
 
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
@@ -64,6 +64,7 @@ const bodySnippet =
 
 const outHtml = rawHtml
   .replace(headTarget, () => headTarget + '\n' + headSnippet)
+  .replace(/<div\s+class="nav-add"[\s\S]*?<\/div>\s*/i, '')
   .replace(bodyTarget, () => bodySnippet + '\n' + bodyTarget);
 
 fs.writeFileSync(path.join(OUT, 'index.html'), outHtml, 'utf8');

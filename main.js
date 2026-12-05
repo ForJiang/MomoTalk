@@ -274,9 +274,11 @@ function startStaticServer() {
               cachedHtmlRaw = await fsp.readFile(filePath, 'utf8');
               cachedHtmlMtime = st.mtimeMs;
             }
-            // 用函数替换避免 LOCALE_JS 中若含 $& / $' 触发正则反向引用破坏脚本
+            // 用函数替换避免 LOCALE_JS 中若含 $& / $' 触发正则反向引用破坏脚本；同时彻底移除弃用的底部 + 按钮避免闪烁
             const inject = `<meta charset="UTF-8"><script>window.__MMT_LOCALE=${JSON.stringify(SHELL_LOCALE)};window.__MMT_FJ=${JSON.stringify(FJ_BRAND)};</script><script>${LOCALE_JS}</script>`;
-            const html = cachedHtmlRaw.replace('<meta charset="UTF-8">', () => inject);
+            const html = cachedHtmlRaw
+              .replace('<meta charset="UTF-8">', () => inject)
+              .replace(/<div\s+class="nav-add"[\s\S]*?<\/div>\s*/i, '');
             res.writeHead(200, { 'Content-Type': MIME['.html'] });
             res.end(html);
             return;

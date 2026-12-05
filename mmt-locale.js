@@ -10,7 +10,7 @@
 // DOMContentLoaded 后接管 window.T 并重跑 fillStaticTexts()，原网页文件不做任何修改。
 (() => {
   const LOCALES = {
-    'zh-CN': { studentsTitle: '语音设置', studentsPlaceholder: '语音设置' },
+    'zh-CN': { studentsTitle: '语音设置', studentsPlaceholder: '语音设置', emptyHint: '点击下方的“更多”从学生库中选择' },
     'zh-TW': {
       imageLoadFail: '圖片載入失敗', imgErrorTitle: '圖片載入失敗', imgErrorRes: '錯誤資源：',
       imgErrorReasons: '可能的原因：伺服器檔案不存在、路徑設定錯誤、跨域限制或圖片損壞。',
@@ -33,7 +33,7 @@
       tutorialLinkMissing: '暫無連結', tutorialTitle: '教學', loadErrorTitle: '無法讀取學生資料',
       loadErrorHint: '請確認 resources/students.json 與 HTML 位於同一目錄，並透過 http(s) 服務存取。', reloadBtn: '重新讀取',
       emptySearch: '沒有找到符合的學生形態', emptyMyStudents: '還沒有新增學生',
-      emptyHint: '點擊下方 + 從學生庫中選擇', imagePlaceholder: '[圖片]', mePrefix: '[我]',
+      emptyHint: '點擊下方的「更多」從學生庫中選擇', imagePlaceholder: '[圖片]', mePrefix: '[我]',
       skinPreview: '暫無訊息', startChat: '開始與 {name} 聊天吧',
       manageSubtitle: '{name} · 共 {count} 個對話框', unreadPlaceholder: '未讀數量（僅列表顯示）',
       manageTitle: '管理會話', manageCancel: '取消', manageClear: '清空紀錄', manageRemove: '移出列表',
@@ -131,7 +131,7 @@
       tutorialLinkMissing: 'No link yet', tutorialTitle: 'Tutorials', loadErrorTitle: 'Failed to load student data',
       loadErrorHint: 'Make sure resources/students.json sits next to the HTML and is served over http(s).', reloadBtn: 'Retry',
       emptySearch: 'No matching student forms', emptyMyStudents: 'No students added yet',
-      emptyHint: 'Tap + below to pick from the student library', imagePlaceholder: '[Image]', mePrefix: '[Me]',
+      emptyHint: 'Tap "More" below to pick from the student library', imagePlaceholder: '[Image]', mePrefix: '[Me]',
       skinPreview: 'No messages yet', startChat: 'Start chatting with {name}',
       manageSubtitle: '{name} · {count} boxes', unreadPlaceholder: 'Unread count (list only)',
       manageTitle: 'Manage Chat', manageCancel: 'Cancel', manageClear: 'Clear History', manageRemove: 'Remove',
@@ -234,7 +234,7 @@
       tutorialTitle: 'チュートリアル', loadErrorTitle: '生徒データを読み込めませんでした',
       loadErrorHint: 'resources/students.json が HTML と同じ場所にあり http(s) 経由で読み込めるか確認してください。', reloadBtn: '再読み込み',
       emptySearch: '該当する生徒形態が見つかりません', emptyMyStudents: 'まだ生徒が追加されていません',
-      emptyHint: '下の + をタップして生徒ライブラリから選択', imagePlaceholder: '[画像]', mePrefix: '[自分]',
+      emptyHint: '下の「その他」をタップして生徒ライブラリから選択', imagePlaceholder: '[画像]', mePrefix: '[自分]',
       skinPreview: 'メッセージはまだありません', startChat: '{name} とのチャットを始めましょう',
       manageSubtitle: '{name} · 全 {count} 件', unreadPlaceholder: '未読数（リスト表示のみ）',
       manageTitle: 'チャットを管理', manageCancel: 'キャンセル', manageClear: '履歴を消去',
@@ -365,8 +365,7 @@
   }
 
   function moveAddEntry() {
-    const navAdd = document.querySelector('.nav-add');
-    if (navAdd) navAdd.style.setProperty('display', 'none');
+    document.querySelectorAll('.nav-add').forEach((el) => el.remove());
     const main = document.getElementById('more-main');
     if (main && !document.getElementById('more-add-entry')) {
       const list = document.createElement('div');
@@ -412,6 +411,7 @@
     const st = document.createElement('style');
     st.id = 'mmt-theme-style';
     st.textContent = `
+      .bottom-nav .nav-add,.nav-add{display:none !important;visibility:hidden !important;pointer-events:none !important;}
       .mmt-theme-quick-btn{position:absolute;right:calc(14px + env(safe-area-inset-right));top:calc(14px + env(safe-area-inset-top));
         width:32px;height:32px;border-radius:10px;border:none;background:rgba(255,255,255,.22);color:#fff;
         display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:25;
@@ -810,6 +810,7 @@
   // ── 更多页入口图标（Apple 列表风格）──
   const ICO = {
     'tutorial-entry': '<svg viewBox="0 0 24 24"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>',
+    'donate-entry': '<svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6.8v10.4"/><path d="M14.9 9.4c0-1.2-1.3-2-2.9-2s-2.9.8-2.9 2 1.1 1.9 2.9 2.3 2.9 1.1 2.9 2.4-1.3 2.1-2.9 2.1-2.9-.9-2.9-2.1"/></svg>',
     'about-entry': '<svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>',
     'general-entry': '<svg viewBox="0 0 24 24"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zM13 21v-2h8v-2h-8v-2h-2v6h2zM21 11v-2h-8v2h8zM15 3h-2v2H3v2h10v2h2V3zM21 21v-2h-6v2h6zM21 13v-2h-2v2h2zM13 9v2h2V9h-2zM3 13h2v-2H3v2z"/></svg>',
     'students-entry': '<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>',
