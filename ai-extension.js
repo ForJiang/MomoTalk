@@ -63,12 +63,16 @@
   };
   let S = { ...DEFAULTS };
   try { S = { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(LS_KEY) || '{}')) }; } catch {}
-  let keyEnc = String(S.apiKey || '').startsWith('enc:') ? S.apiKey.slice(4) : '';
+  const LEGACY_KEY = 'mmt_ai_apikey_v1';
+  let keyEnc = String(localStorage.getItem(LEGACY_KEY) || '').startsWith('enc:')
+    ? String(localStorage.getItem(LEGACY_KEY)).slice(4)
+    : (String(S.apiKey || '').startsWith('enc:') ? S.apiKey.slice(4) : '');
   if (keyEnc) S.apiKey = ''; // 待异步解密
   let keyInputDirty = false;
   // 持久化：API Key 只以 enc: 密文落盘（safeStorage），其余字段明文
   const save = () => {
     try {
+      localStorage.setItem(LEGACY_KEY, keyEnc ? 'enc:' + keyEnc : '');
       localStorage.setItem(LS_KEY, JSON.stringify({
         enabled: S.enabled,
         baseUrl: S.baseUrl,
@@ -78,7 +82,6 @@
         visBaseUrl: S.visBaseUrl,
         visOn: S.visOn,
         visModel: S.visModel,
-        apiKey: keyEnc ? 'enc:' + keyEnc : '',
       }));
     } catch {}
   };
