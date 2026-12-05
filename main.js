@@ -846,6 +846,262 @@ ipcMain.handle('mmt-safe:store-key', async (_e, b64) => {
   } catch { return false; }
 });
 
+const OLLAMA_INSTALL_CMD_MAC = 'curl -fsSL https://ollama.com/install.sh | sh';
+const OLLAMA_INSTALL_CMD_WIN = 'irm https://ollama.com/install.ps1 | iex';
+const DEFAULT_OLLAMA_MODEL = 'qwen2.5:7b';
+const OLLAMA_MODEL_RE = /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,127}(:[a-zA-Z0-9][a-zA-Z0-9._-]{0,63})?$/;
+
+function validateOllamaModelName(raw) {
+  const trimmed = String(raw == null ? '' : raw).trim();
+  const full = trimmed || DEFAULT_OLLAMA_MODEL;
+  if (!OLLAMA_MODEL_RE.test(full) || full.includes('..') || full.startsWith('/') || full.endsWith('/')) {
+    return { valid: false, full, repo: '', tag: '' };
+  }
+  const colonIdx = full.indexOf(':');
+  const repo = colonIdx >= 0 ? full.slice(0, colonIdx) : full;
+  const tag = colonIdx >= 0 ? full.slice(colonIdx + 1) : 'latest';
+  if (!repo || !tag) return { valid: false, full, repo: '', tag: '' };
+  return { valid: true, full, repo, tag };
+}
+
+async function checkOllamaModelExists(rawModel, fetchImpl) {
+  const parsed = validateOllamaModelName(rawModel);
+  if (!parsed.valid) {
+    return { ok: false, exists: false, model: parsed.full, reason: 'invalid' };
+  }
+  const doFetch = fetchImpl || (net && typeof net.fetch === 'function' ? net.fetch.bind(net) : fetch);
+  const regRepo = parsed.repo.includes('/') ? parsed.repo : ('library/' + parsed.repo);
+  const manifestUrl = `https://registry.ollama.ai/v2/${regRepo}/manifests/${encodeURIComponent(parsed.tag)}`;
+  try {
+    const r = await doFetch(manifestUrl, {
+      method: 'HEAD',
+      headers: { Accept: 'application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json' },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (r.status === 200) return { ok: true, exists: true, model: parsed.full };
+    if (r.status === 404) return { ok: true, exists: false, model: parsed.full };
+  } catch {}
+  try {
+    const pageUrl = parsed.repo.includes('/')
+      ? `https://ollama.com/${parsed.repo}`
+      : `https://ollama.com/library/${encodeURIComponent(parsed.repo)}`;
+    const r2 = await doFetch(pageUrl, { method: 'HEAD', signal: AbortSignal.timeout(10000) });
+    if (r2.status === 200) return { ok: true, exists: true, model: parsed.full };
+    if (r2.status === 404) return { ok: true, exists: false, model: parsed.full };
+    return { ok: false, exists: false, model: parsed.full, networkError: true, error: 'HTTP ' + r2.status };
+  } catch (e) {
+    return { ok: false, exists: false, model: parsed.full, networkError: true, error: String((e && e.message) || e) };
+  }
+}
+
+function resolveLocalOllamaOrigin(baseUrl) {
+  try {
+    const u = new URL(String(baseUrl || 'http://127.0.0.1:11434/v1').trim());
+    if ((u.protocol === 'http:' || u.protocol === 'https:') && /^(127\.0\.0\.1|localhost)$/i.test(u.hostname)) {
+      return u.origin;
+    }
+  } catch {}
+  return 'http://127.0.0.1:11434';
+}
+
+async function fetchLocalOllamaTags(origin, timeoutMs = 2500) {
+  try {
+    const r = await net.fetch(origin + '/api/tags', { signal: AbortSignal.timeout(timeoutMs) });
+    if (!r.ok) return { reachable: false, models: [] };
+    const d = await r.json();
+    const models = (d.models || []).map((m) => m && m.name).filter(Boolean);
+    return { reachable: true, models };
+  } catch {
+    return { reachable: false, models: [] };
+  }
+}
+
+async function inspectLocalOllama(baseUrl) {
+  const origin = resolveLocalOllamaOrigin(baseUrl);
+  const platform = IS_MAC ? 'mac' : (IS_WIN ? 'win' : process.platform);
+  const installCmd = IS_MAC ? OLLAMA_INSTALL_CMD_MAC : OLLAMA_INSTALL_CMD_WIN;
+  let bin = findOllamaBin();
+  let tagInfo = await fetchLocalOllamaTags(origin, 2500);
+  if (!tagInfo.reachable && bin) {
+    try {
+      if (!(await isProcessRunning('ollama'))) spawnHiddenBackground(bin, ['serve']);
+      for (let i = 0; i < 8; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        tagInfo = await fetchLocalOllamaTags(origin, 1500);
+        if (tagInfo.reachable) break;
+      }
+    } catch {}
+  }
+  return {
+    platform,
+    installCmd,
+    installed: !!bin || tagInfo.reachable,
+    running: tagInfo.reachable,
+    binPath: bin || '',
+    origin,
+    baseUrl: origin + '/v1',
+    models: tagInfo.models,
+  };
+}
+
+function runCommandStreaming(cmd, args, onLine, timeoutMs = 15 * 60 * 1000) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (res) => { if (!settled) { settled = true; clearTimeout(timer); resolve(res); } };
+    let child;
+    try {
+      child = spawn(cmd, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) {
+      return done({ code: -1, error: String((e && e.message) || e) });
+    }
+    const timer = setTimeout(() => {
+      try { child.kill(); } catch {}
+      done({ code: -1, error: 'timeout' });
+    }, timeoutMs);
+    let lastLine = '';
+    const handleChunk = (buf) => {
+      const text = String(buf || '').replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');
+      const lines = text.split(/[\r\n]+/).map((s) => s.trim()).filter(Boolean);
+      for (const ln of lines) {
+        lastLine = ln.slice(0, 180);
+        if (onLine) onLine(lastLine);
+      }
+    };
+    if (child.stdout) child.stdout.on('data', handleChunk);
+    if (child.stderr) child.stderr.on('data', handleChunk);
+    child.on('error', (e) => done({ code: -1, error: String((e && e.message) || e), lastLine }));
+    child.on('close', (code) => done({ code: code == null ? -1 : code, lastLine }));
+  });
+}
+
+async function pullOllamaModelViaApi(origin, modelName, emit) {
+  const r = await net.fetch(origin + '/api/pull', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: modelName, stream: true }),
+  });
+  if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  let lastEmit = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      try {
+        const obj = JSON.parse(line);
+        if (obj.error) throw new Error(String(obj.error));
+        const nowTs = Date.now();
+        if (obj.status && (nowTs - lastEmit > 250 || obj.status === 'success')) {
+          lastEmit = nowTs;
+          const pct = (obj.total && obj.completed) ? ` ${Math.min(100, Math.round((obj.completed / obj.total) * 100))}%` : '';
+          emit('pull', `${obj.status}${pct}`);
+        }
+      } catch (e) {
+        if (e && e.message && !/JSON/i.test(e.message)) throw e;
+      }
+    }
+  }
+}
+
+ipcMain.handle('mmt-ollama:inspect', async (_e, { baseUrl } = {}) => {
+  return inspectLocalOllama(baseUrl);
+});
+
+ipcMain.handle('mmt-ollama:check-model', async (_e, { model } = {}) => {
+  return checkOllamaModelExists(model);
+});
+
+ipcMain.handle('mmt-ollama:install-and-pull', async (e, { model, baseUrl } = {}) => {
+  const sender = e && e.sender;
+  const emit = (stage, text) => {
+    try { if (sender && !sender.isDestroyed()) sender.send('mmt-ollama:progress', { stage, text }); } catch {}
+  };
+  const parsed = validateOllamaModelName(model);
+  if (!parsed.valid) {
+    return { ok: false, notFound: true, invalid: true, model: String(model || '') };
+  }
+  const targetModel = parsed.full;
+  const origin = resolveLocalOllamaOrigin(baseUrl);
+
+  emit('check', `正在校验 Ollama 模型库：${targetModel}`);
+  const chk = await checkOllamaModelExists(targetModel);
+  if (chk.ok && !chk.exists) {
+    return { ok: false, notFound: true, model: targetModel };
+  }
+  if (!chk.ok && chk.reason === 'invalid') {
+    return { ok: false, notFound: true, invalid: true, model: targetModel };
+  }
+
+  let bin = findOllamaBin();
+  let tagInfo = await fetchLocalOllamaTags(origin, 2000);
+
+  if (!bin && !tagInfo.reachable) {
+    const installCmd = IS_MAC ? OLLAMA_INSTALL_CMD_MAC : OLLAMA_INSTALL_CMD_WIN;
+    emit('install', `正在安装 Ollama（${installCmd}）…`);
+    const res = IS_WIN
+      ? await runCommandStreaming('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', OLLAMA_INSTALL_CMD_WIN], (ln) => emit('install', ln))
+      : await runCommandStreaming('/bin/sh', ['-c', OLLAMA_INSTALL_CMD_MAC], (ln) => emit('install', ln));
+    if (res.code !== 0) {
+      return { ok: false, stage: 'install', error: res.error || res.lastLine || ('退出码 ' + res.code) };
+    }
+    for (let i = 0; i < 10; i++) {
+      bin = findOllamaBin();
+      if (bin) break;
+      await new Promise((r) => setTimeout(r, 600));
+    }
+    if (!bin) {
+      tagInfo = await fetchLocalOllamaTags(origin, 2000);
+      if (!tagInfo.reachable) {
+        return { ok: false, stage: 'install', error: 'Ollama 安装完成但未找到可执行文件，请重启应用后重试' };
+      }
+    }
+  }
+
+  if (!tagInfo.reachable && bin) {
+    emit('serve', '正在启动本机 Ollama 服务…');
+    try { spawnHiddenBackground(bin, ['serve']); } catch {}
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 800));
+      tagInfo = await fetchLocalOllamaTags(origin, 1500);
+      if (tagInfo.reachable) break;
+    }
+  }
+  if (!tagInfo.reachable) {
+    return { ok: false, stage: 'serve', error: '本机 Ollama 服务未能启动，请手动打开 Ollama 后重试' };
+  }
+
+  if (!tagInfo.models.includes(targetModel)) {
+    emit('pull', `正在拉取模型 ${targetModel}…`);
+    try {
+      await pullOllamaModelViaApi(origin, targetModel, emit);
+    } catch (apiErr) {
+      if (bin) {
+        const pullRes = await runCommandStreaming(bin, ['pull', targetModel], (ln) => emit('pull', ln), 30 * 60 * 1000);
+        if (pullRes.code !== 0) {
+          return { ok: false, stage: 'pull', error: pullRes.error || pullRes.lastLine || String((apiErr && apiErr.message) || apiErr) };
+        }
+      } else {
+        return { ok: false, stage: 'pull', error: String((apiErr && apiErr.message) || apiErr) };
+      }
+    }
+  }
+
+  const finalTags = await fetchLocalOllamaTags(origin, 3000);
+  const models = finalTags.models.length ? finalTags.models : [targetModel];
+  const resolvedModel = models.includes(targetModel)
+    ? targetModel
+    : (models.find((m) => m === targetModel + ':latest' || m.startsWith(targetModel + ':')) || models[0] || targetModel);
+  emit('done', `已完成配置：${resolvedModel}`);
+  return { ok: true, model: resolvedModel, models, baseUrl: origin + '/v1' };
+});
+
 function validateProxyRequest(rawUrl, opts = {}) {
   let u;
   try { u = new URL(String(rawUrl || '')); } catch { return 'invalid URL'; }
@@ -1225,4 +1481,12 @@ if (GOT_LOCK) {
 
 app.on('window-all-closed', () => app.quit());
 
-module.exports = { spawnHiddenBackground, findConsolelessOllamaServePids, findOllamaBin };
+module.exports = {
+  spawnHiddenBackground,
+  findConsolelessOllamaServePids,
+  findOllamaBin,
+  OLLAMA_INSTALL_CMD_MAC,
+  OLLAMA_INSTALL_CMD_WIN,
+  validateOllamaModelName,
+  checkOllamaModelExists,
+};

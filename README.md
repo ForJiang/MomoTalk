@@ -1,144 +1,159 @@
 <div align="center">
 
-# MomoTalk Desktop
+# MomoTalk · 桃信（跨平台全能版）
 
-**《蔚蓝档案》桃信桌面版 — AI 聊天 · 图片识别 · 角色克隆语音**
+**《蔚蓝档案》桃信多端应用 — AI 角色对话 · 内置 Ollama 一键配置 · 视觉识图 · 四引擎克隆语音 · 浅/深色模式**
 
-**Blue Archive MomoTalk Desktop — AI Chat · Image Recognition · Voice Cloning**
+**Blue Archive MomoTalk — Cross-Platform App (Windows / macOS / Android / Web)**
 
-ForJiang · GPL-3.0
+[![Online Demo](https://img.shields.io/badge/Live%20Demo-forjiang.github.io%2FMomoTalk-f08a9c?style=flat-square)](https://forjiang.github.io/MomoTalk/)
+[![Releases](https://img.shields.io/github/v/release/ForJiang/MomoTalk?style=flat-square&color=d46880)](https://github.com/ForJiang/MomoTalk/releases)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg?style=flat-square)](./LICENSE)
+
+**在线免安装体验（Web 版，默认开启 Demo 模式）**：[https://forjiang.github.io/MomoTalk/](https://forjiang.github.io/MomoTalk/)
 
 </div>
 
 ---
 
-English intro at the bottom: [English](#english)
+English version at the bottom: [English](#english)
 
-将网页版 MomoTalk(桃信)打造为开箱即用的跨平台桌面应用（macOS / Windows）,并加入完整的本地 AI 能力:
+## ✨ 核心特性
 
-- **AI 自动回复** — 本地模型目前暂仅支持 Ollama（默认 `qwen2.5:7b`，也兼容已拉取的 `qwen2.5:1.5b` 等），同时兼容 DeepSeek / OpenAI 等云端 API，模型下拉直选
-- **原作人设** — 30 余位核心学生内置贴合原作的性格与口癖(星野的大叔腔、白子的沉默、未花的"诶嘿嘿☆"……),自动匹配无需配置;支持每学生自定义人设与长期记忆
-- **图片识别** — 发送图片,AI 会先"看图"再回复(支持本地视觉模型 qwen2.5vl:3b 或独立的视觉 API 端点)
-- **角色克隆语音** — 四引擎:系统 TTS / VoiceStudio / GPT-SoVITS / RVC 变声;每位学生自动分配不同音色与音高,RVC 引擎下可为每位学生分配不同音色模型
-- **四语界面** — 简体中文 / 繁體中文 / English / 日本語,学生名字同步官方译名
-- **桌面体验** — 图片收发(按钮/粘贴/拖拽)、AI 回复配图、聊天长图导出、备份(自选位置)、四语、窗口置顶……支持本地推理,数据不出本机
+### 1. 完整桃信创作与对话体验
+- **全学生库 & 多形态会话**：支持搜索并添加全量学生与换装形态，同一学生支持创建多个独立会话，支持消息编辑、拆分、合并、上移/下移、表情差分、回复选项框、好感故事框、旁白 1/2。
+- **自定义学生专属入口**：在 **更多 → 添加自定义学生** 中上传头像、创建并管理自定义角色，自动分配唯一编号并同步到聊天列表。
+- **动画播放与聊天长图**：支持消息回放动画与一键导出高清聊天长图；可在 **更多 → 通用设置** 精细调节打字动画时长（700ms–2000ms）并实时预览。
+- **Demo 创作模式**：网页版首次访问默认启用 Demo 模式（自动准备示例学生与演示对话），支持手动切换老师/学生身份扮演双方进行创作与回放；随时可在 **更多** 中一键切换回 AI 模式。
 
-免安装立即体验网页版：https://forjiang.github.io/MomoTalk
+### 2. AI 自动回复、原作人设与长期记忆
+- **本地模型与云端 API 双支持**：
+  - **本地 Ollama 一键检测与内置安装（Windows / macOS）**：点击 **更多 → 通用设置 → 连接 → 拉取** 弹出引导窗口，自动检测本机是否已安装 Ollama 与现有本地模型：
+    - 已有本地模型时：自动默认选用已有模型并一键切换；
+    - 未安装 Ollama 或尚无模型时：支持填写自定义模型名（留空默认 `qwen2.5:7b`），自动先往 Ollama 官方模型库校验模型是否存在，确认存在后直接调用内置官方命令安装 Ollama、拉取模型并自动配置好 MomoTalk 本地聊天体验。
+  - **云端 API 兼容**：支持 DeepSeek、OpenAI、Moonshot、OpenRouter 等任意 OpenAI `/v1/chat/completions` 兼容接口；API Key 经系统钥匙串 / Android Keystore / WebCrypto AES-GCM 加密持久化，不以明文落盘。
+  - > **说明**：本地模型对话功能安卓版本暂时无法使用。Android 端请在 **通用设置 → 连接** 中填写云端 OpenAI 兼容 API。
+- **30+ 原作人设 & 对话内实时补充设定**：内置 30 余位核心学生的原作性格与口癖自动匹配；在任意聊天展开栏点击 **「学生人设」** 可随时编辑基础人设与补充当前情境设定，即时注入对话上下文，避免角色出戏。
+- **图片识别与长期记忆**：发送本地图片/粘贴/拖拽图片后，AI 可先看图再回复（支持本地 `qwen2.5vl:3b` 或独立云端视觉模型）；长对话自动总结并保留长期记忆，可在对话内「学生人设」弹窗随时查看或一键清除。
 
-## 安装
+### 3. 四引擎角色语音朗读与变声
+- 在 **更多 → 语音设置** 中支持四种引擎无缝切换，支持自动朗读新消息、0.5x–2.0x 语速与单句试听：
+  1. **系统 TTS**（默认开箱可用，按学生自动分配差异化音色与音高）
+  2. **VoiceStudio**（按角色名自动匹配克隆音色）
+  3. **GPT-SoVITS**（支持为每位学生配置独立参考音频与提示文本）
+  4. **RVC 变声后处理**（支持为每位学生绑定独立 `.pth` 音色模型与变调）
 
-| 平台 | 安装包 | 部署脚本 |
-|---|---|---|
-| macOS(Apple Silicon) | `MomoTalk-*-arm64.dmg` | `setup-momotalk.command` |
-| Windows 10/11 x64 | `MomoTalk-*-windows-x64.exe` | `setup-momotalk.bat` |
+### 4. 跨平台外观、多语言与数据安全
+- **浅色 / 深色模式同步**：支持顶栏快捷按钮与 **更多 → 外观模式** 一键切换，采用中性深灰配色方案（优化 iPhone OLED / 原彩显示防偏绿），同步适配 Windows、macOS、Android 原生状态栏/导航栏与 Web 端。
+- **四语界面**：支持 **简体中文 / 繁體中文 / English / 日本語**，学生名称同步切换官方译名。
+- **隐私本地化与一键备份**：所有聊天记录、头像与配置均保存在本地设备，不收集不上传；支持随时导出完整 JSON 备份并拖拽导入恢复。
 
-从 [Releases](https://github.com/ForJiang/MomoTalk/releases) 下载对应安装包与部署脚本。部署指南见应用内自带指南（菜单 文件 → 新电脑部署指南 / 更多 → 教程 / `build/docs/deploy-guide.pdf`）。
+---
 
-> **macOS 首次打开提示说明**：未配置 Apple 开发者证书公证的 `.dmg` 安装后，若首次打开提示“已损坏”或“无法验证开发者”，请在拖入 `/Applications` 后在终端执行一次 `xattr -cr /Applications/MomoTalk.app` 再打开。
+## 📦 下载与安装
 
-### 本地模型安装（目前暂仅支持 Ollama）
+前往 [GitHub Releases](https://github.com/ForJiang/MomoTalk/releases) 下载对应平台安装包：
 
-1. 前往 Ollama 官网下载并安装：<https://ollama.com/download>（Windows 也可在 PowerShell 运行 `winget install Ollama.Ollama`），安装后启动并保持后台运行。
-2. 在终端远程拉取模型：
+| 平台 | 发行包 | 说明 |
+| :--- | :--- | :--- |
+| **Windows (x64)** | `MomoTalk-*-windows-x64.exe` | Windows 10/11 安装程序，内置 Ollama PowerShell 安装命令 |
+| **macOS (Apple Silicon)** | `MomoTalk-*-arm64.dmg` | macOS arm64 安装镜像，内置 Ollama Shell 安装命令 |
+| **Android** | `MomoTalk-*-android.apk` | 原生 WebView 封装版（支持系统 TTS、深浅色状态栏；本地模型暂不可用，支持云端 API） |
+| **Web 纯网页版** | `MomoTalk-*-web.zip` | 静态部署包（附零依赖可选 `server.js` 本地无 CORS 代理），或直接访问 [在线版](https://forjiang.github.io/MomoTalk/) |
+
+> **macOS 首次打开提示说明**：未公证的 `.dmg` 拖入 `/Applications` 后，若系统提示「已损坏」或「无法验证开发者」，请在终端执行一次：
+> ```bash
+> xattr -cr /Applications/MomoTalk.app
+> ```
+
+---
+
+## 🤖 本地 Ollama 快速配置
+
+1. **推荐（桌面端应用内一键配置）**：打开 MomoTalk → **更多 → 通用设置 → 连接**，保持 `http://127.0.0.1:11434/v1`（API Key 留空），点击 **「拉取」** 按弹窗引导即可自动检测现有模型，或一键安装 Ollama 并拉取指定模型（留空默认 `qwen2.5:7b`）。
+2. **应用内置的官方安装命令**：
+   - **Windows (PowerShell)**：
+     ```powershell
+     irm https://ollama.com/install.ps1 | iex
+     ```
+   - **macOS (Terminal)**：
+     ```bash
+     curl -fsSL https://ollama.com/install.sh | sh
+     ```
+3. **常用模型推荐**：
    ```bash
    ollama pull qwen2.5:7b    # 默认推荐聊天模型
-   ollama pull qwen2.5:1.5b  # 轻量聊天模型（低内存/显存设备推荐）
-   ollama pull qwen2.5vl:3b  # 图片识别视觉模型（可选）
-   ollama list               # 查看已下载模型
+   ollama pull qwen2.5:1.5b  # 低显存/轻量化聊天模型
+   ollama pull qwen2.5vl:3b  # 本地图片识别视觉模型（可选）
    ```
-3. 打开 MomoTalk → 更多 → 通用设置 → 连接，保持 `http://127.0.0.1:11434/v1`（API Key 留空），点「拉取」或「测试」即可对话。
 
-也可配合 Release 附带的部署脚本使用:
+> **提示**：本地模型对话功能安卓版本暂时无法使用。
 
-- `setup-momotalk.command` / `.bat` — 新电脑一键部署(Ollama + 模型 + 语音服务)
-- `make-migration-pack.command` / `.bat` — 在旧电脑生成迁移包,离线搬运全部模型与配置
+---
 
-## 从源码构建
+## 🛠 从源码运行与构建
 
 ```bash
 git clone https://github.com/ForJiang/MomoTalk.git
 cd MomoTalk
-npm install          # 国内网络建议: export ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/
-npm test             # 运行单元测试（node --test）
-npm run dist         # 产出 dist/MomoTalk-*.dmg
+npm install          # 国内网络可选: export ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/
+npm test             # 运行 Node 单元测试
+npm start            # 启动桌面开发预览
+npm run dist:win     # 构建 Windows x64 NSIS 安装程序
+npm run dist:mac     # 构建 macOS arm64 DMG
+node web/build-pages.js _web_dist  # 构建纯网页静态产物
 ```
 
-## 目录结构
+---
 
+## 📁 目录结构
+
+```text
+├── main.js               # Electron 主进程（本地静态服务、安全代理、Ollama 检测与内置安装/拉取 IPC）
+├── preload.js            # 渲染进程安全桥接（mmtVoiceBridge / mmtShell / mmtImages / mmtSafe / mmtOllama）
+├── mmt-locale.js         # 四语词典、浅/深色主题引擎、导航与设置面板编排、#99 测试角色过滤、品牌与贡献者注入
+├── ai-extension.js       # AI 自动回复、30+ 原作人设与对话内补充设定、视觉识图、长期记忆、Ollama 弹窗引导
+├── voice-extension.js    # 四引擎语音系统（系统 TTS / VoiceStudio / GPT-SoVITS / RVC）
+├── mmt-features.js       # 特性扩展（部署指南浮层、Demo 模式、自定义我的头像、分组赞助二维码弹窗、展开瓷贴）
+├── web/                  # 纯网页版桥接层（web-bridge.js / web-post.js / build-pages.js）
+├── tests/                # Node 单元测试套件
+├── www/                  # 上游 MomoTalk 前端界面资源（见 NOTICE.md）
+└── build/                # 应用图标、作者/贡献者资源与 PDF 部署指南
 ```
-├── main.js              # Electron 主进程(本地服务/窗口/菜单/自检)
-├── preload.js           # 安全桥接(语音代理/加密/图片/Shell)
-├── mmt-locale.js        # 四语词典 + T() 接管 + 学生名本地化
-├── voice-extension.js   # 四引擎语音(系统/VoiceStudio/GPT-SoVITS/RVC)
-├── ai-extension.js      # AI 自动回复(人设库/图片识别/长期记忆)
-├── mmt-features.js      # 桌面特性扩展(部署指南/Demo 模式/我的头像/瓷贴)
-├── tests/               # Node 单元测试
-├── www/                 # 界面快照(见 NOTICE)
-└── build/               # 图标与部署指南 PDF
-```
 
-## 许可证与致谢
+---
 
-- 本项目新增代码以 [GPL-3.0-or-later](./LICENSE) 发布
-- 基于 [zakosensei/MomoTalk](https://github.com/zakosensei/MomoTalk) 构建 —— 见 [NOTICE.md](./NOTICE.md)
-- 《蔚蓝档案》相关素材版权归 NEXON Games / Yostar 所有,本项目为非商业同人作品,与官方无关
+## 👥 开发者与致谢
 
-<div align="center">
-
-**ForJiang** · [forjiang.github.io](https://forjiang.github.io)
-
-</div>
+- **主要开发者**：[ForJiang](https://forjiang.github.io)
+- **贡献者**：[星野白夜](https://hoshinoshiroya.uk)（[GitHub](https://github.com/hoshinohatsuka)）
+- **网页版原作**：[zakosensei/MomoTalk](https://github.com/zakosensei/MomoTalk)（详见 [NOTICE.md](./NOTICE.md)）
+- **开源协议**：本项目新增代码以 [GPL-3.0-or-later](./LICENSE) 协议发布。《蔚蓝档案》相关素材版权归 NEXON Games / Yostar 所有，本项目为非商业同人作品，与官方无关。
 
 ---
 
 ## English
 
-**MomoTalk Desktop** turns the web MomoTalk (桃信) into a ready-to-use cross-platform desktop app (macOS / Windows) with full local or cloud AI:
+**MomoTalk** brings Blue Archive's MomoTalk messaging studio to **Windows, macOS, Android, and Web** with built-in AI roleplay, local Ollama automation, vision understanding, four-engine voice cloning, and synchronized Light/Dark mode.
 
-- **AI auto-reply** — local chat currently supports Ollama (default `qwen2.5:7b`, auto-detects installed local models such as `qwen2.5:1.5b`), plus cloud OpenAI / DeepSeek compatible APIs, with a model dropdown
-- **Canon personas** — 30+ core students with personalities and speech quirks matching the original (Hoshino's uncle tone, Shiroko's silence, Mika's "えへへ☆"…), matched automatically; per-student custom personas and long-term memory
-- **Image recognition** — send an image and the AI "looks" before replying (via local vision model `qwen2.5vl:3b` or a dedicated vision API endpoint)
-- **Character voice cloning** — four engines: system TTS / VoiceStudio / GPT-SoVITS / RVC; each student gets an auto-assigned voice and pitch, and under the RVC engine a per-student voice model
-- **4-language UI** — 简体中文 / 繁體中文 / English / 日本語, student names following official translations
-- **Desktop experience** — image send/receive (button / paste / drag), AI reply images, long-screenshot export, backups to a folder you choose, always-on-top… all inference can run locally so data stays on your machine
+- **Try Online (Web, Demo Mode enabled by default)**: https://forjiang.github.io/MomoTalk/
+- **Downloads**: Grab installers and packages for Windows (`x64 .exe`), macOS (`arm64 .dmg`), Android (`.apk`), and Web (`.zip`) from [Releases](https://github.com/ForJiang/MomoTalk/releases).
 
-### Install
+### Highlights
+- **One-Click Local Ollama Setup (Windows & macOS)**: Click **Fetch** under **More → General → Connection** to auto-detect Ollama and existing local models, or verify a model name against Ollama's official registry (defaults to `qwen2.5:7b`), install Ollama using the built-in OS command (`irm https://ollama.com/install.ps1 | iex` on Windows; `curl -fsSL https://ollama.com/install.sh | sh` on macOS), pull the model, and auto-configure local chat.
+  - *Note: Local model chat is currently unavailable on Android. Android users can connect any cloud OpenAI-compatible API (DeepSeek, OpenAI, Moonshot, etc.).*
+- **Canon Personas, In-Chat Context & Long-Term Memory**: 30+ built-in student personas, per-chat persona & supplemental context editor inside every chat's expanded tile bar, vision recognition (`qwen2.5vl:3b` or cloud multimodal API), and automatic long-term memory summarization.
+- **4-Engine Voice Synthesis**: System TTS, VoiceStudio, GPT-SoVITS, and RVC voice conversion under **More → Voice**.
+- **Organized Settings & Custom Students**: Dedicated **More → Add Custom Student** screen, playback timing & typing preview under **More → General**, clean Light/Dark theme tuned for OLED screens, and 4 languages (`简体中文`, `繁體中文`, `English`, `日本語`).
+- **Privacy First**: All chats and settings stay on-device; API keys are encrypted via OS keychain / Android Keystore / WebCrypto AES-GCM.
 
-Download the installer and deployment scripts for your OS from [Releases](https://github.com/ForJiang/MomoTalk/releases). First-time setup is also documented in **More → Tutorials** inside the app and in the deployment guide (`File → Deployment Guide` / `build/docs/deploy-guide.pdf`):
-
-> **macOS Gatekeeper note**: If an unsigned macOS build shows "damaged" or "cannot be verified" on first launch after moving `MomoTalk.app` to `/Applications`, run `xattr -cr /Applications/MomoTalk.app` once in Terminal and reopen it.
-
-#### Local Model Setup (Ollama)
-
-1. Download and install Ollama from <https://ollama.com/download> (or on Windows run `winget install Ollama.Ollama`), and keep it running in the background.
-2. Pull models from a terminal:
-   ```bash
-   ollama pull qwen2.5:7b    # recommended default chat model
-   ollama pull qwen2.5:1.5b  # lightweight chat model
-   ollama pull qwen2.5vl:3b  # optional vision model
-   ollama list
-   ```
-3. In MomoTalk, open **More → General → Connection**, keep `http://127.0.0.1:11434/v1` (API Key empty), and click **Fetch** / **Test**.
-
-Release helper scripts:
-
-- `setup-momotalk.command` / `.bat` — one-click setup on a new machine (Ollama + models + voice services)
-- `make-migration-pack.command` / `.bat` — build a migration pack on the old machine to move all models and settings offline
-
-### Build from source
-
+### Build from Source
 ```bash
 git clone https://github.com/ForJiang/MomoTalk.git
 cd MomoTalk
 npm install
-npm test        # run unit tests (node --test)
-npm run dist    # produces dist/MomoTalk-*.dmg
+npm test
+npm run dist:win   # or: npm run dist:mac
 ```
 
-### License & credits
-
-- New code in this project is released under [GPL-3.0-or-later](./LICENSE)
-- Built on [zakosensei/MomoTalk](https://github.com/zakosensei/MomoTalk) — see [NOTICE.md](./NOTICE.md)
-- Blue Archive names and assets are © NEXON Games / Yostar; this is an unaffiliated, non-commercial fan project
-
-**ForJiang** · [forjiang.github.io](https://forjiang.github.io)
+Licensed under [GPL-3.0-or-later](./LICENSE). Built upon [zakosensei/MomoTalk](https://github.com/zakosensei/MomoTalk). Non-commercial fan project; Blue Archive assets belong to NEXON Games / Yostar.

@@ -829,20 +829,8 @@
   }
 
   function buildChatPersonaEntry() {
-    const tools = document.querySelector('.chat-header-tools');
-    if (tools && !document.getElementById('mmt-persona-btn')) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.id = 'mmt-persona-btn';
-      btn.className = 'chat-tool-btn';
-      btn.title = a('personaBtnTitle', '学生人设');
-      btn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M11 4a3.8 3.8 0 1 0 0 7.6A3.8 3.8 0 0 0 11 4zm-7 15.5c0-2.7 3.2-4.5 7-4.5.9 0 1.8.1 2.6.3L12 16.9V19.5H4zm10-1.9V20h2.4l5.3-5.3-2.4-2.4-5.3 5.3zm8.5-3.7l-1.4-1.4a.8.8 0 0 0-1.1 0l-.8.8 2.4 2.4.8-.8a.8.8 0 0 0 .1-1z"/></svg><i class="mmt-persona-dot" aria-hidden="true"></i>';
-      btn.onclick = () => openPersonaModal();
-      const playBtn = document.getElementById('btn-play');
-      if (playBtn && playBtn.parentElement === tools) tools.insertBefore(btn, playBtn);
-      else tools.insertBefore(btn, tools.firstChild);
-      syncPersonaBtnState();
-    }
+    // 聊天页顶栏精简为仅保留播放与截图两个按钮，学生人设入口统一收口于输入框下方展开栏(#mmt-tile-persona)
+    document.getElementById('mmt-persona-btn')?.remove();
     if (typeof window.openChat === 'function' && !window.openChat.__mmtPersonaHook) {
       const origOpen = window.openChat;
       window.openChat = function () {
@@ -852,8 +840,404 @@
       };
       window.openChat.__mmtPersonaHook = true;
     }
-    return !!document.getElementById('mmt-persona-btn')
-      && !!(window.openChat && window.openChat.__mmtPersonaHook);
+    return !!(window.openChat && window.openChat.__mmtPersonaHook);
+  }
+
+  // ── Ollama 本地模型检测、模型库存在性校验、内置安装与一键拉取配置弹窗 ──────────────────
+  const OLLAMA_CMD_MAC = 'curl -fsSL https://ollama.com/install.sh | sh';
+  const OLLAMA_CMD_WIN = 'irm https://ollama.com/install.ps1 | iex';
+  const OLLAMA_UI = {
+    'zh-CN': {
+      title: 'Ollama 本地模型配置',
+      checking: '正在检测本机是否已安装 Ollama 及本地模型…',
+      androidUnsupported: '本地模型对话功能安卓版本暂时无法使用。',
+      androidHint: '安卓端请在「通用设置 → 连接」填写云端 OpenAI 兼容 API（如 DeepSeek、OpenAI、Moonshot 等）后点击「拉取」。',
+      foundReady: '已检测到本机 Ollama 及本地模型，已默认选用：',
+      foundPickHint: '点击下方模型可直接切换使用；如需额外拉取其他模型，也可在下方输入模型名拉取。',
+      askInstallTitle: '未检测到本机安装 Ollama，是否在本地安装 Ollama 并拉取模型？',
+      askPullTitle: '已检测到本机 Ollama，但尚未下载本地模型，是否立即拉取并自动配置？',
+      modelLabel: '模型名称（选填，留空默认拉取 qwen2.5:7b）',
+      modelPh: '留空默认 qwen2.5:7b，例如 qwen2.5:1.5b、llama3.2',
+      cmdLabel: '内置官方安装命令',
+      btnInstallPull: '安装 Ollama 并拉取模型',
+      btnPullOnly: '拉取模型并自动配置',
+      btnPullMore: '拉取新模型',
+      btnCheckWeb: '检查模型是否存在',
+      btnRecheck: '重新检测',
+      btnCopy: '复制命令',
+      btnClose: '关闭',
+      btnDone: '完成',
+      copied: '已复制命令到剪贴板',
+      checkingModel: '正在前往 Ollama 官方模型库检查「{m}」是否存在…',
+      modelNotFound: '模型「{m}」在 Ollama 模型库中不存在，请检查名称是否正确。',
+      modelExists: '已确认模型「{m}」存在于 Ollama 官方库。',
+      modelCheckFail: '无法连接 Ollama 模型库校验（请检查网络），可直接复制命令在终端拉取。',
+      working: '正在执行，请勿关闭弹窗…',
+      successReady: '已完成！已自动为您配置本地模型「{m}」，开启本地聊天体验。',
+      failed: '操作失败：',
+      webHint: '浏览器网页版无法直接执行本机安装命令，请复制下方命令在终端运行安装并拉取，完成后点击「重新检测」。',
+    },
+    'zh-TW': {
+      title: 'Ollama 本地模型設定',
+      checking: '正在偵測本機是否已安裝 Ollama 與本地模型…',
+      androidUnsupported: '本地模型對話功能安卓版本暫時無法使用。',
+      androidHint: 'Android 端請於「一般設定 → 連線」填寫雲端 OpenAI 相容 API 後點擊「拉取」。',
+      foundReady: '已偵測到本機 Ollama 與本地模型，已預設選用：',
+      foundPickHint: '點擊下方模型可直接切換；也可輸入名稱額外拉取新模型。',
+      askInstallTitle: '未偵測到本機安裝 Ollama，是否於本地安裝 Ollama 並拉取模型？',
+      askPullTitle: '已偵測到本機 Ollama，但尚未下載本地模型，是否立即拉取並自動設定？',
+      modelLabel: '模型名稱（選填，留空預設拉取 qwen2.5:7b）',
+      modelPh: '留空預設 qwen2.5:7b，例如 qwen2.5:1.5b、llama3.2',
+      cmdLabel: '內建官方安裝指令',
+      btnInstallPull: '安裝 Ollama 並拉取模型',
+      btnPullOnly: '拉取模型並自動設定',
+      btnPullMore: '拉取新模型',
+      btnCheckWeb: '檢查模型是否存在',
+      btnRecheck: '重新偵測',
+      btnCopy: '複製指令',
+      btnClose: '關閉',
+      btnDone: '完成',
+      copied: '已複製指令',
+      checkingModel: '正在向 Ollama 模型庫檢查「{m}」是否存在…',
+      modelNotFound: '模型「{m}」在 Ollama 模型庫中不存在，請確認名稱。',
+      modelExists: '已確認模型「{m}」存在於 Ollama 模型庫。',
+      modelCheckFail: '無法連線校验模型庫，請確認網路後重試。',
+      working: '正在執行，請稍候…',
+      successReady: '已完成！已自動為您設定本地模型「{m}」。',
+      failed: '操作失敗：',
+      webHint: '網頁版無法直接執行本機安裝指令，請複製下方指令於終端機執行後再點「重新偵測」。',
+    },
+    en: {
+      title: 'Local Ollama Setup',
+      checking: 'Checking local Ollama installation and installed models…',
+      androidUnsupported: 'Local model chat is currently unavailable on Android.',
+      androidHint: 'On Android, please enter a cloud OpenAI-compatible API (DeepSeek, OpenAI, etc.) under General → Connection.',
+      foundReady: 'Local Ollama and models detected. Auto-selected:',
+      foundPickHint: 'Tap a model below to switch, or enter a model name to pull another one.',
+      askInstallTitle: 'Ollama was not detected on this device. Install Ollama locally and pull a model?',
+      askPullTitle: 'Ollama is installed, but no local models were found. Pull a model and configure automatically?',
+      modelLabel: 'Model name (optional; defaults to qwen2.5:7b if blank)',
+      modelPh: 'Leave blank for qwen2.5:7b, e.g. qwen2.5:1.5b, llama3.2',
+      cmdLabel: 'Built-in Official Install Command',
+      btnInstallPull: 'Install Ollama & Pull Model',
+      btnPullOnly: 'Pull Model & Configure',
+      btnPullMore: 'Pull New Model',
+      btnCheckWeb: 'Check Model Availability',
+      btnRecheck: 'Re-check',
+      btnCopy: 'Copy',
+      btnClose: 'Close',
+      btnDone: 'Done',
+      copied: 'Command copied',
+      checkingModel: 'Verifying "{m}" in Ollama library…',
+      modelNotFound: 'Model "{m}" does not exist in Ollama library. Please check the name.',
+      modelExists: 'Verified: "{m}" exists in Ollama library.',
+      modelCheckFail: 'Could not reach Ollama library to verify.',
+      working: 'Working, please keep this window open…',
+      successReady: 'All set! Configured local model "{m}" for MomoTalk chat.',
+      failed: 'Failed: ',
+      webHint: 'Browsers cannot run local installers directly. Copy the command below to install & pull in your terminal, then click Re-check.',
+    },
+    ja: {
+      title: 'ローカル Ollama セットアップ',
+      checking: 'Ollama とローカルモデルの導入状況を確認中…',
+      androidUnsupported: 'ローカルモデル対話機能は Android 版では現在ご利用いただけません。',
+      androidHint: 'Android 版では「一般設定 → 接続」にクラウド OpenAI 互換 API を入力してください。',
+      foundReady: 'Ollama とローカルモデルを検出しました。既定モデルに設定：',
+      foundPickHint: '下のモデルをクリックして切替、または新しいモデル名を入力して取得できます。',
+      askInstallTitle: 'Ollama が検出されませんでした。ローカルに Ollama を導入してモデルを取得しますか？',
+      askPullTitle: 'Ollama は導入済みですがモデルがありません。モデルを取得して自動設定しますか？',
+      modelLabel: 'モデル名（任意・空欄時は qwen2.5:7b を取得）',
+      modelPh: '空欄で qwen2.5:7b（例: qwen2.5:1.5b, llama3.2）',
+      cmdLabel: '組み込み公式インストールコマンド',
+      btnInstallPull: 'Ollama を導入してモデル取得',
+      btnPullOnly: 'モデル取得して自動設定',
+      btnPullMore: '新モデルを取得',
+      btnCheckWeb: 'モデル存在確認',
+      btnRecheck: '再検出',
+      btnCopy: 'コピー',
+      btnClose: '閉じる',
+      btnDone: '完了',
+      copied: 'コマンドをコピーしました',
+      checkingModel: 'Ollama ライブラリで「{m}」を確認中…',
+      modelNotFound: 'モデル「{m}」は Ollama ライブラリに存在しません。名称を確認してください。',
+      modelExists: 'モデル「{m}」の存在を確認しました。',
+      modelCheckFail: 'ライブラリ確認に接続できませんでした。',
+      working: '処理中です。このままお待ちください…',
+      successReady: '完了しました！ローカルモデル「{m}」を自動設定しました。',
+      failed: '失敗：',
+      webHint: 'Web 版はローカルインストーラを直接実行できません。下のコマンドをターミナルで実行後「再検出」を押してください。',
+    },
+  };
+  const ou = (k, vars) => {
+    const loc = window.__MMT_LOCALE || 'zh-CN';
+    const d = OLLAMA_UI[loc] || OLLAMA_UI['zh-CN'];
+    let s = d[k] || OLLAMA_UI['zh-CN'][k] || k;
+    if (vars) s = s.replace(/\{(\w+)\}/g, (m, x) => (vars[x] != null ? vars[x] : m));
+    return s;
+  };
+
+  function applyLocalChatConfig(chosenModel, modelsList, baseUrl, setModelOptions, statusEl) {
+    S.baseUrl = normalizeBaseUrl(baseUrl || 'http://127.0.0.1:11434/v1');
+    S.apiKey = '';
+    S.model = chosenModel;
+    S.enabled = true;
+    save();
+    const urlInput = document.getElementById('mmta-url');
+    const keyInput = document.getElementById('mmta-key');
+    const enInput = document.getElementById('mmta-enabled');
+    const modInput = document.getElementById('mmta-model');
+    if (urlInput) urlInput.value = S.baseUrl;
+    if (keyInput) keyInput.value = '';
+    if (enInput) enInput.checked = true;
+    if (modInput) modInput.value = S.model;
+    try {
+      if (localStorage.getItem('mmt_demo_mode_v1') === '1') {
+        localStorage.setItem('mmt_demo_mode_v1', '0');
+        const dt = document.getElementById('opt-demo-toggle');
+        if (dt) dt.checked = false;
+        const rs = document.getElementById('role-switch');
+        if (rs) rs.style.setProperty('display', 'none');
+      }
+    } catch {}
+    if (typeof setModelOptions === 'function') setModelOptions(modelsList);
+    if (statusEl) statusEl.textContent = `${modelsList.length} models · ${chosenModel}`;
+  }
+
+  async function openOllamaFetchModal(setModelOptions, statusEl) {
+    document.getElementById('mmt-ollama-overlay')?.remove();
+    const ov = document.createElement('div');
+    ov.id = 'mmt-ollama-overlay';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(43,34,48,.58);z-index:9005;display:flex;align-items:center;justify-content:center;padding:18px;';
+    ov.innerHTML = `
+      <div class="mmt-owin">
+        <div class="mmt-ohead">
+          <span>${escHtml(ou('title'))}</span>
+          <button type="button" class="mmt-oclose" aria-label="${escHtml(ou('btnClose'))}">✕</button>
+        </div>
+        <div class="mmt-obody" id="mmto-body">
+          <div class="mmt-op">${escHtml(ou('checking'))}</div>
+        </div>
+        <div class="mmt-ofoot" id="mmto-foot">
+          <button type="button" class="mmt-obtn ghost" id="mmto-close-btn">${escHtml(ou('btnClose'))}</button>
+        </div>
+      </div>`;
+    document.body.appendChild(ov);
+
+    let offProgress = null;
+    let busy = false;
+    const cleanupAndClose = () => {
+      if (busy) return;
+      if (typeof offProgress === 'function') { try { offProgress(); } catch {} offProgress = null; }
+      ov.remove();
+    };
+    ov.querySelector('.mmt-oclose').onclick = cleanupAndClose;
+    ov.querySelector('#mmto-close-btn').onclick = cleanupAndClose;
+    ov.addEventListener('click', (e) => { if (e.target === ov) cleanupAndClose(); });
+
+    const bodyEl = ov.querySelector('#mmto-body');
+    const footEl = ov.querySelector('#mmto-foot');
+
+    // 1. Android 端明确告知本地模型暂不可用
+    if (window.__MMT_ANDROID === true) {
+      bodyEl.innerHTML = `
+        <div class="mmt-op mmt-oerr">${escHtml(ou('androidUnsupported'))}</div>
+        <div class="mmt-ohint">${escHtml(ou('androidHint'))}</div>`;
+      if (statusEl) statusEl.textContent = ou('androidUnsupported');
+      return ov;
+    }
+
+    const isMacEnv = /Mac|iPhone|iPad/i.test((navigator.platform || navigator.userAgent || ''));
+    const defaultCmd = isMacEnv ? OLLAMA_CMD_MAC : OLLAMA_CMD_WIN;
+
+    const copyText = (txt) => {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt);
+      } catch {}
+      toast(ou('copied'), true);
+    };
+
+    const runInspectAndRender = async () => {
+      bodyEl.innerHTML = `<div class="mmt-op">${escHtml(ou('checking'))}</div>`;
+      footEl.innerHTML = `<button type="button" class="mmt-obtn ghost" id="mmto-close-btn">${escHtml(ou('btnClose'))}</button>`;
+      footEl.querySelector('#mmto-close-btn').onclick = cleanupAndClose;
+
+      let info = {
+        platform: isMacEnv ? 'mac' : 'win',
+        installCmd: defaultCmd,
+        installed: false,
+        running: false,
+        models: [],
+        baseUrl: S.baseUrl || 'http://127.0.0.1:11434/v1',
+      };
+      const hasNative = !!(window.mmtOllama && typeof window.mmtOllama.inspect === 'function');
+      if (hasNative) {
+        try { info = await window.mmtOllama.inspect(S.baseUrl); } catch {}
+      } else {
+        try {
+          const list = await listModels();
+          info.installed = true;
+          info.running = true;
+          info.models = list || [];
+        } catch {
+          info.installed = false;
+          info.running = false;
+          info.models = [];
+        }
+      }
+
+      const models = Array.isArray(info.models) ? info.models : [];
+      const installCmd = info.installCmd || defaultCmd;
+
+      // 分支 A：用户已安装 Ollama 且已拥有本地模型 → 默认直接使用已有模型
+      if (models.length > 0) {
+        const preferred = models.includes(S.model) ? S.model : (pickBestLocalChatModel(models) || models[0]);
+        applyLocalChatConfig(preferred, models, info.baseUrl, setModelOptions, statusEl);
+        bodyEl.innerHTML = `
+          <div class="mmt-op mmt-ook">${escHtml(ou('foundReady'))} <b>${escHtml(preferred)}</b></div>
+          <div class="mmt-ochips" id="mmto-chips">
+            ${models.map((m) => `<button type="button" class="mmt-ochip ${m === preferred ? 'active' : ''}" data-model="${escHtml(m)}">${escHtml(m)}</button>`).join('')}
+          </div>
+          <div class="mmt-ohint">${escHtml(ou('foundPickHint'))}</div>
+          ${hasNative ? `
+            <label class="mmt-olbl" for="mmto-model-input">${escHtml(ou('modelLabel'))}</label>
+            <div class="mmt-orow">
+              <input type="text" id="mmto-model-input" placeholder="${escHtml(ou('modelPh'))}">
+              <button type="button" class="mmt-obtn primary" id="mmto-pull-more" style="flex:none;padding:8px 12px;">${escHtml(ou('btnPullMore'))}</button>
+            </div>
+            <div class="mmt-olog mmt-hide" id="mmto-log"></div>
+          ` : ''}`;
+        bodyEl.querySelectorAll('.mmt-ochip').forEach((btn) => {
+          btn.onclick = () => {
+            const m = btn.dataset.model;
+            if (!m) return;
+            applyLocalChatConfig(m, models, info.baseUrl, setModelOptions, statusEl);
+            bodyEl.querySelectorAll('.mmt-ochip').forEach((b) => b.classList.toggle('active', b.dataset.model === m));
+          };
+        });
+        const pullMoreBtn = bodyEl.querySelector('#mmto-pull-more');
+        if (pullMoreBtn) {
+          pullMoreBtn.onclick = () => startNativeInstallOrPull(bodyEl.querySelector('#mmto-model-input'), bodyEl.querySelector('#mmto-log'), [pullMoreBtn]);
+        }
+        footEl.innerHTML = `<button type="button" class="mmt-obtn primary" id="mmto-done-btn">${escHtml(ou('btnDone'))}</button>`;
+        footEl.querySelector('#mmto-done-btn').onclick = cleanupAndClose;
+        return;
+      }
+
+      // 分支 B：未安装 Ollama 或尚无本地模型 → 询问用户并支持输入模型名 + 校验 + 安装与拉取
+      const askText = info.installed ? ou('askPullTitle') : ou('askInstallTitle');
+      const primaryLabel = info.installed ? ou('btnPullOnly') : ou('btnInstallPull');
+      bodyEl.innerHTML = `
+        <div class="mmt-op">${escHtml(askText)}</div>
+        <label class="mmt-olbl" for="mmto-model-input">${escHtml(ou('modelLabel'))}</label>
+        <input type="text" id="mmto-model-input" placeholder="${escHtml(ou('modelPh'))}">
+        <div class="mmt-olbl">${escHtml(ou('cmdLabel'))}</div>
+        <div class="mmt-ocode-wrap">
+          <code class="mmt-ocode" id="mmto-cmd">${escHtml(installCmd)}</code>
+          <button type="button" class="mmt-obtn ghost" id="mmto-copy-btn" style="flex:none;padding:6px 10px;font-size:11.5px;">${escHtml(ou('btnCopy'))}</button>
+        </div>
+        ${!hasNative ? `<div class="mmt-ohint">${escHtml(ou('webHint'))}</div>` : ''}
+        <div class="mmt-olog mmt-hide" id="mmto-log"></div>`;
+
+      const modelInput = bodyEl.querySelector('#mmto-model-input');
+      const logEl = bodyEl.querySelector('#mmto-log');
+      bodyEl.querySelector('#mmto-copy-btn').onclick = () => {
+        const m = (modelInput.value || '').trim() || 'qwen2.5:7b';
+        const fullCmd = info.installed ? `ollama pull ${m}` : `${installCmd}\nollama pull ${m}`;
+        copyText(fullCmd);
+      };
+
+      if (hasNative) {
+        footEl.innerHTML = `
+          <button type="button" class="mmt-obtn ghost" id="mmto-close-btn">${escHtml(ou('btnClose'))}</button>
+          <button type="button" class="mmt-obtn primary" id="mmto-go-btn">${escHtml(primaryLabel)}</button>`;
+        const closeBtn = footEl.querySelector('#mmto-close-btn');
+        const goBtn = footEl.querySelector('#mmto-go-btn');
+        closeBtn.onclick = cleanupAndClose;
+        goBtn.onclick = () => startNativeInstallOrPull(modelInput, logEl, [goBtn, closeBtn]);
+      } else {
+        footEl.innerHTML = `
+          <button type="button" class="mmt-obtn ghost" id="mmto-recheck-btn">${escHtml(ou('btnRecheck'))}</button>
+          <button type="button" class="mmt-obtn primary" id="mmto-check-btn">${escHtml(ou('btnCheckWeb'))}</button>`;
+        footEl.querySelector('#mmto-recheck-btn').onclick = () => runInspectAndRender();
+        footEl.querySelector('#mmto-check-btn').onclick = async () => {
+          const m = (modelInput.value || '').trim() || 'qwen2.5:7b';
+          logEl.classList.remove('mmt-hide', 'err', 'ok');
+          logEl.textContent = ou('checkingModel', { m });
+          try {
+            const colon = m.indexOf(':');
+            const repo = colon >= 0 ? m.slice(0, colon) : m;
+            const tag = colon >= 0 ? m.slice(colon + 1) : 'latest';
+            const regRepo = repo.includes('/') ? repo : ('library/' + repo);
+            const r = await window.mmtVoiceBridge.request(`https://registry.ollama.ai/v2/${regRepo}/manifests/${encodeURIComponent(tag)}`, { method: 'HEAD', timeoutMs: 10000 });
+            if (r.status === 200) {
+              logEl.classList.add('ok');
+              logEl.textContent = ou('modelExists', { m }) + ` (ollama pull ${m})`;
+            } else if (r.status === 404) {
+              logEl.classList.add('err');
+              logEl.textContent = ou('modelNotFound', { m });
+            } else {
+              logEl.classList.add('err');
+              logEl.textContent = ou('modelCheckFail');
+            }
+          } catch {
+            logEl.classList.add('err');
+            logEl.textContent = ou('modelCheckFail');
+          }
+        };
+      }
+    };
+
+    const startNativeInstallOrPull = async (modelInput, logEl, btnsToDisable) => {
+      if (busy) return;
+      const targetModel = ((modelInput && modelInput.value) || '').trim() || 'qwen2.5:7b';
+      busy = true;
+      btnsToDisable.forEach((b) => { if (b) b.disabled = true; });
+      if (modelInput) modelInput.disabled = true;
+      logEl.classList.remove('mmt-hide', 'err', 'ok');
+      logEl.textContent = ou('checkingModel', { m: targetModel });
+
+      if (typeof offProgress === 'function') { try { offProgress(); } catch {} offProgress = null; }
+      if (window.mmtOllama && typeof window.mmtOllama.onProgress === 'function') {
+        offProgress = window.mmtOllama.onProgress((ev) => {
+          if (ev && ev.text) logEl.textContent = ev.text;
+        });
+      }
+      try {
+        const res = await window.mmtOllama.installAndPull({ model: targetModel, baseUrl: S.baseUrl });
+        if (res && res.ok) {
+          applyLocalChatConfig(res.model, res.models || [res.model], res.baseUrl, setModelOptions, statusEl);
+          logEl.classList.add('ok');
+          logEl.textContent = ou('successReady', { m: res.model });
+          toast(ou('successReady', { m: res.model }), true);
+          busy = false;
+          footEl.innerHTML = `<button type="button" class="mmt-obtn primary" id="mmto-done-btn">${escHtml(ou('btnDone'))}</button>`;
+          footEl.querySelector('#mmto-done-btn').onclick = cleanupAndClose;
+        } else if (res && res.notFound) {
+          logEl.classList.add('err');
+          logEl.textContent = ou('modelNotFound', { m: res.model || targetModel });
+          busy = false;
+          btnsToDisable.forEach((b) => { if (b) b.disabled = false; });
+          if (modelInput) modelInput.disabled = false;
+        } else {
+          logEl.classList.add('err');
+          logEl.textContent = ou('failed') + ((res && res.error) || 'unknown error');
+          busy = false;
+          btnsToDisable.forEach((b) => { if (b) b.disabled = false; });
+          if (modelInput) modelInput.disabled = false;
+        }
+      } catch (err) {
+        logEl.classList.add('err');
+        logEl.textContent = ou('failed') + String((err && err.message) || err);
+        busy = false;
+        btnsToDisable.forEach((b) => { if (b) b.disabled = false; });
+        if (modelInput) modelInput.disabled = false;
+      } finally {
+        if (typeof offProgress === 'function') { try { offProgress(); } catch {} offProgress = null; }
+      }
+    };
+
+    await runInspectAndRender();
+    return ov;
   }
 
   // ── 设置分区：前插注入到「更多 → 通用设置」（#more-general），保留上游自动备份与清空卡片 ────
@@ -930,6 +1314,42 @@
       .mmt-ai-toast{position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:10000;
         color:#fff;font-size:12px;padding:8px 14px;border-radius:10px;max-width:80%;
         box-shadow:0 6px 18px rgba(0,0,0,.25);overflow-wrap:anywhere;}
+      #mmt-ollama-overlay .mmt-owin{background:#fff;border-radius:16px;width:100%;max-width:440px;max-height:86vh;
+        overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(40,20,30,.3);}
+      #mmt-ollama-overlay .mmt-ohead{padding:12px 16px;background:#e56d84;color:#fff;font-weight:600;font-size:14.5px;
+        display:flex;align-items:center;justify-content:space-between;gap:8px;}
+      #mmt-ollama-overlay .mmt-oclose{border:none;background:rgba(255,255,255,.25);color:#fff;width:26px;height:26px;
+        border-radius:8px;cursor:pointer;font-size:13px;flex:none;}
+      #mmt-ollama-overlay .mmt-obody{flex:1;overflow-y:auto;padding:15px 16px;display:flex;flex-direction:column;gap:10px;}
+      #mmt-ollama-overlay .mmt-op{font-size:13px;line-height:1.65;color:#2b2230;}
+      #mmt-ollama-overlay .mmt-op.mmt-ook{color:#2f9e5f;font-weight:600;}
+      #mmt-ollama-overlay .mmt-op.mmt-oerr{color:#d9534f;font-weight:600;}
+      #mmt-ollama-overlay .mmt-ohint{font-size:11.5px;line-height:1.6;color:#8d8394;}
+      #mmt-ollama-overlay .mmt-olbl{font-size:12px;font-weight:600;color:#5a5060;margin-top:2px;}
+      #mmt-ollama-overlay input[type=text]{width:100%;border:1px solid #eee0e5;border-radius:9px;padding:8px 10px;
+        font-size:12.5px;font-family:inherit;box-sizing:border-box;background:#fff;color:#2b2230;
+        user-select:text !important;-webkit-user-select:text !important;}
+      #mmt-ollama-overlay input[type=text]:focus{outline:none;border-color:#f0a4b4;}
+      #mmt-ollama-overlay .mmt-orow{display:flex;gap:8px;align-items:center;}
+      #mmt-ollama-overlay .mmt-ocode-wrap{display:flex;gap:8px;align-items:center;}
+      #mmt-ollama-overlay .mmt-ocode{flex:1;min-width:0;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;
+        padding:7px 9px;border-radius:8px;background:#f8f0f3;border:1px solid #eedbe2;color:#b8405c;
+        overflow-x:auto;white-space:nowrap;user-select:text !important;-webkit-user-select:text !important;}
+      #mmt-ollama-overlay .mmt-ochips{display:flex;flex-wrap:wrap;gap:6px;}
+      #mmt-ollama-overlay .mmt-ochip{border:1px solid #eee0e5;background:#fdf7f9;color:#4a4150;
+        border-radius:10px;padding:5px 10px;font-size:12px;cursor:pointer;font-family:inherit;}
+      #mmt-ollama-overlay .mmt-ochip.active{background:#e56d84;border-color:#e56d84;color:#fff;font-weight:600;}
+      #mmt-ollama-overlay .mmt-olog{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;line-height:1.55;
+        padding:8px 10px;border-radius:9px;background:#f7f7fa;border:1px solid #e6e6ee;color:#4a4150;
+        word-break:break-all;}
+      #mmt-ollama-overlay .mmt-olog.ok{border-color:#b2e2c4;color:#23824c;}
+      #mmt-ollama-overlay .mmt-olog.err{border-color:#f2c2c2;color:#c93b3b;}
+      #mmt-ollama-overlay .mmt-ofoot{display:flex;gap:10px;padding:10px 16px 14px;border-top:1px solid #f0e3e8;background:#fdf8fa;}
+      #mmt-ollama-overlay .mmt-obtn{flex:1;padding:9px 12px;border-radius:10px;font-size:13px;font-weight:600;
+        cursor:pointer;font-family:inherit;border:1px solid transparent;}
+      #mmt-ollama-overlay .mmt-obtn.primary{background:#e56d84;color:#fff;}
+      #mmt-ollama-overlay .mmt-obtn.ghost{background:#fff;border-color:#eadbe0;color:#5a5060;}
+      #mmt-ollama-overlay .mmt-obtn:disabled{opacity:.55;cursor:not-allowed;}
     `;
     document.head.appendChild(css);
 
@@ -1121,17 +1541,15 @@
 
     $('mmta-fetch').onclick = async () => {
       syncInputsNow();
+      if (isOllamaEndpoint(S.baseUrl)) {
+        await openOllamaFetchModal(setModelOptions, status);
+        return;
+      }
       status.textContent = '…';
       try {
         const list = await listModels();
-        if (!list.length && isOllamaEndpoint(S.baseUrl)) {
-          setModelOptions([]);
-          status.textContent = a('ollamaNoModel', '已连上本机 Ollama，但尚未下载模型（请运行 ollama pull qwen2.5:7b 或 qwen2.5:1.5b）');
-          return;
-        }
-        const switched = syncLocalOllamaModel(list, false);
         setModelOptions(list);
-        if (!switched) status.textContent = `${list.length} models`;
+        status.textContent = `${list.length} models`;
       } catch (e) { status.textContent = String(e.message || e).slice(0, 120); }
     };
     $('mmta-test').onclick = async () => {
@@ -1209,6 +1627,7 @@
     resolvePersonaExtra,
     buildMessages,
     openPersonaModal,
+    openOllamaFetchModal,
     listModels,
     normalizeBaseUrl,
     pickBestLocalChatModel,

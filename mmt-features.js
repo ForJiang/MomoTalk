@@ -112,14 +112,14 @@
     'zh-CN': {
       title: '新电脑部署指南',
       overviewH: '一分钟总览',
-      overviewP: 'MomoTalk 的本地模型对话目前暂仅支持 Ollama（聊天与视觉模型，默认地址 http://127.0.0.1:11434/v1），语音克隆可配合 voice-studio 使用；也可直接在通用设置中填写云端 OpenAI 兼容 API。',
-      rowA1: 'A 手动安装 Ollama（推荐）', rowA2: '前往 https://ollama.com/download 安装，再执行 ollama pull 拉取模型', rowA3: 'Windows / macOS 最轻量开箱',
+      overviewP: 'MomoTalk 的本地模型对话目前暂仅支持 Ollama（默认地址 http://127.0.0.1:11434/v1），语音克隆可配合 voice-studio 使用；也可直接在通用设置中填写云端 OpenAI 兼容 API。注意：本地模型对话功能安卓版本暂时无法使用。',
+      rowA1: 'A 内置一键安装与拉取（推荐）', rowA2: '进入 更多 → 通用设置 → 连接 点击「拉取」，自动检测或内置命令安装 Ollama 并拉取模型', rowA3: 'Windows / macOS 开箱即用',
       rowB1: 'B 迁移包 / 脚本', rowB2: '配合 Release 脚本批量迁移 voice-studio 与模型（需下载对应脚本）', rowB3: '需要离线迁移完整环境',
-      methodAH: '本地 Ollama 下载与远程拉取模型',
+      methodAH: '内置 Ollama 下载命令与模型拉取',
       methodA: [
-        '1. 下载安装 Ollama：官网 https://ollama.com/download （Windows 可安装 OllamaSetup.exe 或在 PowerShell 执行 winget install Ollama.Ollama；macOS 下载 DMG 安装），安装后启动并保持后台运行。',
-        '2. 远程拉取模型（终端执行）：默认聊天模型 ollama pull qwen2.5:7b，轻量聊天模型 ollama pull qwen2.5:1.5b，图片识别模型（可选）ollama pull qwen2.5vl:3b；执行 ollama list 可查看已下载模型。',
-        '3. 打开 MomoTalk → 更多 → 通用设置 → 连接，保持 http://127.0.0.1:11434/v1（API Key 留空），点「拉取」或「测试」即可开始本地对话。',
+        '1. 一键安装与配置：在 Windows / macOS 桌面版进入 更多 → 通用设置 → 连接，点击「拉取」即可自动检测本机 Ollama 与本地模型；如未安装，可在弹窗填写模型名（留空默认 qwen2.5:7b），自动校验并安装配置。',
+        '2. 内置官方安装命令：Windows PowerShell 执行 irm https://ollama.com/install.ps1 | iex；macOS 终端执行 curl -fsSL https://ollama.com/install.sh | sh。',
+        '3. 提示：本地模型对话功能安卓版本暂时无法使用，安卓端请在通用设置中填写云端 OpenAI 兼容 API。',
       ],
       winH: 'Windows 用户提示',
       winP: '如果使用旧电脑迁移脚本，可配合 Release 中的 setup-momotalk.bat / make-migration-pack.bat；纯本地文本对话只需安装 Ollama 并拉取模型即可开箱使用。',
@@ -316,8 +316,7 @@
     const clearBtn = mk('mmt-tile-clear', TL.clear,
       '<svg viewBox="0 0 24 24" fill="none" stroke="#7a8aa0" stroke-width="1.7"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13"/></svg>');
     clearBtn.addEventListener('click', () => {
-      const trig = document.getElementById('mmt-clear-chat');
-      if (trig) { trig.click(); return; }
+      if (typeof window.closeMorePanel === 'function') window.closeMorePanel();
       const st = state();
       if (st && st.id != null) openClearFallbackModal(st);
     });

@@ -316,14 +316,15 @@
     },
   };
 
-  // ── 布局调整：添加学生入口从底部导航移入「更多」页顶部 ──
+  // ── 布局调整：添加学生与添加自定义学生入口置于「更多」页顶部 ──
   const ADD_LABELS = {
-    'zh-CN': { add: '添加学生', imp: '导入学生数据', exp: '导出学生数据' },
-    'zh-TW': { add: '新增學生', imp: '匯入學生資料', exp: '匯出學生資料' },
-    en: { add: 'Add Student', imp: 'Import Student Data', exp: 'Export Student Data' },
-    ja: { add: '生徒を追加', imp: '生徒データをインポート', exp: '生徒データをエクスポート' },
+    'zh-CN': { add: '添加学生', customAdd: '添加自定义学生', imp: '导入学生数据', exp: '导出学生数据' },
+    'zh-TW': { add: '新增學生', customAdd: '新增自訂學生', imp: '匯入學生資料', exp: '匯出學生資料' },
+    en: { add: 'Add Student', customAdd: 'Add Custom Student', imp: 'Import Student Data', exp: 'Export Student Data' },
+    ja: { add: '生徒を追加', customAdd: 'カスタム生徒を追加', imp: '生徒データをインポート', exp: '生徒データをエクスポート' },
   };
   const addLabel = (ADD_LABELS[window.__MMT_LOCALE] || ADD_LABELS['zh-CN']).add;
+  const customAddLabel = (ADD_LABELS[window.__MMT_LOCALE] || ADD_LABELS['zh-CN']).customAdd;
   const impLabel = (ADD_LABELS[window.__MMT_LOCALE] || ADD_LABELS['zh-CN']).imp;
   const expLabel = (ADD_LABELS[window.__MMT_LOCALE] || ADD_LABELS['zh-CN']).exp;
 
@@ -376,6 +377,11 @@
           <span style="color:#e56d84;font-weight:600;">${addLabel}</span>
           <span class="more-arrow">›</span>
         </div>
+        <div class="more-list-item" id="more-custom-student-entry" onclick="openMoreSection('custom-students')">
+          <span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24"><path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg></span>
+          <span id="more-custom-student-label">${customAddLabel}</span>
+          <span class="more-arrow">›</span>
+        </div>
         <div class="more-list-item" id="more-import-entry" onclick="document.getElementById('file-import').click()">
           <span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg></span>
           <span>${impLabel}</span><span class="more-arrow">›</span>
@@ -385,6 +391,56 @@
           <span>${expLabel}</span><span class="more-arrow">›</span>
         </div>`;
       main.insertBefore(list, main.firstChild);
+    }
+  }
+
+  // ── 迁移「添加自定义学生」至独立子页，「播放设置」与「动画预览」移入「通用设置」 ──
+  function relocateStudentSettingCards() {
+    const moreBody = document.querySelector('.more-body');
+    const generalPanel = document.getElementById('more-general');
+    if (moreBody) {
+      let customPanel = document.getElementById('more-custom-students');
+      if (!customPanel) {
+        customPanel = document.createElement('div');
+        customPanel.id = 'more-custom-students';
+        customPanel.className = 'more-panel';
+        moreBody.appendChild(customPanel);
+      }
+      const customCard = document.getElementById('custom-student-title')?.closest('.about-card');
+      if (customCard && customCard.parentElement !== customPanel) {
+        customPanel.appendChild(customCard);
+      }
+      const customFile = document.getElementById('custom-avatar-file');
+      if (customFile && customFile.parentElement !== customPanel) {
+        customPanel.appendChild(customFile);
+      }
+    }
+    if (generalPanel) {
+      const playCard = document.getElementById('student-play-title')?.closest('.about-card');
+      const previewCard = document.getElementById('anim-preview-title')?.closest('.about-card');
+      const backupCard = document.getElementById('general-backup-title')?.closest('.about-card');
+      if (playCard && playCard.parentElement !== generalPanel) {
+        if (backupCard && backupCard.parentElement === generalPanel) generalPanel.insertBefore(playCard, backupCard);
+        else generalPanel.appendChild(playCard);
+      }
+      if (previewCard && previewCard.parentElement !== generalPanel) {
+        if (playCard && playCard.parentElement === generalPanel) generalPanel.insertBefore(previewCard, playCard.nextSibling);
+        else if (backupCard && backupCard.parentElement === generalPanel) generalPanel.insertBefore(previewCard, backupCard);
+        else generalPanel.appendChild(previewCard);
+      }
+    }
+    if (typeof window.openMoreSection === 'function' && !window.openMoreSection.__mmtCustomNav) {
+      const origOpen = window.openMoreSection;
+      window.openMoreSection = function (name) {
+        const ret = origOpen.apply(this, arguments);
+        if (name === 'custom-students') {
+          const titleEl = document.getElementById('more-header-title');
+          if (titleEl) titleEl.textContent = (typeof window.T === 'function' ? window.T('customStudentTitle', null, customAddLabel) : customAddLabel);
+          try { if (typeof renderCustomStudentsUI === 'function') renderCustomStudentsUI(); } catch {}
+        }
+        return ret;
+      };
+      window.openMoreSection.__mmtCustomNav = true;
     }
   }
   const migrateImgs = () => {
@@ -518,9 +574,9 @@
       html.mmt-dark #mmt-tutorial-guide .g-tip{background:#28282e !important;color:#a8a8b4 !important;}
       html.mmt-dark #mmt-tutorial-guide kbd,html.mmt-dark #mmt-tutorial-guide code{background:#2a2a31 !important;border-color:#3c3c46 !important;color:#f6a4b5 !important;}
       html.mmt-dark .mmt-ico-box{background:rgba(212,104,128,.2) !important;color:#f399ab !important;}
-      html.mmt-dark .segmented{background:#28282e !important;border-color:#383842 !important;}
-      html.mmt-dark .seg-btn,html.mmt-dark #mmt-more-options .seg-btn{background:#26262c !important;border-color:#383842 !important;color:#b4b4c0 !important;}
-      html.mmt-dark .seg-btn.active,html.mmt-dark #mmt-more-options .seg-btn.active{background:#d46880 !important;border-color:#d46880 !important;color:#fff !important;}
+      html.mmt-dark .segmented,html.mmt-dark #mmt-more-options .segmented{background:#222228 !important;border:1px solid #35353f !important;border-radius:14px !important;padding:3px !important;}
+      html.mmt-dark .seg-btn,html.mmt-dark #mmt-more-options .seg-btn{background:transparent !important;border:none !important;border-radius:11px !important;color:#a8a8b6 !important;}
+      html.mmt-dark .seg-btn.active,html.mmt-dark #mmt-more-options .seg-btn.active{background:#d46880 !important;border:none !important;color:#fff !important;}
       html.mmt-dark #mmt-more-options input[type="checkbox"],html.mmt-dark .mmt-ai-card input[type="checkbox"],
       html.mmt-dark .mmt-voice-card input[type="checkbox"]{background:#383842 !important;border-color:#4a4a56 !important;}
       html.mmt-dark #mmt-more-options input[type="checkbox"]:checked,html.mmt-dark .mmt-ai-card input[type="checkbox"]:checked,
@@ -575,12 +631,27 @@
       html.mmt-dark .mmta-src-tag{background:#36242c !important;color:#f399ab !important;}
       html.mmt-dark #mmt-persona-overlay .mmt-phead .mmta-src-tag{background:rgba(255,255,255,.22) !important;color:#fff !important;}
       html.mmt-dark #mmt-persona-overlay .mmt-pwin,html.mmt-dark #mmt-deploy-overlay .dg-win,
+      html.mmt-dark #mmt-ollama-overlay .mmt-owin,
       html.mmt-dark #mmt-wechat-qr-overlay > div,html.mmt-dark #mmt-donate-overlay > div,
       html.mmt-dark #mmt-myavatar-overlay > div,html.mmt-dark #mmt-clear-overlay > div{background:#1f1f23 !important;border:1px solid #32323a;color:#f2f2f5 !important;}
       html.mmt-dark #mmt-persona-overlay .mmt-phead,html.mmt-dark #mmt-deploy-overlay .dg-head,
+      html.mmt-dark #mmt-ollama-overlay .mmt-ohead,
       html.mmt-dark #mmt-myavatar-overlay .mmt-myav-title,html.mmt-dark #mmt-clear-overlay > div > div:first-child,
       html.mmt-dark #mmt-donate-overlay > div > div:first-child,html.mmt-dark #mmt-wechat-qr-overlay > div > div:first-child{background:#c65d75 !important;}
-      html.mmt-dark #mmt-persona-overlay .mmt-pfoot,html.mmt-dark #mmt-deploy-overlay .dg-foot{background:#1a1a1d !important;border-top-color:#2e2e35 !important;}
+      html.mmt-dark #mmt-persona-overlay .mmt-pfoot,html.mmt-dark #mmt-deploy-overlay .dg-foot,
+      html.mmt-dark #mmt-ollama-overlay .mmt-ofoot{background:#1a1a1d !important;border-top-color:#2e2e35 !important;}
+      html.mmt-dark #mmt-ollama-overlay .mmt-obody{background:#1f1f23 !important;color:#dcdce4 !important;}
+      html.mmt-dark #mmt-ollama-overlay .mmt-op{color:#f2f2f5 !important;}
+      html.mmt-dark #mmt-ollama-overlay .mmt-op.mmt-ook{color:#4cd387 !important;}
+      html.mmt-dark #mmt-ollama-overlay .mmt-op.mmt-oerr{color:#f37c78 !important;}
+      html.mmt-dark #mmt-ollama-overlay .mmt-olbl{color:#d0d0dc !important;}
+      html.mmt-dark #mmt-ollama-overlay .mmt-ohint{color:#9a9aa6 !important;}
+      html.mmt-dark #mmt-ollama-overlay input[type=text]{background:#28282e !important;border-color:#3a3a44 !important;color:#f2f2f5 !important;}
+      html.mmt-dark #mmt-ollama-overlay .mmt-ocode{background:#16161a !important;border-color:#32323a !important;color:#f6a4b5 !important;}
+      html.mmt-dark #mmt-ollama-overlay .mmt-olog{background:#151518 !important;border-color:#2e2e35 !important;color:#c8c8d4 !important;}
+      html.mmt-dark #mmt-ollama-overlay .mmt-ochip{background:#28282e !important;border-color:#3a3a44 !important;color:#e6e6ee !important;}
+      html.mmt-dark #mmt-ollama-overlay .mmt-ochip.active{background:#d46880 !important;border-color:#d46880 !important;color:#fff !important;}
+      html.mmt-dark #mmt-ollama-overlay .mmt-obtn.ghost{background:#28282e !important;border-color:#3a3a44 !important;color:#dcdce4 !important;}
       html.mmt-dark #mmt-donate-overlay > div > div:last-child,html.mmt-dark #mmt-wechat-qr-overlay > div > div:last-child{border-top-color:#2e2e35 !important;}
       html.mmt-dark #mmt-donate-overlay .mmt-donate-done,html.mmt-dark #mmt-wechat-qr-overlay .mmt-wxqr-done,
       html.mmt-dark #mmt-myavatar-overlay .mmt-myav-done{background:#c65d75 !important;}
@@ -856,38 +927,10 @@
     el.style.setProperty('display', 'none');
   }
 
-  // ── 聊天页：顶栏「清空聊天记录」按钮（确认弹窗复用页面 showModal）──
-  const CC_LABELS = {
-    'zh-CN': { title: '清空聊天记录', confirm: '确定清空与「{name}」的全部聊天记录？此操作无法恢复。', clear: '清空', cancel: '取消' },
-    'zh-TW': { title: '清空聊天紀錄', confirm: '確定清空與「{name}」的全部聊天紀錄？此操作無法恢復。', clear: '清空', cancel: '取消' },
-    en: { title: 'Clear Chat History', confirm: 'Clear the entire chat with "{name}"? This cannot be undone.', clear: 'Clear', cancel: 'Cancel' },
-    ja: { title: 'チャット履歴を消去', confirm: '「{name}」とのチャット履歴をすべて消去しますか？元に戻せません。', clear: '消去', cancel: 'キャンセル' },
-  };
+  // ── 聊天页顶栏精简：仅保留中间的播放(#btn-play)与截图(#btn-screenshot)，清空聊天与学生人设收口在下方展开栏 ──
   function buildClearChat() {
-    if (document.getElementById('mmt-clear-chat')) return;
-    const shot = document.getElementById('btn-screenshot');
-    const header = document.querySelector('.chat-header');
-    if (!header || !shot) return;
-    const L = CC_LABELS[window.__MMT_LOCALE] || CC_LABELS['zh-CN'];
-    const btn = document.createElement('button');
-    btn.id = 'mmt-clear-chat';
-    btn.title = L.title;
-    // 复用上游顶栏按钮样式,流内排在相机截图按钮右侧(旧版 absolute 定位会压住 v8 新增的相机按钮)
-    btn.className = 'chat-tool-btn';
-    btn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" style="display:block"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
-    btn.addEventListener('click', () => {
-      const st = window.__mmtChatState && window.__mmtChatState();
-      if (!st || st.id == null) return;
-      const esc = escHtml(st.name || '');
-      window.showModal(L.title,
-        `<div style="font-size:13px;color:#666;line-height:1.8;text-align:center;">${L.confirm.replace('{name}', esc)}</div>`,
-        [
-          { text: L.cancel, class: 'cancel', onClick: () => window.closeModal() },
-          { text: L.clear, class: 'danger', onClick: () => { window.closeModal(); const s = window.__mmtChatState(); if (s) s.clearChat(); } },
-        ]);
-    });
-    if (shot.parentNode) shot.parentNode.insertBefore(btn, shot.nextSibling);
-    else header.appendChild(btn);
+    document.getElementById('mmt-clear-chat')?.remove();
+    document.getElementById('mmt-persona-btn')?.remove();
   }
 
   // ── 聊天页：粘贴 / 拖拽发送本地图片（存盘 /u/ → 图片消息；同时接管瓷贴本地选图落盘）──
@@ -1076,25 +1119,26 @@
     'zh-CN': `
       <div class="g-card">
         <div class="g-title">快速上手</div>
-        <div class="g-step"><span class="g-num">1</span><span>进入 <b>更多 → ＋ 添加学生</b> 打开学生库，搜索并选择学生形态，点"添加"后按"完成"；也可在 <b>语音设置</b> 下方创建自定义学生。</span></div>
-        <div class="g-step"><span class="g-num">2</span><span>在"消息"列表点学生进入对话，输入后按回车或点"发送"。<b>发送图片</b>：点输入框右侧"＋/箭头"打开瓷贴选<b>本地图片</b>，或直接<b>把图片拖进窗口</b>、<b>粘贴截图</b>。</span></div>
+        <div class="g-step"><span class="g-num">1</span><span>进入 <b>更多 → ＋ 添加学生</b> 打开学生库，搜索并选择学生形态，点"添加"后按"完成"；也可在 <b>更多 → 添加自定义学生</b> 创建自定义学生。</span></div>
+        <div class="g-step"><span class="g-num">2</span><span>在"消息"列表点学生进入对话，输入后按回车或点"发送"。<b>发送图片</b>：点输入框右侧展开按钮打开瓷贴选<b>本地图片</b>，或直接<b>把图片拖进窗口</b>、<b>粘贴截图</b>。</span></div>
         <div class="g-step"><span class="g-num">3</span><span><b>长按/右键任意气泡</b>可编辑、拆分、合并或删除；<b>长按联系人</b>可设置未读数、清空记录、移出列表。</span></div>
-        <div class="g-step"><span class="g-num">4</span><span>聊天页右上角的<b>垃圾桶按钮</b>可一键清空当前对话；切换语言（简/繁/EN/日）时学生名字会自动变成对应官方译名。</span></div>
+        <div class="g-step"><span class="g-num">4</span><span>聊天展开栏里的<b>学生人设</b>与<b>清空聊天</b>可随时补充设定或清空对话；切换语言（简/繁/EN/日）时学生名字会自动变成对应官方译名。</span></div>
       </div>
       <div class="g-card">
         <div class="g-title">AI 自动回复</div>
-        <div class="g-step"><span class="g-num">1</span><span>进入 <b>更多 → 通用设置 → 连接</b>。<b>本地模型目前暂仅支持 Ollama</b>（默认地址 <code>http://127.0.0.1:11434/v1</code>，API Key 留空）；也支持 DeepSeek / OpenAI 等云端 API。</span></div>
+        <div class="g-step"><span class="g-num">1</span><span>进入 <b>更多 → 通用设置 → 连接</b>。<b>本地模型目前暂仅支持 Ollama</b>（默认地址 <code>http://127.0.0.1:11434/v1</code>，API Key 留空）；也支持 DeepSeek / OpenAI 等云端 API。<b>本地模型对话功能安卓版本暂时无法使用。</b></span></div>
         <div class="g-step"><span class="g-num">2</span><span>勾选 <b>启用 AI 自动回复</b> 后每发一条消息学生自动回信；点击聊天中<b>学生头像或顶栏头像</b>可重新生成一条回复。</span></div>
-        <div class="g-step"><span class="g-num">3</span><span><b>原作人设</b>：30 余位核心学生内置了贴合原作的性格与口癖（星野的大叔腔、白子的沉默、未花的"诶嘿嘿☆"……），自动匹配无需配置；点击聊天框顶栏或展开栏的「学生人设」按钮可随时编辑人设与补充当前情境设定。</span></div>
+        <div class="g-step"><span class="g-num">3</span><span><b>原作人设</b>：30 余位核心学生内置了贴合原作的性格与口癖（星野的大叔腔、白子的沉默、未花的"诶嘿嘿☆"……），自动匹配无需配置；点击聊天框下方展开栏的「学生人设」按钮可随时编辑人设与补充当前情境设定。</span></div>
         <div class="g-step"><span class="g-num">4</span><span><b>图片识别</b>：发送图片后 AI 会先"看图"再回复；发过的图片也会出现在学生的回复选项里（提示词可用 [图:编号] 引导）。</span></div>
         <div class="g-step"><span class="g-num">5</span><span><b>长期记忆</b>：AI 会自动总结更早的对话并长期记住；可在聊天框的「学生人设」弹窗查看记忆状态或一键清除。</span></div>
         <div class="g-tip">API Key 保存在本机并经系统钥匙串加密，不会明文落盘。</div>
       </div>
       <div class="g-card">
         <div class="g-title">本地模型配置（目前暂仅支持 Ollama）</div>
-        <div class="g-step"><span class="g-num">1</span><span><b>下载并安装 Ollama</b>：前往官网 <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">https://ollama.com/download</a> 下载安装（Windows 可运行 <code>OllamaSetup.exe</code> 或执行 <code>winget install Ollama.Ollama</code>；macOS 下载 DMG 安装），安装后启动 Ollama 保持后台运行。</span></div>
-        <div class="g-step"><span class="g-num">2</span><span><b>远程拉取模型</b>：打开系统终端（PowerShell / 终端）执行以下命令拉取所需模型：<br>• 默认聊天模型（推荐）：<code>ollama pull qwen2.5:7b</code><br>• 轻量聊天模型（低显存/内存设备推荐）：<code>ollama pull qwen2.5:1.5b</code><br>• 图片识别视觉模型（可选）：<code>ollama pull qwen2.5vl:3b</code><br>• 查看已下载模型：<code>ollama list</code>（若未自动启动服务可执行 <code>ollama serve</code>）。</span></div>
-        <div class="g-step"><span class="g-num">3</span><span><b>在 MomoTalk 中启用</b>：进入 <b>更多 → 通用设置 → 连接</b>，确认 API 地址为 <code>http://127.0.0.1:11434/v1</code>、API Key 留空，点击<b>「拉取」</b>从下拉框选择本机已下载模型（若未下载 <code>qwen2.5:7b</code>，应用也会自动切换至本机已有的聊天模型），最后点<b>「测试」</b>确认回复正常即可开始对话。</span></div>
+        <div class="g-step"><span class="g-num">1</span><span><b>一键检测与内置安装</b>：进入 <b>更多 → 通用设置 → 连接</b> 点击<b>「拉取」</b>，桌面端会自动检测本机是否已安装 Ollama 与本地模型：若已有模型则默认直接选用；若尚未安装，可在弹窗中填写模型名（留空默认 <code>qwen2.5:7b</code>），校验模型存在后自动安装 Ollama、拉取模型并完成本地聊天配置。</span></div>
+        <div class="g-step"><span class="g-num">2</span><span><b>内置官方安装命令</b>：<br>• Windows（PowerShell）：<code>irm https://ollama.com/install.ps1 | iex</code><br>• macOS（终端）：<code>curl -fsSL https://ollama.com/install.sh | sh</code><br>• 官网手动下载：<a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">https://ollama.com/download</a></span></div>
+        <div class="g-step"><span class="g-num">3</span><span><b>常用模型参考</b>：默认聊天模型 <code>qwen2.5:7b</code>、轻量模型 <code>qwen2.5:1.5b</code>、图片识别模型 <code>qwen2.5vl:3b</code>（终端可执行 <code>ollama list</code> 查看本地模型）。</span></div>
+        <div class="g-tip"><b>提示：</b>本地模型对话功能安卓版本暂时无法使用。安卓用户请在「通用设置 → 连接」填写 DeepSeek / OpenAI 等云端 API。</div>
       </div>
       <div class="g-card">
         <div class="g-title">语音朗读</div>
@@ -1110,15 +1154,15 @@
     'zh-TW': `
       <div class="g-card">
         <div class="g-title">快速上手</div>
-        <div class="g-step"><span class="g-num">1</span><span>進入 <b>更多 → ＋ 新增學生</b> 開啟學生庫，搜尋並選擇形態後按「完成」；也可在 <b>語音設置</b> 下方建立自訂學生。</span></div>
+        <div class="g-step"><span class="g-num">1</span><span>進入 <b>更多 → ＋ 新增學生</b> 開啟學生庫，搜尋並選擇形態後按「完成」；也可在 <b>更多 → 新增自訂學生</b> 建立自訂學生。</span></div>
         <div class="g-step"><span class="g-num">2</span><span>輸入後按 Enter 或點「傳送」。<b>傳送圖片</b>：點輸入欄右側展開磁貼選<b>本地圖片</b>，或直接<b>拖曳圖片進視窗</b>、<b>貼上截圖</b>。</span></div>
         <div class="g-step"><span class="g-num">3</span><span><b>長按/右鍵氣泡</b>可編輯、拆分或合併訊息；<b>長按聯絡人</b>可管理未讀數與會話。</span></div>
       </div>
       <div class="g-card">
         <div class="g-title">本地模型設定（目前暫僅支援 Ollama）</div>
-        <div class="g-step"><span class="g-num">1</span><span><b>下載並安裝 Ollama</b>：前往 <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">https://ollama.com/download</a> 下載安裝（Windows 可用 <code>OllamaSetup.exe</code> 或執行 <code>winget install Ollama.Ollama</code>），啟動並保持背景執行。</span></div>
-        <div class="g-step"><span class="g-num">2</span><span><b>遠端拉取模型</b>：於終端機執行 <code>ollama pull qwen2.5:7b</code>（預設推薦）或 <code>ollama pull qwen2.5:1.5b</code>（輕量模型），如需識圖可再執行 <code>ollama pull qwen2.5vl:3b</code>；可用 <code>ollama list</code> 查看已下載模型。</span></div>
-        <div class="g-step"><span class="g-num">3</span><span><b>在 MomoTalk 啟用</b>：前往 <b>更多 → 一般設定 → 連線</b>，確認位址為 <code>http://127.0.0.1:11434/v1</code>（API Key 留空），點「拉取」選擇已安裝模型並點「測試」驗證連線（支援 DeepSeek / OpenAI 雲端介面與 30+ 原作人設）。</span></div>
+        <div class="g-step"><span class="g-num">1</span><span><b>一鍵偵測與內建安裝</b>：於 <b>更多 → 一般設定 → 連線</b> 點擊<b>「拉取」</b>，桌面版會自動偵測本機 Ollama 與既有模型；尚未安裝時可輸入模型名稱（留空預設 <code>qwen2.5:7b</code>），驗證存在後自動安裝、拉取並完成設定。</span></div>
+        <div class="g-step"><span class="g-num">2</span><span><b>內建安裝指令</b>：Windows <code>irm https://ollama.com/install.ps1 | iex</code>；macOS <code>curl -fsSL https://ollama.com/install.sh | sh</code>。</span></div>
+        <div class="g-tip"><b>提示：</b>本地模型對話功能安卓版本暫時無法使用。Android 請於一般設定填寫雲端 OpenAI 相容 API。</div>
       </div>
       <div class="g-card">
         <div class="g-title">語音朗讀</div>
@@ -1127,15 +1171,15 @@
     en: `
       <div class="g-card">
         <div class="g-title">Quick Start</div>
-        <div class="g-step"><span class="g-num">1</span><span>Open <b>More → ＋ Add Student</b> to pick characters from the library, or create custom students under <b>Voice</b> settings.</span></div>
+        <div class="g-step"><span class="g-num">1</span><span>Open <b>More → ＋ Add Student</b> to pick characters from the library, or open <b>More → Add Custom Student</b> to create custom students.</span></div>
         <div class="g-step"><span class="g-num">2</span><span>To <b>send images</b>, open the More tiles beside the input box and tap <b>Image</b>, or drag-and-drop / paste images directly into the chat window.</span></div>
         <div class="g-step"><span class="g-num">3</span><span><b>Long-press or right-click</b> a bubble to edit, split, or merge boxes; long-press a contact to manage unread counts or clear history.</span></div>
       </div>
       <div class="g-card">
         <div class="g-title">Local Models (Ollama Supported Currently)</div>
-        <div class="g-step"><span class="g-num">1</span><span><b>Download & install Ollama</b>: Visit <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">https://ollama.com/download</a> (on Windows run <code>OllamaSetup.exe</code> or <code>winget install Ollama.Ollama</code>), then launch Ollama so it runs in the background.</span></div>
-        <div class="g-step"><span class="g-num">2</span><span><b>Pull models remotely</b>: Run <code>ollama pull qwen2.5:7b</code> (recommended) or <code>ollama pull qwen2.5:1.5b</code> (lightweight) in your terminal; optionally run <code>ollama pull qwen2.5vl:3b</code> for vision. Check installed models with <code>ollama list</code> (start manually via <code>ollama serve</code> if needed).</span></div>
-        <div class="g-step"><span class="g-num">3</span><span><b>Connect in MomoTalk</b>: Open <b>More → General → Connection</b>, keep <code>http://127.0.0.1:11434/v1</code> (leave API Key blank), click <b>Fetch</b> to pick an installed model, and click <b>Test</b>. OpenAI-compatible cloud APIs (DeepSeek, OpenAI, Moonshot) are also supported.</span></div>
+        <div class="g-step"><span class="g-num">1</span><span><b>One-Click Detect & Install</b>: Open <b>More → General → Connection</b> and click <b>Fetch</b>. Desktop builds automatically check Ollama and existing local models, or let you install Ollama and pull a verified model (default <code>qwen2.5:7b</code>) automatically.</span></div>
+        <div class="g-step"><span class="g-num">2</span><span><b>Built-in Install Commands</b>: Windows PowerShell <code>irm https://ollama.com/install.ps1 | iex</code>; macOS Terminal <code>curl -fsSL https://ollama.com/install.sh | sh</code>.</span></div>
+        <div class="g-tip"><b>Note:</b> Local model chat is currently unavailable on Android. Android users can configure any cloud OpenAI-compatible API (DeepSeek, OpenAI, etc.).</div>
       </div>
       <div class="g-card">
         <div class="g-title">Voice & Security</div>
@@ -1144,15 +1188,15 @@
     ja: `
       <div class="g-card">
         <div class="g-title">クイックスタート</div>
-        <div class="g-step"><span class="g-num">1</span><span><b>その他 → ＋ 生徒を追加</b> からキャラクターを追加できます（<b>音声設定</b> 画面の下部でカスタム生徒も作成可能）。</span></div>
+        <div class="g-step"><span class="g-num">1</span><span><b>その他 → ＋ 生徒を追加</b> からキャラクターを追加でき、<b>その他 → カスタム生徒を追加</b> からオリジナル生徒も作成できます。</span></div>
         <div class="g-step"><span class="g-num">2</span><span>画像を送信するには入力欄横のパネルから<b>ローカル画像</b>を選ぶか、ウィンドウへ直接ドラッグ＆ドロップ／貼り付けします。</span></div>
         <div class="g-step"><span class="g-num">3</span><span>吹き出しを<b>長押し／右クリック</b>すると編集・分割・統合が可能。連打や再生成は生徒アイコンをクリックしてください。</span></div>
       </div>
       <div class="g-card">
         <div class="g-title">ローカルモデル設定（現在は Ollama のみ対応）</div>
-        <div class="g-step"><span class="g-num">1</span><span><b>Ollama のダウンロードと導入</b>：<a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">https://ollama.com/download</a> から導入し（Windows は <code>OllamaSetup.exe</code> または <code>winget install Ollama.Ollama</code>）、起動して常駐させます。</span></div>
-        <div class="g-step"><span class="g-num">2</span><span><b>モデルをリモート取得（pull）</b>：ターミナルで <code>ollama pull qwen2.5:7b</code>（推奨）または <code>ollama pull qwen2.5:1.5b</code>（軽量）を実行します。画像認識には <code>ollama pull qwen2.5vl:3b</code> を取得し、<code>ollama list</code> で確認できます。</span></div>
-        <div class="g-step"><span class="g-num">3</span><span><b>MomoTalk で利用する</b>：<b>その他 → 一般設定 → 接続</b> でアドレス <code>http://127.0.0.1:11434/v1</code>（API Key 空欄）のまま「取得」→「テスト」を実行すると会話できます（DeepSeek / OpenAI 互換 API も利用可能）。</span></div>
+        <div class="g-step"><span class="g-num">1</span><span><b>ワンクリック検出・導入</b>：<b>その他 → 一般設定 → 接続</b> で「取得」を押すと Ollama と導入済みモデルを自動検出します。未導入の場合はモデル名（空欄なら既定 <code>qwen2.5:7b</code>）を確認のうえ自動で導入・設定します。</span></div>
+        <div class="g-step"><span class="g-num">2</span><span><b>組み込み導入コマンド</b>：Windows <code>irm https://ollama.com/install.ps1 | iex</code>／macOS <code>curl -fsSL https://ollama.com/install.sh | sh</code>。</span></div>
+        <div class="g-tip"><b>ご注意：</b>ローカルモデル対話機能は Android 版では現在ご利用いただけません。Android ではクラウド OpenAI 互換 API をご利用ください。</div>
       </div>
       <div class="g-card">
         <div class="g-title">音声機能</div>
@@ -1186,10 +1230,10 @@
       #mmt-tutorial-guide + #tutorial-list{margin-top:2px;}
       .bottom-nav .nav-add{display:none !important;}
       .header-tools{display:none !important;}
-      #mmt-more-options .segmented{display:flex;gap:4px;}
-      #mmt-more-options .seg-btn{border:1px solid #eee0e5;background:#fff;color:#8d8394;
-        border-radius:8px;padding:4px 10px;font-size:11.5px;cursor:pointer;transition:all .15s;}
-      #mmt-more-options .seg-btn.active{background:#e56d84;border-color:#e56d84;color:#fff;}
+      .segmented, #mmt-more-options .segmented{display:flex;align-items:center;gap:3px;padding:3px;border-radius:14px;}
+      .seg-btn, #mmt-more-options .seg-btn{border:none;background:transparent;color:#8d8394;
+        border-radius:11px;padding:5px 10px;font-size:11.5px;line-height:1.2;cursor:pointer;transition:background .15s,color .15s;}
+      .seg-btn.active, #mmt-more-options .seg-btn.active{background:#e56d84;color:#fff;}
       #mmt-more-options .more-list-item{display:flex;align-items:center;gap:10px;}
       #mmt-more-options .more-list-item > span:nth-child(2){margin-right:auto;}
       .more-list-item, .contact-item, .picker-item, .role-switch,
@@ -1475,6 +1519,7 @@
   let initTicks = 0;
   function runAllPatches() {
     moveAddEntry();
+    relocateStudentSettingCards();
     buildMoreOptions();
     buildThemeQuickBtn();
     addEntryIcons();
@@ -1494,7 +1539,6 @@
     migrateImgs();
     tryApplyLocaleNames();
     const readyDone = !!document.getElementById('mmt-tutorial-guide')
-      && !!document.getElementById('mmt-clear-chat')
       && !!document.getElementById('mmt-img-bound')
       && !!(window.sendMessage && window.sendMessage.__mmtGuard)
       && !!(window.commitSendText && window.commitSendText.__mmtImg)

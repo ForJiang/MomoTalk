@@ -25,6 +25,7 @@
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
     const removeIds = [
+      'mmt-ollama-overlay',
       'mmt-persona-overlay',
       'mmt-wechat-qr-overlay',
       'mmt-myavatar-overlay',

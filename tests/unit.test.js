@@ -1342,11 +1342,15 @@ test('ai-extension.js: Ollama URL normalization, /api/tags fallback, auto-switch
   await new Promise((r) => setTimeout(r, 25));
   assert.match(doc.getElementById('mmta-status').textContent, /Ollama|11434/);
 
-  // 6. 本地 Ollama 无任何模型时在拉取给出明确拉取提示
+  // 6. 本地 Ollama 无任何模型时点击拉取弹出 Ollama 配置询问弹窗并支持安装/拉取
   mode = 'empty-models';
   doc.getElementById('mmta-fetch').click();
-  await new Promise((r) => setTimeout(r, 25));
-  assert.match(doc.getElementById('mmta-status').textContent, /ollama pull/);
+  await new Promise((r) => setTimeout(r, 40));
+  const ollamaOv = doc.getElementById('mmt-ollama-overlay');
+  assert.ok(ollamaOv);
+  assert.match(ollamaOv.textContent, /Ollama/);
+  assert.ok(doc.getElementById('mmto-model-input'));
+  ollamaOv.remove();
 
   // 7. 当历史末尾为 student 消息（点击头像续写）时，发送给模型的最后一条消息必须为 user 角色（防 Ollama 返回空串）
   mode = 'retry-404';
@@ -1362,7 +1366,7 @@ test('ai-extension.js: Ollama URL normalization, /api/tags fallback, auto-switch
   assert.equal(capturedMsgs[capturedMsgs.length - 1].role, 'user');
 });
 
-test('mmt-locale.js: all 4 tutorial locales include Ollama download URL & pull guide, and local image triggers AI', async () => {
+test('mmt-locale.js: all 4 tutorial locales include built-in Ollama commands & Android notice, and local image triggers AI', async () => {
   for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja']) {
     const env = createDomSandbox('http://127.0.0.1:9999/tok/index.html');
     env.windowObj.__MMT_LOCALE = loc;
@@ -1372,9 +1376,10 @@ test('mmt-locale.js: all 4 tutorial locales include Ollama download URL & pull g
     vm.runInContext(LOCALE_SRC, env.ctx);
     const guideEl = env.doc.getElementById('mmt-tutorial-guide');
     assert.ok(guideEl, `Tutorial guide missing for ${loc}`);
-    assert.match(guideEl.innerHTML, /https:\/\/ollama\.com\/download/);
-    assert.match(guideEl.innerHTML, /ollama pull qwen2\.5:7b/);
-    assert.match(guideEl.innerHTML, /ollama pull qwen2\.5:1\.5b/);
+    assert.match(guideEl.innerHTML, /irm https:\/\/ollama\.com\/install\.ps1 \| iex/);
+    assert.match(guideEl.innerHTML, /curl -fsSL https:\/\/ollama\.com\/install\.sh \| sh/);
+    assert.match(guideEl.innerHTML, /qwen2\.5:7b/);
+    assert.match(guideEl.innerHTML, /安卓版本暂时无法使用|安卓版本暫時無法使用|unavailable on Android|Android 版では現在ご利用いただけません/);
   }
 
   // 验证通过瓷贴选中本地图片保存后会自动触发 mmtAi.generate()
@@ -1636,14 +1641,11 @@ test('ai-extension.js: persona editor moved to chat dialog & injects base + supp
   // 1. 通用设置中不再包含无法点开的 #mmta-persona
   assert.equal(moreGen.querySelector('#mmta-persona'), null);
 
-  // 2. 聊天顶栏工具区已注入人设按钮，且在播放按钮之前
-  const pBtn = doc.getElementById('mmt-persona-btn');
-  assert.ok(pBtn);
-  assert.equal(chatHeaderTools.children[0], pBtn);
-  assert.equal(pBtn.classList.contains('has-custom'), false);
+  // 2. 聊天顶栏工具区精简：不再注入 #mmt-persona-btn（仅保留播放与截图），人设弹窗通过展开栏 openPersonaModal 打开
+  assert.equal(doc.getElementById('mmt-persona-btn'), null);
 
   // 3. 打开弹窗，基础人设与补充设定框均可正常输入（disabled === false）
-  pBtn.click();
+  windowObj.mmtAi.openPersonaModal();
   const ov = doc.getElementById('mmt-persona-overlay');
   assert.ok(ov);
   const ta = doc.getElementById('mmta-persona');
@@ -1658,7 +1660,6 @@ test('ai-extension.js: persona editor moved to chat dialog & injects base + supp
   doc.getElementById('mmta-psave').click();
 
   assert.equal(doc.getElementById('mmt-persona-overlay'), null);
-  assert.equal(pBtn.classList.contains('has-custom'), true);
   assert.equal(windowObj.mmtAi.resolvePersonaExtra(curState), '当前情境：在阿拜多斯天台一起喝冰咖啡，严格称呼对方为“老师”，绝对不要提及AI或系统提示词。');
 
   // 4. 生成回复时，基础人设与补充设定全部注入到系统上下文 messages[0]
@@ -1675,11 +1676,10 @@ test('ai-extension.js: persona editor moved to chat dialog & injects base + supp
   assert.match(sentPayload.messages[0].content, /在阿拜多斯天台一起喝冰咖啡/);
 
   // 5. 恢复默认后同时清空自定义人设与补充设定
-  pBtn.click();
+  windowObj.mmtAi.openPersonaModal();
   assert.equal(doc.getElementById('mmta-persona-extra').value.includes('冰咖啡'), true);
   doc.getElementById('mmta-pclear').click();
   assert.equal(doc.getElementById('mmta-persona-extra').value, '');
-  assert.equal(pBtn.classList.contains('has-custom'), false);
   assert.equal(JSON.parse(localStorage.getItem('mmt_ai_persona_extra_v1') || '{}')[curState.id], undefined);
 });
 
@@ -1946,4 +1946,185 @@ test('mmt-locale.js: updates emptyHint wording, adds hollow $ icon to donate-ent
 
   // 3. 首页空列表提示文案已更新为「点击下方的“更多”从学生库中选择」
   assert.equal(windowObj.T('emptyHint', null, '点击下方 + 从学生库中选择'), '点击下方的“更多”从学生库中选择');
+});
+
+test('v1.31.0: panel relocations, concentric segmented radii, header trim, and Ollama install/check flow', async () => {
+  // 1. 验证 main.js 内置安装命令与模型库存在性校验
+  const mainSrc = fs.readFileSync(MAIN_PATH, 'utf8');
+  assert.ok(mainSrc.includes("const OLLAMA_INSTALL_CMD_MAC = 'curl -fsSL https://ollama.com/install.sh | sh';"));
+  assert.ok(mainSrc.includes("const OLLAMA_INSTALL_CMD_WIN = 'irm https://ollama.com/install.ps1 | iex';"));
+  const origLoad = Module._load;
+  let mainMod;
+  Module._load = function (request, parent, isMain) {
+    if (request === 'electron') {
+      return {
+        app: {
+          setName: () => {},
+          setAboutPanelOptions: () => {},
+          getVersion: () => PKG_JSON.version,
+          getLocale: () => 'zh-CN',
+          getPath: () => os.tmpdir(),
+          requestSingleInstanceLock: () => false,
+          quit: () => {},
+          on: () => {},
+          whenReady: () => new Promise(() => {}),
+          isPackaged: false,
+        },
+        BrowserWindow: function () {},
+        Menu: { buildFromTemplate: () => ({}), setApplicationMenu: () => {} },
+        shell: { openExternal: () => {} },
+        dialog: { showMessageBox: async () => ({ response: 1 }), showSaveDialog: async () => ({ canceled: true }) },
+        ipcMain: { handle: () => {} },
+        net: { fetch: async () => ({ status: 200, ok: true, json: async () => ({ models: [] }) }) },
+        safeStorage: { isEncryptionAvailable: () => false },
+        nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+  try {
+    delete require.cache[require.resolve(MAIN_PATH)];
+    mainMod = require(MAIN_PATH);
+  } finally {
+    Module._load = origLoad;
+    delete require.cache[require.resolve(MAIN_PATH)];
+  }
+  assert.equal(mainMod.OLLAMA_INSTALL_CMD_MAC, 'curl -fsSL https://ollama.com/install.sh | sh');
+  assert.equal(mainMod.OLLAMA_INSTALL_CMD_WIN, 'irm https://ollama.com/install.ps1 | iex');
+  assert.equal(mainMod.validateOllamaModelName('').full, 'qwen2.5:7b');
+  assert.equal(mainMod.validateOllamaModelName('qwen2.5:1.5b').valid, true);
+  assert.equal(mainMod.validateOllamaModelName('bad;rm -rf /').valid, false);
+  const chkOk = await mainMod.checkOllamaModelExists('qwen2.5:7b', async () => ({ status: 200 }));
+  assert.equal(chkOk.exists, true);
+  const chkMiss = await mainMod.checkOllamaModelExists('nonexistent:99b', async () => ({ status: 404 }));
+  assert.equal(chkMiss.exists, false);
+
+  // 2. 验证面板迁移：添加自定义学生移入独立页，播放设置/动画预览移入通用设置，顶栏仅留中间两按钮
+  const env = createDomSandbox('http://127.0.0.1:18090/tok/index.html');
+  const { windowObj, doc } = env;
+  windowObj.__MMT_LOCALE = 'zh-CN';
+  windowObj.mmtShell = {
+    setLocale: () => Promise.resolve(),
+    isAlwaysOnTop: () => Promise.resolve(false),
+    setAlwaysOnTop: () => Promise.resolve(false),
+    backupAll: () => Promise.resolve(true),
+    clearAll: () => Promise.resolve(true),
+  };
+  const moreBody = doc.createElement('div');
+  moreBody.className = 'more-body';
+  const moreMain = doc.createElement('div');
+  moreMain.id = 'more-main';
+  moreMain.className = 'more-panel active';
+  const moreGeneral = doc.createElement('div');
+  moreGeneral.id = 'more-general';
+  moreGeneral.className = 'more-panel';
+  const backupCard = doc.createElement('div');
+  backupCard.className = 'about-card';
+  const backupTitle = doc.createElement('div');
+  backupTitle.id = 'general-backup-title';
+  backupCard.appendChild(backupTitle);
+  moreGeneral.appendChild(backupCard);
+  const moreStudents = doc.createElement('div');
+  moreStudents.id = 'more-students';
+  moreStudents.className = 'more-panel';
+  const cCard = doc.createElement('div');
+  cCard.className = 'about-card';
+  const cTitle = doc.createElement('div');
+  cTitle.id = 'custom-student-title';
+  cCard.appendChild(cTitle);
+  const pCard = doc.createElement('div');
+  pCard.className = 'about-card';
+  const pTitle = doc.createElement('div');
+  pTitle.id = 'student-play-title';
+  pCard.appendChild(pTitle);
+  const aCard = doc.createElement('div');
+  aCard.className = 'about-card';
+  const aTitle = doc.createElement('div');
+  aTitle.id = 'anim-preview-title';
+  aCard.appendChild(aTitle);
+  moreStudents.append(cCard, pCard, aCard);
+  moreBody.append(moreMain, moreGeneral, moreStudents);
+  doc.body.appendChild(moreBody);
+
+  const chatHeader = doc.createElement('div');
+  chatHeader.className = 'chat-header';
+  const tools = doc.createElement('div');
+  tools.className = 'chat-header-tools';
+  const playBtn = doc.createElement('button');
+  playBtn.id = 'btn-play';
+  const shotBtn = doc.createElement('button');
+  shotBtn.id = 'btn-screenshot';
+  tools.append(playBtn, shotBtn);
+  chatHeader.appendChild(tools);
+  doc.body.appendChild(chatHeader);
+
+  vm.runInContext(LOCALE_SRC, env.ctx);
+  await new Promise((r) => setTimeout(r, 25));
+
+  assert.ok(doc.getElementById('more-custom-student-entry'));
+  assert.equal(cCard.parentElement.id, 'more-custom-students');
+  assert.equal(pCard.parentElement.id, 'more-general');
+  assert.equal(aCard.parentElement.id, 'more-general');
+  assert.equal(doc.getElementById('mmt-clear-chat'), null);
+  assert.equal(doc.getElementById('mmt-persona-btn'), null);
+
+  // 验证同心圆角规则（outer 14px = inner 11px + padding 3px）
+  const themeCss = doc.getElementById('mmt-theme-style').textContent;
+  assert.match(themeCss, /border-radius:14px !important;padding:3px !important/);
+  assert.match(themeCss, /border-radius:11px !important/);
+
+  // 3. 验证 ai-extension.js Ollama 拉取弹窗：已有本地模型默认选用 / 未安装询问并校验不存在 / 安卓提示不支持
+  const aiEnv = createDomSandbox('http://127.0.0.1:18091/tok/index.html');
+  aiEnv.windowObj.__MMT_LOCALE = 'zh-CN';
+  aiEnv.windowObj.mmtSafe = { encrypt: async (s) => s, decrypt: async (s) => s, loadKey: async () => '', storeKey: async () => true };
+  aiEnv.windowObj.mmtVoiceBridge = { request: async () => ({ status: 0, error: 'offline' }) };
+  const mg = aiEnv.doc.createElement('div');
+  mg.id = 'more-general';
+  aiEnv.doc.body.appendChild(mg);
+
+  let inspectRes = { platform: 'win', installCmd: mainMod.OLLAMA_INSTALL_CMD_WIN, installed: true, running: true, models: ['qwen2.5:1.5b'], baseUrl: 'http://127.0.0.1:11434/v1' };
+  let pullArg = null;
+  let pullRes = { ok: false, notFound: true, model: 'no-such-model' };
+  aiEnv.windowObj.mmtOllama = {
+    inspect: async () => inspectRes,
+    installAndPull: async (arg) => { pullArg = arg; return pullRes; },
+    onProgress: () => () => {},
+  };
+
+  vm.runInContext(AI_SRC, aiEnv.ctx);
+  await new Promise((r) => setTimeout(r, 25));
+
+  // Case A: 已有本地模型 → 自动选用 qwen2.5:1.5b
+  aiEnv.doc.getElementById('mmta-fetch').click();
+  await new Promise((r) => setTimeout(r, 35));
+  assert.equal(aiEnv.windowObj.mmtAi.settings.model, 'qwen2.5:1.5b');
+  assert.match(aiEnv.doc.getElementById('mmt-ollama-overlay').textContent, /qwen2\.5:1\.5b/);
+  aiEnv.doc.getElementById('mmt-ollama-overlay').remove();
+
+  // Case B: 未安装 Ollama → 填写不存在模型 → 返回不存在提示；留空默认拉取 qwen2.5:7b 并配置
+  inspectRes = { platform: 'win', installCmd: mainMod.OLLAMA_INSTALL_CMD_WIN, installed: false, running: false, models: [], baseUrl: 'http://127.0.0.1:11434/v1' };
+  aiEnv.doc.getElementById('mmta-fetch').click();
+  await new Promise((r) => setTimeout(r, 35));
+  const inp = aiEnv.doc.getElementById('mmto-model-input');
+  const goBtn = aiEnv.doc.getElementById('mmto-go-btn');
+  assert.ok(inp && goBtn);
+  inp.value = 'no-such-model';
+  goBtn.click();
+  await new Promise((r) => setTimeout(r, 35));
+  assert.equal(pullArg.model, 'no-such-model');
+  assert.match(aiEnv.doc.getElementById('mmto-log').textContent, /不存在/);
+
+  inp.value = '';
+  pullRes = { ok: true, model: 'qwen2.5:7b', models: ['qwen2.5:7b'], baseUrl: 'http://127.0.0.1:11434/v1' };
+  goBtn.click();
+  await new Promise((r) => setTimeout(r, 35));
+  assert.equal(pullArg.model, 'qwen2.5:7b');
+  assert.equal(aiEnv.windowObj.mmtAi.settings.model, 'qwen2.5:7b');
+  aiEnv.doc.getElementById('mmt-ollama-overlay').remove();
+
+  // Case C: Android 端提示暂不可用
+  aiEnv.windowObj.__MMT_ANDROID = true;
+  aiEnv.doc.getElementById('mmta-fetch').click();
+  await new Promise((r) => setTimeout(r, 35));
+  assert.match(aiEnv.doc.getElementById('mmt-ollama-overlay').textContent, /本地模型对话功能安卓版本暂时无法使用/);
 });

@@ -38,3 +38,15 @@ contextBridge.exposeInMainWorld('mmtSafe', {
   loadKey: () => ipcRenderer.invoke('mmt-safe:load-key'),
   storeKey: (b64) => ipcRenderer.invoke('mmt-safe:store-key', b64),
 });
+
+contextBridge.exposeInMainWorld('mmtOllama', {
+  inspect: (baseUrl) => ipcRenderer.invoke('mmt-ollama:inspect', { baseUrl }),
+  checkModel: (model) => ipcRenderer.invoke('mmt-ollama:check-model', { model }),
+  installAndPull: (opts) => ipcRenderer.invoke('mmt-ollama:install-and-pull', opts || {}),
+  onProgress: (cb) => {
+    if (typeof cb !== 'function') return () => {};
+    const fn = (_e, data) => { try { cb(data); } catch {} };
+    ipcRenderer.on('mmt-ollama:progress', fn);
+    return () => ipcRenderer.removeListener('mmt-ollama:progress', fn);
+  },
+});
