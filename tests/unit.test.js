@@ -1888,6 +1888,20 @@ test('web-bridge.js: enables Demo Mode by default on first visit while respectin
   assert.notEqual(env2.windowObj.__MMT_WEB_DEMO_INIT, true);
 });
 
+test('web-bridge.js: API keys are not persisted in localStorage or Base64 fallback', async () => {
+  const WEB_BRIDGE_SRC = fs.readFileSync(path.join(ROOT, 'web', 'web-bridge.js'), 'utf8');
+  const env = createDomSandbox('https://forjiang.github.io/MomoTalk/');
+  env.windowObj.localStorage.setItem('mmt_web_apikey_enc_v1', 'legacy-sensitive-value');
+
+  vm.runInContext(WEB_BRIDGE_SRC, env.ctx);
+
+  assert.equal(await env.windowObj.mmtSafe.loadKey(), '');
+  assert.equal(env.windowObj.localStorage.getItem('mmt_web_apikey_enc_v1'), null);
+  assert.equal((WEB_BRIDGE_SRC.match(/localStorage\.setItem\('mmt_web_apikey_enc_v1'/g) || []).length, 0);
+  assert.equal((WEB_BRIDGE_SRC.match(/return\s+'b64:'/g) || []).length, 0);
+  assert.equal(typeof env.windowObj.mmtSafe.encrypt, 'function');
+});
+
 test('mmt-locale.js: updates emptyHint wording, adds hollow $ icon to donate-entry, and removes deprecated .nav-add', async () => {
   const env = createDomSandbox('http://127.0.0.1:18088/tok/index.html');
   const { windowObj, doc } = env;
