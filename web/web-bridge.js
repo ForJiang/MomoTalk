@@ -301,7 +301,7 @@
     },
   };
 
-  // ── 5. 安全密钥持久化桥：优先使用 WebCrypto AES-GCM (IndexedDB 密钥)，不可用时降级 UTF-8 Base64 ─
+  // ── 5. 安全密钥持久化桥：使用 WebCrypto AES-GCM 与 IndexedDB 密钥 ─
   function getDbKey() {
     return new Promise((resolve, reject) => {
       if (!window.indexedDB || !window.crypto || !window.crypto.subtle) {
@@ -371,11 +371,12 @@
 
   window.mmtSafe = {
     loadKey: async function () {
+      try { localStorage.removeItem('mmt_web_apikey_enc_v1'); } catch {}
       try {
         const v = await idbKeyOp('readonly', (s) => s.get('api_key_enc_v1'));
         if (typeof v === 'string') return v.trim();
       } catch {}
-      try { return String(localStorage.getItem('mmt_web_apikey_enc_v1') || '').trim(); } catch { return ''; }
+      return '';
     },
     storeKey: async function (encoded) {
       const val = encoded ? String(encoded).trim() : '';
@@ -383,13 +384,7 @@
         await idbKeyOp('readwrite', (s) => (val ? s.put(val, 'api_key_enc_v1') : s.delete('api_key_enc_v1')));
         try { localStorage.removeItem('mmt_web_apikey_enc_v1'); } catch {}
         return true;
-      } catch {
-        try {
-          if (val) localStorage.setItem('mmt_web_apikey_enc_v1', val);
-          else localStorage.removeItem('mmt_web_apikey_enc_v1');
-          return true;
-        } catch { return false; }
-      }
+      } catch { return false; }
     },
     encrypt: async function (plain) {
       const s = String(plain || '');
@@ -403,22 +398,11 @@
         combined.set(iv, 0);
         combined.set(cipher, iv.length);
         return 'aes:' + bytesToBase64(combined);
-      } catch {
-        try {
-          return 'b64:' + bytesToBase64(new TextEncoder().encode(s));
-        } catch {
-          return '';
-        }
-      }
+      } catch { return ''; }
     },
     decrypt: async function (encoded) {
       const raw = String(encoded || '');
       if (!raw) return '';
-      if (raw.indexOf('b64:') === 0) {
-        try {
-          return new TextDecoder().decode(base64ToBytes(raw.slice(4)));
-        } catch { return ''; }
-      }
       if (raw.indexOf('aes:') === 0) {
         try {
           const key = await getDbKey();
