@@ -111,6 +111,22 @@
       moveRight: '后移',
       removeQueue: '移出',
       noChatWarning: '打开任意学生对话即可实时预览并按该学生单独配置壁纸',
+      cropTitle: '裁切壁纸',
+      cropBatchHint: '第 {idx}/{total} 张',
+      cropSubHint: '拖拽选区或边角调大小 · 默认贴合当前聊天框比例，9:16 竖图也能精准取景',
+      cropRatioChat: '聊天框比例',
+      cropRatioFree: '自由比例',
+      cropAlignTop: '靠上(人物)',
+      cropAlignCenter: '居中',
+      cropAlignFull: '全图',
+      cropInfoFmt: '原图 {ow}×{oh} → 裁切 {cw}×{ch}',
+      cropConfirmBtn: '确认裁切',
+      cropUseOrigBtn: '使用原图',
+      cropCancelBtn: '跳过',
+      cropCloseBtn: '取消',
+      cropTip: '裁切取景',
+      croppedSaved: '已更新裁切后的壁纸',
+      cropAnimSkipHint: '动图与视频保留完整动态，已跳过静态裁切',
     },
     'zh-TW': {
       btnTitle: '桌布設定',
@@ -209,6 +225,22 @@
       moveRight: '後移',
       removeQueue: '移出',
       noChatWarning: '開啟任意學生對話即可即時預覽並依學生單獨設定桌布',
+      cropTitle: '裁切桌布',
+      cropBatchHint: '第 {idx}/{total} 張',
+      cropSubHint: '拖曳選區或邊角調整大小 · 預設貼合目前聊天框比例，9:16 直圖也能精準取景',
+      cropRatioChat: '聊天框比例',
+      cropRatioFree: '自由比例',
+      cropAlignTop: '靠上(人物)',
+      cropAlignCenter: '置中',
+      cropAlignFull: '全圖',
+      cropInfoFmt: '原圖 {ow}×{oh} → 裁切 {cw}×{ch}',
+      cropConfirmBtn: '確認裁切',
+      cropUseOrigBtn: '使用原圖',
+      cropCancelBtn: '略過',
+      cropCloseBtn: '取消',
+      cropTip: '裁切取景',
+      croppedSaved: '已更新裁切後的桌布',
+      cropAnimSkipHint: '動圖與影片保留完整動態，已略過靜態裁切',
     },
     en: {
       btnTitle: 'Wallpaper Settings',
@@ -307,6 +339,22 @@
       moveRight: 'Move later',
       removeQueue: 'Remove',
       noChatWarning: 'Open any student chat to preview live and customize per-student wallpapers',
+      cropTitle: 'Crop Wallpaper',
+      cropBatchHint: '{idx} / {total}',
+      cropSubHint: 'Drag frame or handles to compose · Matches chat ratio by default so 9:16 art frames cleanly',
+      cropRatioChat: 'Chat Ratio',
+      cropRatioFree: 'Free',
+      cropAlignTop: 'Upper (Face)',
+      cropAlignCenter: 'Center',
+      cropAlignFull: 'Full Image',
+      cropInfoFmt: 'Source {ow}×{oh} → Crop {cw}×{ch}',
+      cropConfirmBtn: 'Apply Crop',
+      cropUseOrigBtn: 'Use Original',
+      cropCancelBtn: 'Skip',
+      cropCloseBtn: 'Cancel',
+      cropTip: 'Crop image',
+      croppedSaved: 'Cropped wallpaper saved',
+      cropAnimSkipHint: 'Animated GIF/WebP & videos skip static crop to keep motion',
     },
     ja: {
       btnTitle: '壁紙設定',
@@ -405,6 +453,22 @@
       moveRight: '右へ',
       removeQueue: '外す',
       noChatWarning: '生徒とのトークを開くとリアルタイム調整と個別設定が可能です',
+      cropTitle: '壁紙を切り抜く',
+      cropBatchHint: '{idx}/{total} 枚目',
+      cropSubHint: '枠や角をドラッグして調整 · トーク画面比率に自動合わせ（縦長9:16も綺麗に配置）',
+      cropRatioChat: 'トーク比率',
+      cropRatioFree: '自由',
+      cropAlignTop: '上寄せ(人物)',
+      cropAlignCenter: '中央',
+      cropAlignFull: '全体',
+      cropInfoFmt: '元画像 {ow}×{oh} → 切抜 {cw}×{ch}',
+      cropConfirmBtn: '切り抜いて保存',
+      cropUseOrigBtn: '元画像を使う',
+      cropCancelBtn: 'スキップ',
+      cropCloseBtn: 'キャンセル',
+      cropTip: '切り抜き',
+      croppedSaved: '切り抜き後の壁紙を保存しました',
+      cropAnimSkipHint: 'アニメーション・動画は動きを保つため切り抜きをスキップしました',
     },
   };
 
@@ -500,6 +564,164 @@
     }
     if (!ext && byMime) return { ...byMime };
     return null;
+  }
+
+  function isAnimatedWebpBytes(bytes) {
+    if (!bytes || bytes.length < 21) return false;
+    // RIFF....WEBP
+    if (
+      bytes[0] !== 0x52 || bytes[1] !== 0x49 || bytes[2] !== 0x46 || bytes[3] !== 0x46 ||
+      bytes[8] !== 0x57 || bytes[9] !== 0x45 || bytes[10] !== 0x42 || bytes[11] !== 0x50
+    ) {
+      return false;
+    }
+    let pos = 12;
+    while (pos + 8 <= bytes.length) {
+      const tag = String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]);
+      if (tag === 'VP8X' && pos + 8 < bytes.length && (bytes[pos + 8] & 0x02) !== 0) {
+        return true;
+      }
+      if (tag === 'ANIM' || tag === 'ANMF') return true;
+      const chunkLen = (bytes[pos + 4]) | (bytes[pos + 5] << 8) | (bytes[pos + 6] << 16) | ((bytes[pos + 7] << 24) >>> 0);
+      const next = pos + 8 + (chunkLen >>> 0) + (chunkLen & 1);
+      if (next <= pos + 8 || next > bytes.length + 128) break;
+      pos = next;
+    }
+    return false;
+  }
+
+  async function inspectStaticOrAnimated(file, info) {
+    if (!info || info.kind !== 'image' || info.ext !== 'webp' || !file || typeof file.slice !== 'function') {
+      return info;
+    }
+    try {
+      const slice = file.slice(0, 128);
+      if (!slice || typeof slice.arrayBuffer !== 'function') return info;
+      const buf = await slice.arrayBuffer();
+      if (isAnimatedWebpBytes(new Uint8Array(buf))) {
+        return { ...info, isAnimated: true };
+      }
+    } catch {}
+    return info;
+  }
+
+  function computeChatViewportAspect() {
+    try {
+      const chatPage = document.getElementById('chat-page');
+      if (chatPage && typeof chatPage.getBoundingClientRect === 'function') {
+        const r = chatPage.getBoundingClientRect();
+        if (r && r.width > 40 && r.height > 40) return r.width / r.height;
+      }
+      const chatArea = document.querySelector && document.querySelector('.chat-area');
+      if (chatArea && typeof chatArea.getBoundingClientRect === 'function') {
+        const r2 = chatArea.getBoundingClientRect();
+        if (r2 && r2.width > 40 && r2.height > 40) return r2.width / r2.height;
+      }
+      if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0) {
+        return Math.max(0.45, Math.min(2.4, (window.innerWidth * 0.65) / window.innerHeight));
+      }
+    } catch {}
+    return 16 / 10;
+  }
+
+  function computeInitialCropRect(imgW, imgH, targetAspect, focusY = 0.28) {
+    const iw = Number(imgW);
+    const ih = Number(imgH);
+    if (!(iw > 0 && ih > 0)) return { x: 0, y: 0, w: 1, h: 1 };
+    const ta = Number(targetAspect);
+    if (!(ta > 0 && Number.isFinite(ta))) return { x: 0, y: 0, w: 1, h: 1 };
+
+    const imgAspect = iw / ih;
+    const f = Math.max(0, Math.min(1, Number.isFinite(focusY) ? focusY : 0.28));
+    if (imgAspect >= ta) {
+      const w = Math.max(0.04, Math.min(1, ta / imgAspect));
+      return { x: (1 - w) / 2, y: 0, w, h: 1 };
+    }
+    const h = Math.max(0.04, Math.min(1, imgAspect / ta));
+    const y = (1 - h) * f;
+    return { x: 0, y: Math.max(0, Math.min(1 - h, y)), w: 1, h };
+  }
+
+  function clampCropRect(rect, targetAspect, imgW, imgH, mode = 'box', minFrac = 0.08) {
+    const iw = Number(imgW) > 0 ? Number(imgW) : 1000;
+    const ih = Number(imgH) > 0 ? Number(imgH) : 1000;
+    const r = (rect && typeof rect === 'object') ? rect : { x: 0, y: 0, w: 1, h: 1 };
+    const minF = Math.min(0.4, Math.max(0.02, Number(minFrac) || 0.08));
+
+    let x = Number.isFinite(r.x) ? r.x : 0;
+    let y = Number.isFinite(r.y) ? r.y : 0;
+    let w = Number.isFinite(r.w) ? r.w : 1;
+    let h = Number.isFinite(r.h) ? r.h : 1;
+
+    if (mode === 'move') {
+      w = Math.max(minF, Math.min(1, w));
+      h = Math.max(minF, Math.min(1, h));
+      x = Math.max(0, Math.min(1 - w, x));
+      y = Math.max(0, Math.min(1 - h, y));
+      return { x, y, w, h };
+    }
+
+    const ta = Number(targetAspect);
+    if (!(ta > 0 && Number.isFinite(ta))) {
+      w = Math.max(minF, Math.min(1, w));
+      h = Math.max(minF, Math.min(1, h));
+      x = Math.max(0, Math.min(1 - w, x));
+      y = Math.max(0, Math.min(1 - h, y));
+      return { x, y, w, h };
+    }
+
+    const normRatio = (ta * ih) / iw;
+    x = Math.max(0, Math.min(1 - minF, x));
+    y = Math.max(0, Math.min(1 - minF, y));
+    w = Math.max(minF, Math.min(1, w));
+    h = w / normRatio;
+
+    if (h < minF) {
+      h = Math.min(1, minF);
+      w = h * normRatio;
+    }
+    if (w > 1) {
+      w = 1;
+      h = w / normRatio;
+    }
+    if (h > 1) {
+      h = 1;
+      w = h * normRatio;
+    }
+    if (x + w > 1) {
+      if (mode === 'resize-fixed') {
+        w = Math.max(minF, 1 - x);
+        h = w / normRatio;
+      } else {
+        x = Math.max(0, 1 - w);
+      }
+    }
+    if (y + h > 1) {
+      if (mode === 'resize-fixed') {
+        h = Math.max(minF, 1 - y);
+        w = h * normRatio;
+      } else {
+        y = Math.max(0, 1 - h);
+      }
+    }
+    x = Math.max(0, Math.min(1 - w, x));
+    y = Math.max(0, Math.min(1 - h, y));
+    return { x, y, w, h };
+  }
+
+  function cropRectToPixels(rect, imgW, imgH, maxDim = 3840) {
+    const iw = Math.max(1, Math.round(Number(imgW) || 1));
+    const ih = Math.max(1, Math.round(Number(imgH) || 1));
+    const r = rect || { x: 0, y: 0, w: 1, h: 1 };
+    const sx = Math.max(0, Math.min(iw - 1, Math.round((Number(r.x) || 0) * iw)));
+    const sy = Math.max(0, Math.min(ih - 1, Math.round((Number(r.y) || 0) * ih)));
+    const sw = Math.max(1, Math.min(iw - sx, Math.round((Number(r.w) || 1) * iw)));
+    const sh = Math.max(1, Math.min(ih - sy, Math.round((Number(r.h) || 1) * ih)));
+    const cap = Math.max(64, Math.round(Number(maxDim) || 3840));
+    const scale = Math.max(sw, sh) > cap ? (cap / Math.max(sw, sh)) : 1;
+    const dw = Math.max(1, Math.round(sw * scale));
+    const dh = Math.max(1, Math.round(sh * scale));
+    return { sx, sy, sw, sh, dw, dh };
   }
 
   const DEFAULT_CONFIG = Object.freeze({
@@ -1349,6 +1571,98 @@
         .mmt-wp-win[data-mob-tab="visual"] .mmt-wp-insp-col,
         .mmt-wp-win[data-mob-tab="slideshow"] .mmt-wp-insp-col { display: flex; }
       }
+
+      /* 静态壁纸交互裁切弹窗 */
+      #mmt-wp-crop-overlay {
+        position: fixed; inset: 0; z-index: 9700;
+        background: rgba(9, 12, 20, 0.86); backdrop-filter: blur(8px);
+        display: flex; align-items: center; justify-content: center; padding: 14px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      .mmt-wp-crop-win {
+        width: min(920px, 100%); max-height: calc(100vh - 28px);
+        display: flex; flex-direction: column; border-radius: 14px;
+        background: #171b27; border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #eef2ff; overflow: hidden; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      }
+      .mmt-wp-crop-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 12px 16px; border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .mmt-wp-crop-title {
+        display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; min-width: 0;
+      }
+      .mmt-wp-crop-batch {
+        font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+        background: rgba(229, 109, 132, 0.22); color: #ff9bb0; flex-shrink: 0;
+      }
+      .mmt-wp-crop-fname {
+        font-size: 12px; color: #94a3b8; font-weight: 400;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .mmt-wp-crop-toolbar {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+        padding: 9px 16px; background: #131722; border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      }
+      .mmt-wp-crop-pill {
+        border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.04);
+        color: #cbd5e1; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer;
+        transition: all 0.14s ease;
+      }
+      .mmt-wp-crop-pill:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+      .mmt-wp-crop-pill.active {
+        background: #e56d84; border-color: #e56d84; color: #fff; font-weight: 600;
+      }
+      .mmt-wp-crop-sep {
+        width: 1px; height: 18px; background: rgba(255, 255, 255, 0.12); margin: 0 4px;
+      }
+      .mmt-wp-crop-stage {
+        flex: 1; min-height: 240px; max-height: 56vh; background: #0b0e16;
+        display: flex; align-items: center; justify-content: center;
+        padding: 18px; overflow: hidden; user-select: none; touch-action: none;
+      }
+      .mmt-wp-crop-host {
+        position: relative; display: inline-block; line-height: 0; overflow: hidden;
+        border-radius: 6px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+      }
+      .mmt-wp-crop-img {
+        display: block; max-width: min(840px, calc(100vw - 72px)); max-height: min(460px, 49vh);
+        width: auto; height: auto; pointer-events: none;
+      }
+      .mmt-wp-crop-sel {
+        position: absolute; border: 2px solid #f472b6;
+        box-shadow: 0 0 0 9999px rgba(7, 9, 15, 0.72);
+        cursor: move; box-sizing: border-box;
+      }
+      .mmt-wp-crop-grid {
+        position: absolute; inset: 0; pointer-events: none;
+        background-image:
+          linear-gradient(to right, rgba(255,255,255,0.28) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(255,255,255,0.28) 1px, transparent 1px);
+        background-size: 33.3333% 33.3333%;
+      }
+      .mmt-wp-crop-h {
+        position: absolute; width: 12px; height: 12px; border-radius: 3px;
+        background: #fff; border: 2px solid #e56d84; box-sizing: border-box;
+      }
+      .mmt-wp-crop-h[data-h="nw"] { left: -6px; top: -6px; cursor: nwse-resize; }
+      .mmt-wp-crop-h[data-h="ne"] { right: -6px; top: -6px; cursor: nesw-resize; }
+      .mmt-wp-crop-h[data-h="sw"] { left: -6px; bottom: -6px; cursor: nesw-resize; }
+      .mmt-wp-crop-h[data-h="se"] { right: -6px; bottom: -6px; cursor: nwse-resize; }
+      .mmt-wp-crop-h[data-h="n"] { left: 50%; top: -6px; margin-left: -6px; cursor: ns-resize; }
+      .mmt-wp-crop-h[data-h="s"] { left: 50%; bottom: -6px; margin-left: -6px; cursor: ns-resize; }
+      .mmt-wp-crop-h[data-h="w"] { left: -6px; top: 50%; margin-top: -6px; cursor: ew-resize; }
+      .mmt-wp-crop-h[data-h="e"] { right: -6px; top: 50%; margin-top: -6px; cursor: ew-resize; }
+      .mmt-wp-crop-meta {
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 8px 16px; font-size: 12px; color: #94a3b8;
+        background: #141823; border-top: 1px solid rgba(255, 255, 255, 0.07);
+      }
+      .mmt-wp-crop-foot {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 11px 16px; border-top: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .mmt-wp-crop-foot-right { display: flex; gap: 8px; flex-wrap: wrap; }
     `;
     (document.head || document.documentElement).appendChild(st);
   }
@@ -1781,7 +2095,404 @@
     hoverPreviewId = null;
   }
 
-  async function importFiles(fileList) {
+  let cropModalOpen = false;
+
+  function canUseCropModal() {
+    if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') return false;
+    try {
+      const cvs = document.createElement('canvas');
+      if (!cvs || typeof cvs.toBlob !== 'function') return false;
+    } catch {
+      return false;
+    }
+    return typeof Image !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function';
+  }
+
+  async function exportCroppedBlob(img, rect, info) {
+    const natW = img.naturalWidth || 0;
+    const natH = img.naturalHeight || 0;
+    if (!(natW > 0 && natH > 0)) return null;
+    const px = cropRectToPixels(rect, natW, natH, 3840);
+    const cvs = document.createElement('canvas');
+    cvs.width = px.dw;
+    cvs.height = px.dh;
+    const ctx = cvs.getContext && cvs.getContext('2d');
+    if (!ctx || typeof cvs.toBlob !== 'function') return null;
+    ctx.drawImage(img, px.sx, px.sy, px.sw, px.sh, 0, 0, px.dw, px.dh);
+
+    const srcMime = String((info && info.mime) || '').toLowerCase();
+    let targetMime = 'image/webp';
+    let quality = 0.94;
+    if (srcMime === 'image/png') {
+      targetMime = 'image/png';
+      quality = undefined;
+    } else if (srcMime === 'image/jpeg') {
+      targetMime = 'image/jpeg';
+    }
+
+    const toBlobAsync = (m, q) => new Promise((resolve) => {
+      try {
+        cvs.toBlob((b) => resolve(b || null), m, q);
+      } catch {
+        resolve(null);
+      }
+    });
+
+    let outBlob = await toBlobAsync(targetMime, quality);
+    if (!outBlob && targetMime !== 'image/png') {
+      outBlob = await toBlobAsync('image/png', undefined);
+    }
+    if (!outBlob) return null;
+
+    const realMime = String(outBlob.type || targetMime).toLowerCase();
+    const mappedKey = MIME_TO_KEY[realMime] || (info && info.ext) || 'png';
+    const outInfo = EXT_MAP[mappedKey] ? { ...EXT_MAP[mappedKey] } : {
+      kind: 'image',
+      ext: mappedKey,
+      badge: mappedKey.toUpperCase(),
+      mime: realMime,
+      isAnimated: false,
+    };
+    return { blob: outBlob, info: outInfo };
+  }
+
+  function openCropModal({ blob, name, info, batchIndex = 0, batchTotal = 0, allowOriginal = true }) {
+    if (!canUseCropModal() || !blob) {
+      return Promise.resolve({ action: allowOriginal ? 'original' : 'cancel' });
+    }
+    const existing = document.getElementById('mmt-wp-crop-overlay');
+    if (existing) existing.remove();
+
+    const tempUrl = makeUrl(blob);
+    if (!tempUrl) {
+      return Promise.resolve({ action: allowOriginal ? 'original' : 'cancel' });
+    }
+
+    return new Promise((resolve) => {
+      cropModalOpen = true;
+      const chatAspect = computeChatViewportAspect();
+      const presets = [
+        { key: 'chat', label: wt('cropRatioChat'), aspect: chatAspect },
+        { key: 'free', label: wt('cropRatioFree'), aspect: 0 },
+        { key: '16:9', label: '16:9', aspect: 16 / 9 },
+        { key: '4:3', label: '4:3', aspect: 4 / 3 },
+        { key: '1:1', label: '1:1', aspect: 1 },
+        { key: '9:16', label: '9:16', aspect: 9 / 16 },
+      ];
+
+      let activePreset = 'chat';
+      let currentAspect = chatAspect;
+      let natW = 0;
+      let natH = 0;
+      let rect = { x: 0, y: 0, w: 1, h: 1 };
+      let drag = null;
+      let settled = false;
+
+      const ov = document.createElement('div');
+      ov.id = 'mmt-wp-crop-overlay';
+      ov.innerHTML = `
+        <div class="mmt-wp-crop-win" role="dialog" aria-modal="true">
+          <div class="mmt-wp-crop-head">
+            <div class="mmt-wp-crop-title">
+              <span>${escHtml(wt('cropTitle'))}</span>
+              ${batchTotal > 1 ? `<span class="mmt-wp-crop-batch">${escHtml(wt('cropBatchHint', { idx: batchIndex, total: batchTotal }))}</span>` : ''}
+              <span class="mmt-wp-crop-fname" title="${escHtml(name || '')}">${escHtml(name || '')}</span>
+            </div>
+            <button type="button" class="mmt-wp-btn icon-only" id="mmt-wp-crop-x">✕</button>
+          </div>
+          <div class="mmt-wp-crop-toolbar" id="mmt-wp-crop-bar">
+            ${presets.map((p) => `<button type="button" class="mmt-wp-crop-pill${p.key === 'chat' ? ' active' : ''}" data-preset="${p.key}">${escHtml(p.label)}</button>`).join('')}
+            <span class="mmt-wp-crop-sep"></span>
+            <button type="button" class="mmt-wp-crop-pill" data-align="top">${escHtml(wt('cropAlignTop'))}</button>
+            <button type="button" class="mmt-wp-crop-pill" data-align="center">${escHtml(wt('cropAlignCenter'))}</button>
+            <button type="button" class="mmt-wp-crop-pill" data-align="full">${escHtml(wt('cropAlignFull'))}</button>
+          </div>
+          <div class="mmt-wp-crop-stage">
+            <div class="mmt-wp-crop-host" id="mmt-wp-crop-host">
+              <img class="mmt-wp-crop-img" id="mmt-wp-crop-img" alt="">
+              <div class="mmt-wp-crop-sel" id="mmt-wp-crop-sel" style="display:none;">
+                <div class="mmt-wp-crop-grid"></div>
+                <span class="mmt-wp-crop-h" data-h="nw"></span>
+                <span class="mmt-wp-crop-h" data-h="n"></span>
+                <span class="mmt-wp-crop-h" data-h="ne"></span>
+                <span class="mmt-wp-crop-h" data-h="w"></span>
+                <span class="mmt-wp-crop-h" data-h="e"></span>
+                <span class="mmt-wp-crop-h" data-h="sw"></span>
+                <span class="mmt-wp-crop-h" data-h="s"></span>
+                <span class="mmt-wp-crop-h" data-h="se"></span>
+              </div>
+            </div>
+          </div>
+          <div class="mmt-wp-crop-meta">
+            <span id="mmt-wp-crop-size">-</span>
+            <span>${escHtml(wt('cropSubHint'))}</span>
+          </div>
+          <div class="mmt-wp-crop-foot">
+            <button type="button" class="mmt-wp-btn" id="mmt-wp-crop-cancel">${escHtml(wt(allowOriginal ? 'cropCancelBtn' : 'cropCloseBtn'))}</button>
+            <div class="mmt-wp-crop-foot-right">
+              ${allowOriginal ? `<button type="button" class="mmt-wp-btn" id="mmt-wp-crop-orig">${escHtml(wt('cropUseOrigBtn'))}</button>` : ''}
+              <button type="button" class="mmt-wp-btn primary" id="mmt-wp-crop-ok">${escHtml(wt('cropConfirmBtn'))}</button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const imgEl = ov.querySelector('#mmt-wp-crop-img');
+      const hostEl = ov.querySelector('#mmt-wp-crop-host');
+      const selEl = ov.querySelector('#mmt-wp-crop-sel');
+      const sizeEl = ov.querySelector('#mmt-wp-crop-size');
+      const okBtn = ov.querySelector('#mmt-wp-crop-ok');
+
+      const updatePresetButtons = () => {
+        ov.querySelectorAll('button[data-preset]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.preset === activePreset);
+        });
+      };
+
+      const renderSelection = () => {
+        if (!(natW > 0 && natH > 0)) return;
+        selEl.style.display = 'block';
+        selEl.style.left = (rect.x * 100).toFixed(3) + '%';
+        selEl.style.top = (rect.y * 100).toFixed(3) + '%';
+        selEl.style.width = (rect.w * 100).toFixed(3) + '%';
+        selEl.style.height = (rect.h * 100).toFixed(3) + '%';
+        const px = cropRectToPixels(rect, natW, natH, 3840);
+        sizeEl.textContent = wt('cropInfoFmt', { ow: natW, oh: natH, cw: px.sw, ch: px.sh });
+      };
+
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        cropModalOpen = false;
+        window.removeEventListener('keydown', onKeyDown, true);
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
+        dropUrl(tempUrl);
+        if (ov.parentNode) ov.parentNode.removeChild(ov);
+        resolve(result);
+      };
+
+      const onKeyDown = (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+          finish({ action: 'cancel' });
+        }
+      };
+
+      const onPointerMove = (e) => {
+        if (!drag || !(natW > 0 && natH > 0)) return;
+        const dx = (e.clientX - drag.startX) / drag.boxW;
+        const dy = (e.clientY - drag.startY) / drag.boxH;
+        const sr = drag.startRect;
+        const minF = 0.08;
+
+        if (drag.kind === 'move') {
+          rect = clampCropRect(
+            { x: sr.x + dx, y: sr.y + dy, w: sr.w, h: sr.h },
+            currentAspect,
+            natW,
+            natH,
+            'move',
+            minF
+          );
+          renderSelection();
+          return;
+        }
+
+        const hnd = drag.handle;
+        if (!(currentAspect > 0)) {
+          let left = sr.x;
+          let top = sr.y;
+          let right = sr.x + sr.w;
+          let bottom = sr.y + sr.h;
+          if (hnd.includes('w')) left = Math.max(0, Math.min(right - minF, sr.x + dx));
+          if (hnd.includes('e')) right = Math.min(1, Math.max(left + minF, sr.x + sr.w + dx));
+          if (hnd.includes('n')) top = Math.max(0, Math.min(bottom - minF, sr.y + dy));
+          if (hnd.includes('s')) bottom = Math.min(1, Math.max(top + minF, sr.y + sr.h + dy));
+          rect = { x: left, y: top, w: right - left, h: bottom - top };
+          renderSelection();
+          return;
+        }
+
+        const normRatio = (currentAspect * natH) / natW;
+        const right = sr.x + sr.w;
+        const bottom = sr.y + sr.h;
+        const minW = Math.max(minF, minF * normRatio);
+        let nx = sr.x;
+        let ny = sr.y;
+        let nw = sr.w;
+        let nh = sr.h;
+
+        if (hnd === 'se') {
+          const maxW = Math.min(1 - sr.x, (1 - sr.y) * normRatio);
+          nw = Math.max(minW, Math.min(maxW, sr.w + dx));
+          nh = nw / normRatio;
+        } else if (hnd === 'sw') {
+          const maxW = Math.min(right, (1 - sr.y) * normRatio);
+          nw = Math.max(minW, Math.min(maxW, sr.w - dx));
+          nh = nw / normRatio;
+          nx = right - nw;
+        } else if (hnd === 'ne') {
+          const maxW = Math.min(1 - sr.x, bottom * normRatio);
+          nw = Math.max(minW, Math.min(maxW, sr.w + dx));
+          nh = nw / normRatio;
+          ny = bottom - nh;
+        } else if (hnd === 'nw') {
+          const maxW = Math.min(right, bottom * normRatio);
+          nw = Math.max(minW, Math.min(maxW, sr.w - dx));
+          nh = nw / normRatio;
+          nx = right - nw;
+          ny = bottom - nh;
+        } else if (hnd === 'e' || hnd === 'w') {
+          const rawW = hnd === 'e' ? (sr.w + dx) : (sr.w - dx);
+          const maxW = hnd === 'e' ? Math.min(1 - sr.x, normRatio) : Math.min(right, normRatio);
+          nw = Math.max(minW, Math.min(maxW, rawW));
+          nh = nw / normRatio;
+          nx = hnd === 'w' ? (right - nw) : sr.x;
+          ny = Math.max(0, Math.min(1 - nh, (sr.y + sr.h / 2) - nh / 2));
+        } else if (hnd === 's' || hnd === 'n') {
+          const rawH = hnd === 's' ? (sr.h + dy) : (sr.h - dy);
+          const maxH = hnd === 's' ? Math.min(1 - sr.y, 1 / normRatio) : Math.min(bottom, 1 / normRatio);
+          nh = Math.max(minF, Math.min(maxH, rawH));
+          nw = nh * normRatio;
+          ny = hnd === 'n' ? (bottom - nh) : sr.y;
+          nx = Math.max(0, Math.min(1 - nw, (sr.x + sr.w / 2) - nw / 2));
+        }
+        rect = clampCropRect({ x: nx, y: ny, w: nw, h: nh }, currentAspect, natW, natH, 'resize-fixed', minF);
+        renderSelection();
+      };
+
+      const onPointerUp = () => {
+        drag = null;
+      };
+
+      selEl.addEventListener('pointerdown', (e) => {
+        if (!(natW > 0 && natH > 0)) return;
+        const box = hostEl.getBoundingClientRect();
+        if (!(box.width > 10 && box.height > 10)) return;
+        e.preventDefault();
+        const hEl = e.target && e.target.closest ? e.target.closest('.mmt-wp-crop-h') : null;
+        drag = {
+          kind: hEl ? 'handle' : 'move',
+          handle: hEl ? hEl.dataset.h : '',
+          startX: e.clientX,
+          startY: e.clientY,
+          startRect: { ...rect },
+          boxW: box.width,
+          boxH: box.height,
+        };
+      });
+
+      ov.querySelector('#mmt-wp-crop-bar').addEventListener('click', (e) => {
+        const b = e.target && e.target.closest ? e.target.closest('button') : null;
+        if (!b || !(natW > 0 && natH > 0)) return;
+        if (b.dataset.preset) {
+          activePreset = b.dataset.preset;
+          const found = presets.find((p) => p.key === activePreset);
+          currentAspect = found ? found.aspect : 0;
+          rect = computeInitialCropRect(natW, natH, currentAspect, 0.28);
+          updatePresetButtons();
+          renderSelection();
+        } else if (b.dataset.align === 'top') {
+          rect = computeInitialCropRect(natW, natH, currentAspect, 0.12);
+          renderSelection();
+        } else if (b.dataset.align === 'center') {
+          rect = computeInitialCropRect(natW, natH, currentAspect, 0.5);
+          renderSelection();
+        } else if (b.dataset.align === 'full') {
+          activePreset = 'free';
+          currentAspect = 0;
+          rect = { x: 0, y: 0, w: 1, h: 1 };
+          updatePresetButtons();
+          renderSelection();
+        }
+      });
+
+      ov.querySelector('#mmt-wp-crop-x').onclick = () => finish({ action: 'cancel' });
+      ov.querySelector('#mmt-wp-crop-cancel').onclick = () => finish({ action: 'cancel' });
+      const origBtn = ov.querySelector('#mmt-wp-crop-orig');
+      if (origBtn) origBtn.onclick = () => finish({ action: 'original' });
+      okBtn.onclick = async () => {
+        if (!(natW > 0 && natH > 0)) {
+          finish({ action: allowOriginal ? 'original' : 'cancel' });
+          return;
+        }
+        okBtn.disabled = true;
+        const exported = await exportCroppedBlob(imgEl, rect, info);
+        if (exported && exported.blob) {
+          finish({ action: 'cropped', blob: exported.blob, info: exported.info });
+        } else {
+          finish({ action: allowOriginal ? 'original' : 'cancel' });
+        }
+      };
+
+      imgEl.onload = () => {
+        natW = imgEl.naturalWidth || 0;
+        natH = imgEl.naturalHeight || 0;
+        if (!(natW > 0 && natH > 0)) {
+          finish({ action: allowOriginal ? 'original' : 'cancel' });
+          return;
+        }
+        rect = computeInitialCropRect(natW, natH, currentAspect, 0.28);
+        renderSelection();
+      };
+      imgEl.onerror = () => finish({ action: allowOriginal ? 'original' : 'cancel' });
+
+      document.body.appendChild(ov);
+      window.addEventListener('keydown', onKeyDown, true);
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
+      imgEl.src = tempUrl;
+    });
+  }
+
+  async function reCropAssetById(id) {
+    if (!id || !canUseCropModal()) return false;
+    const full = await dbGetAsset(id);
+    if (!full || !full.blob || full.kind !== 'image' || full.isAnimated) return false;
+    const baseInfo = EXT_MAP[full.ext] || {
+      kind: 'image',
+      ext: full.ext || 'png',
+      badge: full.badge || 'PNG',
+      mime: full.mime || 'image/png',
+      isAnimated: false,
+    };
+    const res = await openCropModal({
+      blob: full.blob,
+      name: full.name,
+      info: baseInfo,
+      allowOriginal: false,
+    });
+    if (!res || res.action !== 'cropped' || !res.blob) return false;
+
+    const outInfo = res.info || baseInfo;
+    const meta = await extractMetaAndThumb(res.blob, outInfo);
+    full.blob = res.blob;
+    full.size = Number(res.blob.size) || 0;
+    full.ext = outInfo.ext;
+    full.mime = outInfo.mime;
+    full.badge = outInfo.badge;
+    full.width = meta.width;
+    full.height = meta.height;
+    full.thumbBlob = meta.thumbBlob;
+    const ok = await dbPutAsset(full);
+    if (!ok) return false;
+
+    const oldTu = thumbUrls.get(id);
+    if (oldTu) { dropUrl(oldTu); thumbUrls.delete(id); }
+    libraryMeta = await dbListAssetsMeta();
+    if (loadedAssetId === id) loadedAssetId = null;
+    syncAfterConfigChange({ reRenderMedia: true });
+    if (overlayOpen) renderStudioContent();
+    toast(wt('croppedSaved'), true);
+    return true;
+  }
+
+  async function importFiles(fileList, opts = {}) {
     const files = Array.from(fileList || []);
     if (!files.length) return [];
     const db = await openDb();
@@ -1789,30 +2500,64 @@
       toast(wt('idbUnavailable'), false);
       return [];
     }
-    const addedIds = [];
+
+    const prepared = [];
+    let staticTotal = 0;
     for (const file of files) {
-      const info = classifyMediaFile(file);
+      let info = classifyMediaFile(file);
       if (!info) {
         toast(wt('unsupportedFile', { name: file && file.name ? file.name : '' }), false);
         continue;
       }
-      const meta = await extractMetaAndThumb(file, info);
+      info = await inspectStaticOrAnimated(file, info);
+      if (info.kind === 'image' && !info.isAnimated) staticTotal += 1;
+      prepared.push({ file, info });
+    }
+
+    const allowCrop = !(opts && opts.skipCrop) && canUseCropModal();
+    const addedIds = [];
+    let staticIdx = 0;
+
+    for (const entry of prepared) {
+      let workingBlob = entry.file;
+      let workingInfo = entry.info;
+      const cleanName = String(entry.file.name || ('Wallpaper.' + workingInfo.ext)).replace(/\.[^.]+$/, '') || 'Wallpaper';
+
+      if (workingInfo.kind === 'image' && !workingInfo.isAnimated && allowCrop) {
+        staticIdx += 1;
+        const cropRes = await openCropModal({
+          blob: entry.file,
+          name: cleanName,
+          info: workingInfo,
+          batchIndex: staticIdx,
+          batchTotal: staticTotal,
+          allowOriginal: true,
+        });
+        if (!cropRes || cropRes.action === 'cancel') {
+          continue;
+        }
+        if (cropRes.action === 'cropped' && cropRes.blob) {
+          workingBlob = cropRes.blob;
+          workingInfo = cropRes.info || workingInfo;
+        }
+      }
+
+      const meta = await extractMetaAndThumb(workingBlob, workingInfo);
       const id = 'wp_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
-      const cleanName = String(file.name || ('Wallpaper.' + info.ext)).replace(/\.[^.]+$/, '') || 'Wallpaper';
       const asset = {
         id,
         name: cleanName,
-        kind: info.kind,
-        ext: info.ext,
-        badge: info.badge,
-        mime: info.mime,
-        isAnimated: info.isAnimated,
-        size: Number(file.size) || 0,
+        kind: workingInfo.kind,
+        ext: workingInfo.ext,
+        badge: workingInfo.badge,
+        mime: workingInfo.mime,
+        isAnimated: !!workingInfo.isAnimated,
+        size: Number(workingBlob.size) || 0,
         width: meta.width,
         height: meta.height,
         duration: meta.duration,
         createdAt: Date.now(),
-        blob: file,
+        blob: workingBlob,
         thumbBlob: meta.thumbBlob,
       };
       const ok = await dbPutAsset(asset);
@@ -2070,7 +2815,7 @@
       }, true);
 
       document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && overlayOpen) {
+        if (e.key === 'Escape' && overlayOpen && !cropModalOpen) {
           if (peekMode) {
             peekMode = false;
             ov.classList.remove('mmt-wp-peek');
@@ -2224,6 +2969,7 @@
               <span>${escHtml(inQueue ? wt('inQueue') : wt('addToQueue'))}</span>
             </label>
             <div class="mmt-wp-mini-btns">
+              ${item.kind === 'image' && !item.isAnimated ? `<button type="button" class="mmt-wp-mini-ico crop" title="${escHtml(wt('cropTip'))}">✂</button>` : ''}
               <button type="button" class="mmt-wp-mini-ico ren" title="${escHtml(wt('renameTip'))}">✎</button>
               <button type="button" class="mmt-wp-mini-ico del" title="${escHtml(wt('deleteTip'))}">🗑</button>
             </div>
@@ -2320,6 +3066,13 @@
         renderDock();
       });
 
+      const cropBtn = card.querySelector('.mmt-wp-mini-ico.crop');
+      if (cropBtn) {
+        cropBtn.onclick = (e) => {
+          e.stopPropagation();
+          reCropAssetById(item.id);
+        };
+      }
       card.querySelector('.mmt-wp-mini-ico.ren').onclick = (e) => {
         e.stopPropagation();
         renamingId = item.id;
@@ -2936,6 +3689,10 @@
       EXT_MAP,
       DEFAULT_CONFIG,
       classifyMediaFile,
+      isAnimatedWebpBytes,
+      computeInitialCropRect,
+      clampCropRect,
+      cropRectToPixels,
       clampConfig,
       pickNextIndex,
       pickPrevIndex,

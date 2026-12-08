@@ -417,7 +417,7 @@ function pickString(v) {
 function normalizeAvatar(url) {
     let u = pickString(url);
     if (!u) return '';
-    if (u.startsWith('data:')) return u;
+    if (u.startsWith('data:') || u.startsWith('blob:')) return u;
     u = u.replace(/\\/g, '/');
     // 学生库里 615/796 个头像指向 static.kivo.fun：该域名的 HTTP 入口返回 404，
     // HTTPS 证书又与域名不匹配（浏览器会直接拦截），而同一路径在 static.kivo.wiki 上可用。
@@ -425,9 +425,12 @@ function normalizeAvatar(url) {
     u = u.replace(/^\/\/static\.kivo\.fun\//i, '//static.kivo.wiki/')
         .replace(/^https?:\/\/static\.kivo\.fun\//i, 'https://static.kivo.wiki/');
     if (u.startsWith('//')) {
-        return (location.protocol === 'https:' ? 'https:' : 'http:') + u;
+        // 本地 http://127.0.0.1 / Electron 环境下外链静态图也应统一走 HTTPS，避免 kivo/gitee 走明文 HTTP 触发 301/重置。
+        return 'https:' + u;
     }
-    if (location.protocol === 'https:' && /^http:\/\//i.test(u)) {
+    if (/^http:\/\/(static\.kivo\.wiki|gitee\.com|raw\.giteeusercontent\.com)(\/|$)/i.test(u)) {
+        u = 'https://' + u.slice(7);
+    } else if (location.protocol === 'https:' && /^http:\/\//i.test(u) && !/^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(u)) {
         u = 'https://' + u.slice(7);
     }
     return u;
@@ -524,65 +527,156 @@ function brokenImage() {
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
+const AVATAR_IMG_CLASS_RE = /\b(contact-avatar|picker-avatar|box-avatar|chat-header-avatar|credit-avatar|dev-avatar|custom-student-avatar)\b/;
+const avatarRetryQueue = [];
+let avatarRetryRunning = 0;
+const MAX_CONCURRENT_AVATAR_RETRIES = 3;
+
+function isAvatarImgElement(img) {
+    const cls = (img && typeof img.className === 'string')
+        ? img.className
+        : ((img && img.getAttribute && img.getAttribute('class')) || '');
+    return AVATAR_IMG_CLASS_RE.test(cls);
+}
+
+function enqueueStaggeredRetry(img, origSrc, targetSrc, isAvatar, delayMs) {
+    const pushJob = () => {
+        if (!img || img.isConnected === false || (img.dataset.origSrc || '') !== origSrc) return;
+        avatarRetryQueue.push({ img, origSrc, targetSrc, isAvatar });
+        pumpAvatarRetryQueue();
+    };
+    if (delayMs > 0) setTimeout(pushJob, delayMs);
+    else pushJob();
+}
+
+function pumpAvatarRetryQueue() {
+    while (avatarRetryRunning < MAX_CONCURRENT_AVATAR_RETRIES && avatarRetryQueue.length > 0) {
+        const job = avatarRetryQueue.shift();
+        if (!job) continue;
+        const { img, origSrc, targetSrc, isAvatar } = job;
+        if (!img || img.isConnected === false || (img.dataset.origSrc || '') !== origSrc) continue;
+        avatarRetryRunning += 1;
+        let settled = false;
+        let guardTimer = null;
+        const release = () => {
+            if (settled) return;
+            settled = true;
+            if (guardTimer) clearTimeout(guardTimer);
+            if (typeof img.removeEventListener === 'function') {
+                img.removeEventListener('load', release);
+                img.removeEventListener('error', release);
+            }
+            avatarRetryRunning = Math.max(0, avatarRetryRunning - 1);
+            setTimeout(pumpAvatarRetryQueue, 120);
+        };
+        if (typeof img.addEventListener === 'function') {
+            img.addEventListener('load', release, { once: true });
+            img.addEventListener('error', release, { once: true });
+        }
+        guardTimer = setTimeout(release, 4500);
+        if (isAvatar && img.getAttribute('referrerpolicy') !== 'no-referrer') {
+            img.setAttribute('referrerpolicy', 'no-referrer');
+        }
+        img.removeAttribute('src');
+        img.setAttribute('src', targetSrc);
+        if (typeof img.addEventListener !== 'function') {
+            release();
+        }
+    }
+}
+
 document.addEventListener('error', function (e) {
     const img = e.target;
     if (!img || img.tagName !== 'IMG') return;
 
     const curSrc = img.getAttribute('src') || '';
-    if (!curSrc || curSrc.startsWith('data:')) return;
+    if (!curSrc || curSrc.startsWith('data:') || curSrc.startsWith('blob:')) return;
 
     const fallback = img.dataset.fallback;
     if (fallback && curSrc === fallback) return;
 
-    let retries = parseInt(img.dataset.retries || '0', 10);
-
-    if (retries === 0) {
-        img.dataset.retries = '1';
-        let newSrc = curSrc;
-
-        newSrc = newSrc.replace(/\/resources\/resources\//gi, '/resources/');
-
-        if (!/^(http|\/\/|data:|blob:)/i.test(newSrc)) {
-            if (!newSrc.includes('/resources/') && !newSrc.includes('resources/')) {
-                try {
-                    newSrc = new URL(newSrc, studentsBaseUrl).href;
-                } catch (err) {}
-            }
+    let cleanSrc = curSrc.replace(/\/resources\/resources\//gi, '/resources/');
+    if (!/^(https?:|\/\/|data:|blob:)/i.test(cleanSrc)) {
+        if (!cleanSrc.includes('/resources/') && !cleanSrc.includes('resources/')) {
+            try {
+                cleanSrc = new URL(cleanSrc, studentsBaseUrl).href;
+            } catch (err) {}
         }
+    }
+    cleanSrc = normalizeAvatar(cleanSrc) || curSrc;
 
-        if (newSrc !== curSrc) {
-            img.setAttribute('src', newSrc);
-            return;
-        }
+    // 复用节点（如 #chat-header-avatar）切换了新 URL 时重置重试计数
+    const prevActive = img.dataset.activeSrc || '';
+    const prevProxy = img.dataset.proxyUrl || '';
+    if (prevActive && curSrc !== prevActive && cleanSrc !== prevActive && (!prevProxy || curSrc !== prevProxy)) {
+        img.dataset.retries = '0';
+        delete img.dataset.origSrc;
+        delete img.dataset.normalizedOnce;
+        delete img.dataset.proxyUrl;
+        delete img.dataset.failedSrc;
+    }
 
-        const curPolicy = img.getAttribute('referrerpolicy');
-        const newPolicy = curPolicy === 'no-referrer' ? 'no-referrer-when-downgrade' : 'unsafe-url';
-        img.setAttribute('referrerpolicy', newPolicy);
+    const origSrc = img.dataset.origSrc || cleanSrc;
+    img.dataset.origSrc = origSrc;
+    const isAvatar = isAvatarImgElement(img);
+    if (isAvatar && img.getAttribute('referrerpolicy') !== 'no-referrer') {
+        img.setAttribute('referrerpolicy', 'no-referrer');
+    }
 
-        img.removeAttribute('src');
-        setTimeout(() => { img.setAttribute('src', curSrc); }, 10);
+    // 协议升级或路径归一化后的首次纠偏，不消耗并发退避次数
+    if (cleanSrc && cleanSrc !== curSrc && !img.dataset.normalizedOnce) {
+        img.dataset.normalizedOnce = '1';
+        img.dataset.activeSrc = cleanSrc;
+        img.setAttribute('src', cleanSrc);
         return;
     }
 
-    if (retries >= 1 && fallback) {
+    let retries = parseInt(img.dataset.retries || '0', 10);
+
+    // retries 0 / 1：保留 no-referrer 并通过限流队列（并发<=3）退避重拉，避免 400+ 头像二次并发轰炸 CDN
+    if (retries === 0 || retries === 1) {
+        const nextRetry = retries + 1;
+        const delayMs = retries === 0 ? 250 : 650;
+        img.dataset.retries = String(nextRetry);
+        img.dataset.activeSrc = origSrc;
+        enqueueStaggeredRetry(img, origSrc, origSrc, isAvatar, delayMs);
+        return;
+    }
+
+    // retries 2：若配置了 imageProxy，为外链静态资源尝试一次代理兜底
+    if (retries === 2) {
+        img.dataset.retries = '3';
+        const proxyTmpl = typeof screenshotImageProxy === 'function' ? screenshotImageProxy() : '';
+        if (proxyTmpl && proxyTmpl.includes('{url}') && /^https?:\/\//i.test(origSrc) && !curSrc.includes('images.weserv.nl')) {
+            const proxyUrl = proxyTmpl.replace('{url}', encodeURIComponent(origSrc));
+            img.dataset.proxyUrl = proxyUrl;
+            img.dataset.activeSrc = proxyUrl;
+            enqueueStaggeredRetry(img, origSrc, proxyUrl, false, 180);
+            return;
+        }
+    }
+
+    // 最终兜底：仅写入 failedSrc 与 SVG 首字母占位；头像静默降级，不弹全屏阻断弹窗
+    img.dataset.failedSrc = origSrc;
+    if (fallback) {
         img.removeAttribute('data-fallback');
         img.setAttribute('src', fallback);
+    }
 
-        if (!reportedImageErrors.has(curSrc) && !once_wrong) {
-            once_wrong = true;
-            reportedImageErrors.add(curSrc);
+    if (!isAvatar && fallback && !reportedImageErrors.has(origSrc) && !once_wrong) {
+        once_wrong = true;
+        reportedImageErrors.add(origSrc);
 
-            showModal(T('imgErrorTitle', null, '图片加载失败'), `
-                <div style="font-size:14px;color:#d85c76;margin-bottom:12px;font-weight:bold;word-break:break-all;">
-                    ${escapeHtml(T('imgErrorRes', null, '错误资源：'))}${escapeHtml(curSrc)}
-                </div>
-                <div style="font-size:13px;color:#666;line-height:1.6;text-align:left;">
-                    ${escapeHtml(T('imgErrorReasons', null, '可能的原因：服务器文件不存在、路径配置错误、跨域限制或图片损坏。'))}
-                </div>
-            `, [
-                { text: T('imgErrorOk', null, '知道了'), class: 'confirm', onClick: closeModal }
-            ]);
-        }
+        showModal(T('imgErrorTitle', null, '图片加载失败'), `
+            <div style="font-size:14px;color:#d85c76;margin-bottom:12px;font-weight:bold;word-break:break-all;">
+                ${escapeHtml(T('imgErrorRes', null, '错误资源：'))}${escapeHtml(origSrc)}
+            </div>
+            <div style="font-size:13px;color:#666;line-height:1.6;text-align:left;">
+                ${escapeHtml(T('imgErrorReasons', null, '可能的原因：服务器文件不存在、路径配置错误、跨域限制或图片损坏。'))}
+            </div>
+        `, [
+            { text: T('imgErrorOk', null, '知道了'), class: 'confirm', onClick: closeModal }
+        ]);
     }
 }, true);
 
@@ -1623,7 +1717,7 @@ function renderContactList() {
         return `<div class="contact-item" data-id="${escapeHtml(s.chatId)}">
             <img class="contact-avatar" src="${escapeHtml(avatar)}"
                  data-fallback="${escapeHtml(fallbackAvatar(name))}"
-                 referrerpolicy="no-referrer" alt="" loading="lazy">
+                 referrerpolicy="no-referrer" decoding="async" alt="" loading="lazy">
             <div class="contact-info">
                 <div class="contact-name">${escapeHtml(name)}</div>
                 <div class="contact-preview">${preview}</div>
@@ -1815,7 +1909,7 @@ function renderPickerList(query) {
         return `<div class="picker-item ${added ? 'added' : ''}" data-id="${s.id}">
             <img class="picker-avatar" src="${escapeHtml(avatar)}"
                  data-fallback="${escapeHtml(fallbackAvatar(s.displayName))}"
-                 referrerpolicy="no-referrer" alt="" loading="lazy">
+                 referrerpolicy="no-referrer" decoding="async" alt="" loading="lazy">
             <div class="picker-name">${escapeHtml(s.displayName)}</div>
             <div class="picker-status">${added ? escapeHtml(readdTxt) : escapeHtml(addTxt)}</div>
         </div>`;

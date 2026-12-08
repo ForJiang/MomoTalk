@@ -3010,7 +3010,7 @@ test('v1.33.2: centered clickable MomoTalk banner (no peach icon), B/W theme but
 });
 
 test('v1.33.3: no theme button glow, web preboot anti-FOUC & legacy cleanup, dark cafe pre-paint, and standardized release packaging', async () => {
-  assert.equal(PKG_JSON.version, '1.33.3');
+  assert.match(PKG_JSON.version, /^\d+\.\d+\.\d+$/);
 
   // 1. 浅/深色切换按钮彻底无边框/阴影/focus 轮廓高光
   assert.match(LOCALE_SRC, /\.mmt-theme-quick-btn\{[^}]*border:none;[^}]*outline:none;box-shadow:none;/);
@@ -3032,7 +3032,7 @@ test('v1.33.3: no theme button glow, web preboot anti-FOUC & legacy cleanup, dar
   assert.equal(cssSrc.includes('.logo-img'), false, 'dead .logo-img CSS must be removed');
   assert.match(cssSrc, /\.header-tools\s*\{[\s\S]*display:\s*none !important;/);
 
-  assert.equal(RUNNING_DATAS.about.version, 'v1.33.3');
+  assert.match(RUNNING_DATAS.about.version, /^v\d+\.\d+\.\d+$/);
   assert.equal(RUNNING_DATAS.about.developerAvatar, '');
   assert.equal(RUNNING_DATAS.app.icon, './resources/MomoTalk_favicon.png');
   assert.equal(RUNNING_DATAS.texts.emptyHint, '点击下方的“更多”从学生库中选择');
@@ -3243,4 +3243,124 @@ test('wallpaper-extension.js: media classification, header button harmony, Wallp
   assert.match(webPostSrc, /mmt_wallpaper_cfg_v1/);
   assert.match(FEATURES_SRC, /mmt_wallpaper_cfg_v1/);
   assert.match(indexHtmlSrc, /mmt:chat-opened[\s\S]*mmt:chat-closed/);
+});
+
+test('v1.33.4: wallpaper crop math, animated WebP skip, avatar HTTPS upgrade & backoff retry, and release 1.33.4 metadata', async () => {
+  // 1. 壁纸裁切纯函数与动画 WebP 识别
+  const WALLPAPER_SRC = fs.readFileSync(path.join(ROOT, 'wallpaper-extension.js'), 'utf8');
+  const env = createDomSandbox('http://127.0.0.1:4173/index.html');
+  vm.runInContext(WALLPAPER_SRC, env.ctx);
+  await new Promise((r) => setTimeout(r, 20));
+
+  const util = env.windowObj.mmtWallpaper._util;
+  assert.equal(typeof util.isAnimatedWebpBytes, 'function');
+  assert.equal(typeof util.computeInitialCropRect, 'function');
+  assert.equal(typeof util.clampCropRect, 'function');
+  assert.equal(typeof util.cropRectToPixels, 'function');
+
+  // 9:16 竖图导入宽聊天框（16:9）时，应横满宽度且 y 偏向人物上半身，而非僵硬取正中间
+  const tallDefault = util.computeInitialCropRect(1080, 1920, 16 / 9, 0.28);
+  const tallCenter = util.computeInitialCropRect(1080, 1920, 16 / 9, 0.5);
+  assert.ok(Math.abs(tallDefault.w - 1) < 1e-6);
+  assert.ok(tallDefault.h < 0.4);
+  assert.ok(tallDefault.y > 0 && tallDefault.y < tallCenter.y, 'default focus should favor upper portrait area over strict center');
+
+  const pxOut = util.cropRectToPixels(tallDefault, 1080, 1920, 3840);
+  assert.equal(pxOut.sx, 0);
+  assert.equal(pxOut.sw, 1080);
+  assert.ok(pxOut.sh >= 606 && pxOut.sh <= 609, `expected ~608px height for 16:9 crop of 1080px width, got ${pxOut.sh}`);
+  const clamped = util.clampCropRect({ x: 0.9, y: 0.9, w: 0.5, h: 0.5 }, 16 / 9, 1920, 1080, 'box', 0.08);
+  assert.ok(clamped.x >= 0 && clamped.y >= 0 && clamped.x + clamped.w <= 1.0001 && clamped.y + clamped.h <= 1.0001);
+
+  // RIFF....WEBP + VP8X animation flag(0x02) vs static VP8X(0x10)
+  const makeWebpHeader = (flags) => new Uint8Array([
+    0x52, 0x49, 0x46, 0x46, 0x40, 0x00, 0x00, 0x00,
+    0x57, 0x45, 0x42, 0x50,
+    0x56, 0x50, 0x38, 0x58, 0x0a, 0x00, 0x00, 0x00,
+    flags, 0x00, 0x00, 0x00, 0xff, 0x03, 0x00, 0xff, 0x03, 0x00,
+  ]);
+  assert.equal(util.isAnimatedWebpBytes(makeWebpHeader(0x02)), true);
+  assert.equal(util.isAnimatedWebpBytes(makeWebpHeader(0x10)), false);
+  assert.equal(util.isAnimatedWebpBytes(new Uint8Array([0x89, 0x50, 0x4e, 0x47])), false);
+
+  assert.match(WALLPAPER_SRC, /#mmt-wp-crop-overlay/);
+  assert.match(WALLPAPER_SRC, /mmt-wp-mini-ico crop/);
+  assert.match(WALLPAPER_SRC, /loadedAssetId === id\) loadedAssetId = null/);
+  assert.match(WALLPAPER_SRC, /overlayOpen && !cropModalOpen/);
+
+  // 2. www/index.html 头像 HTTPS 规范化与重试状态机（在 http://127.0.0.1 下实测）
+  const indexHtmlSrc = fs.readFileSync(path.join(ROOT, 'www', 'index.html'), 'utf8');
+  assert.match(indexHtmlSrc, /class="contact-avatar"[\s\S]*decoding="async"/);
+  assert.match(indexHtmlSrc, /class="picker-avatar"[\s\S]*decoding="async"/);
+
+  const normStart = indexHtmlSrc.indexOf('function normalizeAvatar(url)');
+  const normEnd = indexHtmlSrc.indexOf('function stripHtml(s)');
+  const errStart = indexHtmlSrc.indexOf('const AVATAR_IMG_CLASS_RE');
+  const errEnd = indexHtmlSrc.indexOf('function isImageUrl(text)');
+  assert.ok(normStart > 0 && normEnd > normStart && errStart > normEnd && errEnd > errStart);
+
+  const avatarCode = indexHtmlSrc.slice(normStart, normEnd) + '\n' + indexHtmlSrc.slice(errStart, errEnd);
+  const avEnv = createDomSandbox('http://127.0.0.1:4173/index.html');
+  let errListener = null;
+  let modalCalls = 0;
+  avEnv.doc.addEventListener = (t, fn) => { if (t === 'error') errListener = fn; };
+  avEnv.ctx.pickString = (v) => (typeof v === 'string' ? v.trim() : '');
+  avEnv.ctx.studentsBaseUrl = 'http://127.0.0.1:4173/resources/';
+  avEnv.ctx.reportedImageErrors = new Set();
+  avEnv.ctx.once_wrong = false;
+  avEnv.ctx.CONFIG = { screenshot: { imageProxy: 'https://images.weserv.nl/?url={url}' } };
+  avEnv.ctx.screenshotImageProxy = () => avEnv.ctx.CONFIG.screenshot.imageProxy;
+  avEnv.ctx.showModal = () => { modalCalls += 1; };
+  avEnv.ctx.closeModal = () => {};
+  avEnv.ctx.T = (_k, _v, fb) => fb;
+  avEnv.ctx.escapeHtml = (s) => String(s);
+  vm.runInContext(avatarCode, avEnv.ctx);
+
+  assert.equal(
+    avEnv.ctx.normalizeAvatar('//static.kivo.fun/students/mika.png'),
+    'https://static.kivo.wiki/students/mika.png',
+    'protocol-relative avatar URL under http://127.0.0.1 must resolve to https://'
+  );
+  assert.equal(
+    avEnv.ctx.normalizeAvatar('//gitee.com/foo/bar/raw/master/a.png'),
+    'https://gitee.com/foo/bar/raw/master/a.png'
+  );
+  assert.equal(
+    avEnv.ctx.normalizeAvatar('http://gitee.com/foo/a.png'),
+    'https://gitee.com/foo/a.png'
+  );
+  assert.equal(
+    avEnv.ctx.normalizeAvatar('http://127.0.0.1:4173/resources/a.png'),
+    'http://127.0.0.1:4173/resources/a.png'
+  );
+
+  // error listener：保留 no-referrer、执行退避重试、并在最终兜底时不弹阻断窗
+  assert.equal(typeof errListener, 'function');
+  const avImg = avEnv.doc.createElement('img');
+  avImg.className = 'contact-avatar';
+  avImg.setAttribute('referrerpolicy', 'no-referrer');
+  avImg.setAttribute('data-fallback', 'data:image/svg+xml;utf8,<svg></svg>');
+  avImg.setAttribute('src', 'https://gitee.com/raw/mika.png');
+  errListener({ target: avImg });
+  assert.equal(avImg.dataset.retries, '1');
+  assert.equal(avImg.getAttribute('referrerpolicy'), 'no-referrer', 'must preserve no-referrer for gitee hotlinks');
+
+  avImg.dataset.retries = '3';
+  avImg.dataset.origSrc = 'https://gitee.com/raw/mika.png';
+  errListener({ target: avImg });
+  assert.equal(avImg.getAttribute('src'), 'data:image/svg+xml;utf8,<svg></svg>');
+  assert.equal(avImg.dataset.failedSrc, 'https://gitee.com/raw/mika.png');
+  assert.equal(modalCalls, 0, 'broken student avatar should degrade quietly without blocking modal');
+
+  // 3. v1.33.4 版本号与打包/Release 说明核对
+  assert.equal(PKG_JSON.version, '1.33.4');
+  const pkgLock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
+  assert.equal(pkgLock.version, '1.33.4');
+  assert.equal(RUNNING_DATAS.about.version, 'v1.33.4');
+  const v1334Notes = fs.readFileSync(path.join(ROOT, 'docs', 'releases', 'v1.33.4.md'), 'utf8');
+  assert.match(v1334Notes, /^## MomoTalk v1\.33\.4/);
+  assert.match(v1334Notes, /MomoTalk-1\.33\.4-windows-x64\.exe/);
+  assert.match(v1334Notes, /MomoTalk-1\.33\.4-arm64\.dmg/);
+  assert.match(v1334Notes, /MomoTalk-1\.33\.4-linux-x64\.AppImage/);
+  assert.match(v1334Notes, /MomoTalk-1\.33\.4-web\.zip/);
 });
