@@ -6,11 +6,18 @@
   if (window.__mmtWebPostReady) return;
   window.__mmtWebPostReady = true;
 
-  // 1. 网页端交互样式适配：隐藏仅限桌面置顶的开关，允许选择气泡文本与输入框内容
+  // 1. 网页端交互样式适配：隐藏仅限桌面置顶开关、移除横幅图标并居中 MomoTalk 标题，允许选择气泡文本与输入框内容
   const style = document.createElement('style');
   style.id = 'mmt-web-style';
   style.textContent = `
     #opt-aot-item { display: none !important; }
+    .header { justify-content: center !important; }
+    .header .header-logo {
+      margin-left: auto !important;
+      margin-right: auto !important;
+      gap: 0 !important;
+    }
+    .header .header-logo a, #app-icon { display: none !important; }
     input, textarea, select, .msg-bubble {
       user-select: text !important;
       -webkit-user-select: text !important;

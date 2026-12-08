@@ -726,6 +726,7 @@ test('Phase 1.6: cafe-extension enforces origin/source on postMessage and web-po
   const webBridgeSrc = fs.readFileSync(path.join(ROOT, 'web', 'web-bridge.js'), 'utf8');
   const webPostSrc = fs.readFileSync(path.join(ROOT, 'web', 'web-post.js'), 'utf8');
   const lsMap = new Map();
+  const headChildren = [];
   const webWin = {
     location: { origin: 'https://example.test', href: 'https://example.test/' },
     navigator: { language: 'zh-CN' },
@@ -739,7 +740,7 @@ test('Phase 1.6: cafe-extension enforces origin/source on postMessage and web-po
     },
     document: {
       readyState: 'complete',
-      head: { appendChild: () => {} },
+      head: { appendChild: (el) => { headChildren.push(el); } },
       body: { appendChild: () => {} },
       createElement: () => ({ style: {}, textContent: '', setAttribute: () => {}, appendChild: () => {}, remove: () => {} }),
       addEventListener: () => {},
@@ -784,6 +785,11 @@ test('Phase 1.6: cafe-extension enforces origin/source on postMessage and web-po
   assert.equal(origCalledWithFile.name, 'backup.json');
   assert.equal(personaAtOrigTime, '{"10000":"persona-restored"}', 'mmtWebStorage must be restored BEFORE orig importData runs');
   assert.equal(lsMap.has('mmt_cafe_remote_url_v1'), false, 'unsafe SSRF remoteUrl must not be persisted during restore');
+
+  const webStyleEl = headChildren.find((el) => el && el.id === 'mmt-web-style');
+  assert.ok(webStyleEl, 'web-post.js must inject #mmt-web-style');
+  assert.match(webStyleEl.textContent, /\.header\s*\{\s*justify-content:\s*center\s*!important;/);
+  assert.match(webStyleEl.textContent, /\.header\s+\.header-logo\s+a,\s*#app-icon\s*\{\s*display:\s*none\s*!important;\s*\}/);
 });
 
 test('Phase 1.7: main.js Linux Ollama inspect selects install.sh instead of PowerShell irm', async (t) => {
