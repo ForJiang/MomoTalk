@@ -9,6 +9,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read
 
 concurrency:
   group: "pages"
@@ -42,6 +43,22 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: '_web_dist'
+
+      - name: Wait for github-pages artifact metadata
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 15); do
+            COUNT=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '[.artifacts[] | select(.name == "github-pages")] | length' 2>/dev/null || echo 0)
+            echo "Attempt ${i}: github-pages artifact count=${COUNT}"
+            if [ "${COUNT:-0}" -ge 1 ]; then
+              sleep 3
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Warning: artifact metadata did not appear within 45s; proceeding to deploy-pages anyway."
 
       - name: Deploy to GitHub Pages
         id: deployment

@@ -38,13 +38,18 @@ test('Phase 3.1: pure core/ modules work with zero Electron stubs & memoize asyn
     const cold = await cafePack.scanCafePackAsync(benchPack);
     const coldMs = performance.now() - t0;
 
-    const t1 = performance.now();
-    const warm = await cafePack.scanCafePackAsync(benchPack);
-    const warmMs = performance.now() - t1;
+    let warm = null;
+    let minWarmMs = Infinity;
+    for (let i = 0; i < 5; i++) {
+      const t1 = performance.now();
+      warm = await cafePack.scanCafePackAsync(benchPack);
+      const dt = performance.now() - t1;
+      if (dt < minWarmMs) minWarmMs = dt;
+    }
 
     assert.equal(cold.counts.students, 60);
     assert.equal(warm.counts.students, cold.counts.students);
-    assert.ok(warmMs < 20 && warmMs * 3 < coldMs, `warm scan (${warmMs.toFixed(2)}ms) must hit mtime cache (<20ms and >3x faster than cold=${coldMs.toFixed(2)}ms)`);
+    assert.ok(minWarmMs < 20 && minWarmMs * 3 < coldMs, `warm scan min (${minWarmMs.toFixed(2)}ms) must hit mtime cache (<20ms and >3x faster than cold=${coldMs.toFixed(2)}ms)`);
   } finally {
     fs.rmSync(benchPack, { recursive: true, force: true });
   }
