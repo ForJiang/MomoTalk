@@ -50,8 +50,21 @@
     let u;
     try { u = new URL(String(rawUrl || '').trim()); } catch { return 'invalid URL'; }
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'blocked protocol: ' + u.protocol;
-    const h = (u.hostname || '').toLowerCase();
-    if (h === '169.254.169.254' || h.indexOf('169.254.') === 0 || h === 'metadata.google.internal' || h === '0.0.0.0' || h === 'fd00:ec2::254' || h === '[fd00:ec2::254]') {
+    const h = (u.hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    if (
+      !h ||
+      h === '169.254.169.254' ||
+      h.indexOf('169.254.') === 0 ||
+      h === 'metadata.google.internal' ||
+      h === 'metadata.goog' ||
+      h.endsWith('.metadata.google.internal') ||
+      h === '0.0.0.0' ||
+      h === '::' ||
+      h === '0:0:0:0:0:0:0:0' ||
+      h === 'fd00:ec2::254' ||
+      /^fe[89ab][0-9a-f]:/.test(h) ||
+      (h.indexOf('::ffff:') === 0 && (h.slice(7) === '0.0.0.0' || h.slice(7) === '0:0' || h.slice(7).indexOf('169.254.') === 0 || h.slice(7).indexOf('a9fe:') === 0))
+    ) {
       return 'blocked host: ' + h;
     }
     const m = String(method || 'GET').toUpperCase();
@@ -136,9 +149,11 @@
           } else if (o.body != null) {
             proxyPayload.opts.body = String(o.body);
           }
+          const proxyHeaders = { 'Content-Type': 'application/json' };
+          if (window.__MMT_PROXY_TOKEN) proxyHeaders['X-MMT-Token'] = String(window.__MMT_PROXY_TOKEN);
           const pr = await fetch('./mmt-proxy', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: proxyHeaders,
             body: JSON.stringify(proxyPayload),
             signal: ctrl ? ctrl.signal : undefined,
           });
@@ -302,9 +317,12 @@
   };
 
   // ── 5. 安全密钥持久化桥：使用 WebCrypto AES-GCM 与 IndexedDB 密钥 ─
+  let cachedAesKeyPromise = null;
   function getDbKey() {
-    return new Promise((resolve, reject) => {
+    if (cachedAesKeyPromise) return cachedAesKeyPromise;
+    cachedAesKeyPromise = new Promise((resolve, reject) => {
       if (!window.indexedDB || !window.crypto || !window.crypto.subtle) {
+        cachedAesKeyPromise = null;
         reject(new Error('WebCrypto unavailable'));
         return;
       }
@@ -313,7 +331,7 @@
         const db = req.result;
         if (!db.objectStoreNames.contains('keys')) db.createObjectStore('keys');
       };
-      req.onerror = () => reject(req.error || new Error('idb open error'));
+      req.onerror = () => { cachedAesKeyPromise = null; reject(req.error || new Error('idb open error')); };
       req.onsuccess = async () => {
         const db = req.result;
         try {
@@ -326,19 +344,22 @@
               const wtx = db.transaction('keys', 'readwrite');
               wtx.objectStore('keys').put(key, 'api_aes_v1');
               wtx.oncomplete = () => { db.close(); resolve(key); };
-              wtx.onerror = () => { db.close(); resolve(key); };
+              wtx.onerror = () => { cachedAesKeyPromise = null; db.close(); reject(wtx.error || new Error('idb key persist error')); };
             } catch (err) {
+              cachedAesKeyPromise = null;
               db.close();
               reject(err);
             }
           };
-          getReq.onerror = () => { db.close(); reject(getReq.error || new Error('idb get error')); };
+          getReq.onerror = () => { cachedAesKeyPromise = null; db.close(); reject(getReq.error || new Error('idb get error')); };
         } catch (err) {
+          cachedAesKeyPromise = null;
           db.close();
           reject(err);
         }
       };
     });
+    return cachedAesKeyPromise;
   }
 
   function idbKeyOp(mode, fn) {
@@ -415,6 +436,286 @@
         } catch { return ''; }
       }
       return '';
+    },
+  };
+
+  // ── 6. 3D 咖啡厅资源包桥：优先本地 server.js /ba-pack，次选 IndexedDB DirectoryHandle，次选远程 URL ──
+  const CAFE_GUIDE_KEY = 'mmt_cafe_guide_dismissed_v1';
+  const CAFE_REMOTE_KEY = 'mmt_cafe_remote_url_v1';
+
+  function cafeIdbOp(mode, fn) {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) { reject(new Error('IndexedDB unavailable')); return; }
+      const req = window.indexedDB.open('mmt_web_cafe_v1', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('handles')) db.createObjectStore('handles');
+      };
+      req.onerror = () => reject(req.error || new Error('idb error'));
+      req.onsuccess = () => {
+        const db = req.result;
+        try {
+          const tx = db.transaction('handles', mode);
+          const r = fn(tx.objectStore('handles'));
+          r.onsuccess = () => { db.close(); resolve(r.result); };
+          r.onerror = () => { db.close(); reject(r.error || new Error('idb op error')); };
+        } catch (err) { db.close(); reject(err); }
+      };
+    });
+  }
+
+  let cachedDirHandle = null;
+  async function loadDirHandle() {
+    if (cachedDirHandle) return cachedDirHandle;
+    try {
+      const h = await cafeIdbOp('readonly', (s) => s.get('pack_root'));
+      if (h) cachedDirHandle = h;
+      return h || null;
+    } catch { return null; }
+  }
+  async function saveDirHandle(h) {
+    cachedDirHandle = h || null;
+    try {
+      await cafeIdbOp('readwrite', (s) => (h ? s.put(h, 'pack_root') : s.delete('pack_root')));
+    } catch {}
+  }
+
+  async function resolveHandleSubRoot(dirHandle) {
+    if (!dirHandle) return null;
+    const hasChild = async (h, nm, isFile) => {
+      try {
+        if (isFile) await h.getFileHandle(nm);
+        else await h.getDirectoryHandle(nm);
+        return true;
+      } catch { return false; }
+    };
+    if (
+      await hasChild(dirHandle, 'pack.json', true)
+      || await hasChild(dirHandle, 'all-animation', false)
+      || await hasChild(dirHandle, 'furniture-catalog.json', true)
+    ) {
+      return dirHandle;
+    }
+    try {
+      const ba = await dirHandle.getDirectoryHandle('BA');
+      const models = await ba.getDirectoryHandle('models');
+      return models;
+    } catch {}
+    try {
+      const models = await dirHandle.getDirectoryHandle('models');
+      if (
+        await hasChild(models, 'pack.json', true)
+        || await hasChild(models, 'all-animation', false)
+        || await hasChild(models, 'furniture-catalog.json', true)
+      ) {
+        return models;
+      }
+    } catch {}
+    // Accept ANY user-chosen directory directly so arbitrary .glb folders work cleanly
+    return dirHandle;
+  }
+
+  async function listHandleFilesRecursive(dirHandle, prefix = '', depth = 0, maxDepth = 3) {
+    const out = [];
+    if (!dirHandle || depth > maxDepth || typeof dirHandle.entries !== 'function') return out;
+    try {
+      for await (const [name, handle] of dirHandle.entries()) {
+        if (!name || name.startsWith('.') || name === 'interactions' || name === 'node_modules') continue;
+        const relPath = prefix ? `${prefix}/${name}` : name;
+        if (handle.kind === 'file') {
+          if (/\.glb$/i.test(name)) {
+            try {
+              const f = await handle.getFile();
+              out.push({ relPath, name, size: f.size });
+            } catch {
+              out.push({ relPath, name, size: 0 });
+            }
+          }
+        } else if (handle.kind === 'directory' && depth < maxDepth) {
+          out.push(...(await listHandleFilesRecursive(handle, relPath, depth + 1, maxDepth)));
+        }
+      }
+    } catch {}
+    return out;
+  }
+
+  async function readFileFromHandle(relPath, asText) {
+    const root = await loadDirHandle();
+    if (!root) throw new Error('No local folder selected');
+    if (typeof root.queryPermission === 'function') {
+      let perm = await root.queryPermission({ mode: 'read' });
+      if (perm !== 'granted' && typeof root.requestPermission === 'function') {
+        perm = await root.requestPermission({ mode: 'read' });
+      }
+      if (perm !== 'granted') throw new Error('Folder read permission denied');
+    }
+    const parts = String(relPath || '').replace(/^\/+/, '').split('/').filter(Boolean);
+    if (!parts.length) throw new Error('Empty path');
+    let cur = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (parts[i] === '..' || parts[i] === '.') throw new Error('Invalid path');
+      cur = await cur.getDirectoryHandle(parts[i]);
+    }
+    const fh = await cur.getFileHandle(parts[parts.length - 1]);
+    const file = await fh.getFile();
+    if (asText) return { text: await file.text() };
+    return { buffer: await file.arrayBuffer() };
+  }
+
+  window.mmtCafe = {
+    getStatus: async function () {
+      let dismissedGuide = false;
+      let remoteUrl = '';
+      try {
+        dismissedGuide = localStorage.getItem(CAFE_GUIDE_KEY) === '1';
+        remoteUrl = String(localStorage.getItem(CAFE_REMOTE_KEY) || '').trim();
+      } catch {}
+
+      const h = await loadDirHandle();
+      if (h) {
+        try {
+          const perm = typeof h.queryPermission === 'function' ? await h.queryPermission({ mode: 'read' }) : 'granted';
+          if (perm === 'granted') {
+            return {
+              isDesktop: false,
+              state: 'external-ready',
+              transport: 'fs-handle',
+              packDir: h.name || '本地资源包文件夹',
+              defaultModelsDir: 'BA/models',
+              dismissedGuide,
+              counts: { students: 0, furniture: 0 },
+            };
+          }
+        } catch {}
+      }
+
+      if (remoteUrl && !validateTargetUrl(remoteUrl + '/pack.json', 'GET')) {
+        return {
+          isDesktop: false,
+          state: 'external-ready',
+          packBaseUrl: remoteUrl.replace(/\/+$/, ''),
+          remoteUrl,
+          defaultModelsDir: 'BA/models',
+          dismissedGuide,
+          counts: { students: 0, furniture: 0 },
+        };
+      }
+
+      if (window.__MMT_WEB_PROXY === true) {
+        try {
+          const r = await fetch('./mmt-cafe-meta', { cache: 'no-store' });
+          if (r.ok) {
+            const meta = await r.json();
+            if (meta && meta.state === 'external-ready') {
+              const absPackUrl = new URL('./ba-pack', window.location.href).href;
+              return {
+                isDesktop: false,
+                state: 'external-ready',
+                packBaseUrl: absPackUrl,
+                packDir: meta.packDir || 'BA/models',
+                defaultModelsDir: meta.defaultModelsDir || 'BA/models',
+                dismissedGuide,
+                counts: meta.counts || { students: 0, furniture: 0 },
+              };
+            }
+          }
+        } catch {}
+      }
+
+      return {
+        isDesktop: false,
+        state: 'starter-only',
+        packBaseUrl: '',
+        remoteUrl,
+        defaultModelsDir: 'BA/models',
+        dismissedGuide,
+        counts: { students: 0, furniture: 3 },
+      };
+    },
+    selectPackDir: async function () {
+      if (typeof window.showDirectoryPicker !== 'function') {
+        return Object.assign({ invalid: true }, await window.mmtCafe.getStatus());
+      }
+      try {
+        const picked = await window.showDirectoryPicker({ mode: 'read' });
+        const root = await resolveHandleSubRoot(picked);
+        if (!root) return Object.assign({ invalid: true }, await window.mmtCafe.getStatus());
+        await saveDirHandle(root);
+        return await window.mmtCafe.getStatus();
+      } catch {
+        return Object.assign({ canceled: true }, await window.mmtCafe.getStatus());
+      }
+    },
+    listPackFiles: async function () {
+      const root = await loadDirHandle();
+      if (!root) return [];
+      if (typeof root.queryPermission === 'function') {
+        let perm = await root.queryPermission({ mode: 'read' });
+        if (perm !== 'granted' && typeof root.requestPermission === 'function') {
+          perm = await root.requestPermission({ mode: 'read' });
+        }
+        if (perm !== 'granted') return [];
+      }
+      return await listHandleFilesRecursive(root, '', 0, 3);
+    },
+    clearPackDir: async function () {
+      await saveDirHandle(null);
+      try { localStorage.removeItem(CAFE_REMOTE_KEY); } catch {}
+      return await window.mmtCafe.getStatus();
+    },
+    prepareModelsDir: async function () {
+      if (window.__MMT_WEB_PROXY === true) {
+        try {
+          const initHeaders = {};
+          if (window.__MMT_PROXY_TOKEN) initHeaders['X-MMT-Token'] = String(window.__MMT_PROXY_TOKEN);
+          const r = await fetch('./mmt-cafe-init', { method: 'POST', headers: initHeaders });
+          if (r.ok) {
+            const d = await r.json();
+            return Object.assign({ ok: true, packDir: d.packDir || 'BA/models' }, await window.mmtCafe.getStatus());
+          }
+        } catch {}
+      }
+      if (typeof window.showDirectoryPicker === 'function') {
+        try {
+          const base = await window.showDirectoryPicker({ mode: 'readwrite' });
+          const ba = await base.getDirectoryHandle('BA', { create: true });
+          const models = await ba.getDirectoryHandle('models', { create: true });
+          await models.getDirectoryHandle('all-animation', { create: true });
+          await models.getDirectoryHandle('cafe', { create: true });
+          try {
+            await models.getFileHandle('pack.json');
+          } catch {
+            const fh = await models.getFileHandle('pack.json', { create: true });
+            const w = await fh.createWritable();
+            await w.write(JSON.stringify({ version: 1, name: 'Blue Archive Cafe External Resource Pack', paths: { students: 'all-animation', furniture: 'cafe' } }, null, 2));
+            await w.close();
+          }
+          await saveDirHandle(models);
+          return Object.assign({ ok: true, packDir: (base.name || '') + '/BA/models' }, await window.mmtCafe.getStatus());
+        } catch {}
+      }
+      return await window.mmtCafe.getStatus();
+    },
+    setRemoteUrl: async function (url) {
+      const clean = String(url || '').trim().replace(/\/+$/, '');
+      if (clean && validateTargetUrl(clean + '/pack.json', 'GET')) {
+        return Object.assign({ invalid: true }, await window.mmtCafe.getStatus());
+      }
+      try {
+        if (clean) localStorage.setItem(CAFE_REMOTE_KEY, clean);
+        else localStorage.removeItem(CAFE_REMOTE_KEY);
+      } catch {}
+      return await window.mmtCafe.getStatus();
+    },
+    readPackFile: async function (relPath, asText) {
+      return await readFileFromHandle(relPath, asText);
+    },
+    setDismissedGuide: async function (flag) {
+      try { localStorage.setItem(CAFE_GUIDE_KEY, flag ? '1' : '0'); } catch {}
+      return { ok: true, dismissedGuide: !!flag };
+    },
+    setLayoutMode: async function (mode) {
+      return { ok: true, mode };
     },
   };
 })();

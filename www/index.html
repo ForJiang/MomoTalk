@@ -368,6 +368,7 @@ function T(key, vars, fallback) {
 let library = [];
 let libraryById = {};
 let libraryReady = false;
+window.__mmtChatRenderEvents = true;
 
 let studentsBaseUrl = new URL('./resources/students.json', location.href).href;
 
@@ -2238,6 +2239,78 @@ function itemHtml(it) {
     return `<div class="msg-bubble">${escapeHtml(it.text)}</div>`;
 }
 
+function computeBoxSig(box, stu) {
+    const studentName = stu ? stu.displayName : '';
+    const avatar = stu ? (stu.avatar || fallbackAvatar(stu.displayName)) : fallbackAvatar('?');
+    const avatarFallback = stu ? fallbackAvatar(stu.displayName) : fallbackAvatar('?');
+    const replyTitle = T('replyTitle', null, '回复');
+    const storyTitle = T('storyTitle', null, '好感故事');
+    const storyBtn = storyButtonText();
+    const items = box.items || [];
+    let out = `${box.id}\x1f${box.role}\x1f${studentName}\x1f${avatar}\x1f${avatarFallback}\x1f${replyTitle}\x1f${storyTitle}\x1f${storyBtn}`;
+    for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const opts = it.type === 'reply' ? getReplyOptions(it).join('\x1d') : '';
+        out += `\x1e${it.id}\x1c${it.type}\x1c${it.text || ''}\x1c${it.src || ''}\x1c${opts}`;
+    }
+    return out;
+}
+
+function emitChatRendered(detail) {
+    try {
+        window.dispatchEvent(new CustomEvent('mmt:chat-rendered', { detail }));
+    } catch {}
+}
+
+function bindImageAutoScrollForNodes(container, roots) {
+    for (let i = 0; i < roots.length; i++) {
+        const root = roots[i];
+        if (!root || typeof root.querySelectorAll !== 'function') continue;
+        root.querySelectorAll('img').forEach(img => {
+            if (img.complete) return;
+            img.addEventListener('load', () => {
+                if (!currentStudentId || playback) return;
+                const remain = container.scrollHeight - container.scrollTop - container.clientHeight;
+                if (remain < 200) container.scrollTop = container.scrollHeight;
+            }, { once: true });
+        });
+    }
+}
+
+function renderChatFull() {
+    if (!currentStudentId) return;
+    if (playback) return;
+    const stu = currentStudent();
+    if (!stu) return;
+
+    const container = document.getElementById('chat-content');
+    const boxes = chatBoxes();
+    const chatKeyStr = String(currentStudentId);
+
+    if (!boxes.length) {
+        const intro = (stu.introduction || '').trim();
+        container.innerHTML = `<div class="empty-tip" style="margin-top:40px;">
+            ${escapeHtml(T('chatEmpty', { name: stu.displayName }, '与 {name} 的聊天从这里开始'))}
+            ${intro ? `<div style="margin-top:12px;font-size:13px;color:#bbb;line-height:1.7;white-space:pre-wrap;">${escapeHtml(intro)}</div>` : ''}
+        </div>`;
+        container.__mmtChatId = chatKeyStr;
+        emitChatRendered({ chatId: currentStudentId, mode: 'full', empty: true, changedBoxes: [] });
+        return;
+    }
+
+    container.innerHTML = boxes.map(boxHtml).join('');
+    container.__mmtChatId = chatKeyStr;
+    const children = container.children;
+    const changedBoxes = [];
+    for (let i = 0; i < boxes.length && i < children.length; i++) {
+        children[i].__mmtBoxSig = computeBoxSig(boxes[i], stu);
+        changedBoxes.push(children[i]);
+    }
+    bindImageAutoScroll(container);
+    scrollChatToBottom(container);
+    emitChatRendered({ chatId: currentStudentId, mode: 'full', empty: false, changedBoxes });
+}
+
 function renderChat() {
     if (!currentStudentId) return;
     if (playback) return;
@@ -2246,19 +2319,114 @@ function renderChat() {
 
     const container = document.getElementById('chat-content');
     const boxes = chatBoxes();
+    const chatKeyStr = String(currentStudentId);
 
-    if (!boxes.length) {
-        const intro = (stu.introduction || '').trim();
-        container.innerHTML = `<div class="empty-tip" style="margin-top:40px;">
-            ${escapeHtml(T('chatEmpty', { name: stu.displayName }, '与 {name} 的聊天从这里开始'))}
-            ${intro ? `<div style="margin-top:12px;font-size:13px;color:#bbb;line-height:1.7;white-space:pre-wrap;">${escapeHtml(intro)}</div>` : ''}
-        </div>`;
+    if (!boxes.length || container.__mmtChatId !== chatKeyStr || container.classList.contains('playing')) {
+        renderChatFull();
         return;
     }
 
-    container.innerHTML = boxes.map(boxHtml).join('');
-    bindImageAutoScroll(container);
-    scrollChatToBottom(container);
+    try {
+        const kids = [];
+        for (let c = container.firstElementChild; c; ) {
+            const next = c.nextElementSibling;
+            if (!c.dataset || !c.dataset.boxId) c.remove();
+            else kids.push(c);
+            c = next;
+        }
+        if (kids.length === 0) {
+            renderChatFull();
+            return;
+        }
+
+        const n = boxes.length;
+        const sigs = new Array(n);
+        for (let i = 0; i < n; i++) sigs[i] = computeBoxSig(boxes[i], stu);
+
+        let start = 0;
+        const curLen = kids.length;
+        const minLen = curLen < n ? curLen : n;
+        while (
+            start < minLen &&
+            kids[start].dataset.boxId === String(boxes[start].id) &&
+            kids[start].__mmtBoxSig === sigs[start]
+        ) {
+            start++;
+        }
+
+        // 快速路径 1：完全无变化
+        if (start === curLen && start === n) {
+            scrollChatToBottom(container);
+            return;
+        }
+
+        // 快速路径 2：纯尾部追加（发送消息/发表情/发图/AI 新盒子回复）→ O(Δ) 仅解析并挂载新增节点
+        if (start === curLen && n > curLen) {
+            const tmp = document.createElement('div');
+            let html = '';
+            for (let i = start; i < n; i++) html += boxHtml(boxes[i]);
+            tmp.innerHTML = html;
+            const frag = document.createDocumentFragment();
+            const changedBoxes = [];
+            let idx = start;
+            while (tmp.firstElementChild) {
+                const el = tmp.firstElementChild;
+                el.__mmtBoxSig = sigs[idx++];
+                changedBoxes.push(el);
+                frag.appendChild(el);
+            }
+            container.appendChild(frag);
+            bindImageAutoScrollForNodes(container, changedBoxes);
+            scrollChatToBottom(container);
+            emitChatRendered({ chatId: currentStudentId, mode: 'incremental', empty: false, changedBoxes });
+            return;
+        }
+
+        // 通用键控对账路径：编辑、追加到末尾已有盒子、上移/下移、拆分、合并、删除
+        const existingById = new Map();
+        const staleTail = [];
+        for (let i = start; i < container.children.length; i++) {
+            const child = container.children[i];
+            const bid = child.dataset && child.dataset.boxId;
+            if (bid && !existingById.has(bid)) existingById.set(bid, child);
+            else staleTail.push(child);
+        }
+        for (let i = 0; i < staleTail.length; i++) staleTail[i].remove();
+
+        const scratch = document.createElement('div');
+        const changedBoxes = [];
+        for (let i = start; i < n; i++) {
+            const bid = String(boxes[i].id);
+            const sig = sigs[i];
+            const hit = existingById.get(bid);
+            let el;
+            if (hit && hit.__mmtBoxSig === sig) {
+                existingById.delete(bid);
+                el = hit;
+            } else {
+                if (hit) {
+                    existingById.delete(bid);
+                    hit.remove();
+                }
+                scratch.innerHTML = boxHtml(boxes[i]);
+                el = scratch.firstElementChild;
+                el.__mmtBoxSig = sig;
+                changedBoxes.push(el);
+            }
+            const ref = container.children[i] || null;
+            if (ref !== el) container.insertBefore(el, ref);
+        }
+
+        for (const leftover of existingById.values()) leftover.remove();
+        while (container.children.length > n) container.lastElementChild.remove();
+
+        if (changedBoxes.length) bindImageAutoScrollForNodes(container, changedBoxes);
+        scrollChatToBottom(container);
+        emitChatRendered({ chatId: currentStudentId, mode: 'incremental', empty: false, changedBoxes });
+    } catch (err) {
+        console.warn('增量渲染回退全量：', err);
+        renderChatFull();
+    }
 }
 
 // 图片是懒加载/异步加载的：加载完成后如果用户仍在底部附近，就继续贴底，
@@ -3219,6 +3387,7 @@ function playbackAppendItem(box, item) {
     wrap.innerHTML = `<div class="msg-item" data-item-id="${escapeHtml(item.id)}">${itemHtml(item)}</div>`;
     itemsEl.appendChild(wrap.firstElementChild);
     scrollChatToBottom(document.getElementById('chat-content'));
+    emitChatRendered({ chatId: currentStudentId, mode: 'incremental', empty: false, changedBoxes: [boxEl] });
 }
 
 // 学生消息前的打字动画：每条学生消息播放一次，一次动画周期内完成
@@ -3816,7 +3985,18 @@ function isQuotaError(e) {
         || e.code === 22 || e.code === 1014);
 }
 
-function saveChats() {
+let saveChatsTimer = null;
+let saveChatsDirty = false;
+let lastSaveChatsFlushTs = -1e9;
+
+function flushSaveChats(force) {
+    if (saveChatsTimer) {
+        clearTimeout(saveChatsTimer);
+        saveChatsTimer = null;
+    }
+    if (!saveChatsDirty && !force) return;
+    saveChatsDirty = false;
+    lastSaveChatsFlushTs = performance.now();
     try { localStorage.setItem(chatsKey(), JSON.stringify(chats)); }
     catch (e) {
         console.error('保存聊天记录失败：', e);
@@ -3831,6 +4011,26 @@ function saveChats() {
         }
     }
 }
+
+function saveChats(immediate) {
+    saveChatsDirty = true;
+    // 首条变更立即同步落盘（防止刚发完消息进程被强杀丢消息），300ms 内连续高频写合并尾随落盘
+    if (immediate === true || (performance.now() - lastSaveChatsFlushTs > 350)) {
+        flushSaveChats(true);
+        return;
+    }
+    if (!saveChatsTimer) {
+        saveChatsTimer = setTimeout(() => flushSaveChats(false), 300);
+    }
+}
+
+window.flushSaveChats = flushSaveChats;
+window.renderChatFull = renderChatFull;
+window.addEventListener('pagehide', () => flushSaveChats(false));
+window.addEventListener('beforeunload', () => flushSaveChats(false));
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) flushSaveChats(false);
+});
 
 function loadUserData() {
     try {
@@ -4081,11 +4281,13 @@ window.__mm = {
     openChat: openChat,
     closeChat: closeChat,
     renderChat: renderChat,
+    renderChatFull: renderChatFull,
     sendMessage: sendMessage,
     startPlayback: startPlayback,
     stopPlayback: stopPlayback,
     boxText: boxText,
     saveChats: saveChats,
+    flushSaveChats: flushSaveChats,
     saveSettings: saveSettings,
     exportData: exportData,
     buildExportData: buildExportData,

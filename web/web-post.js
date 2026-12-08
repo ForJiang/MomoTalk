@@ -60,7 +60,8 @@
     if (!jsonFile) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    document.body.classList.remove('mmt-dragging');
+    if (typeof window.__mmtResetDrag === 'function') window.__mmtResetDrag();
+    else document.body.classList.remove('mmt-dragging');
     try {
       const dt = new DataTransfer();
       dt.items.add(jsonFile);
@@ -69,7 +70,7 @@
     } catch {}
   }, true);
 
-  // 4. 导入全量备份时一并恢复扩展配置（AI 人设/补充设定/音色映射/自定义头像）
+  // 4. 导入全量备份时一并恢复扩展配置（AI 人设/补充设定/音色映射/自定义头像/3D咖啡厅）
   const RESTORE_ALLOW_PREFIX = [
     'mmt_ai_persona_v1',
     'mmt_ai_persona_extra_v1',
@@ -81,6 +82,10 @@
     'mmt_sensei_avatar_show_v1',
     'mmt_demo_mode_v1',
     'mmt_theme_v1',
+    'mmt_cafe_state_v1',
+    'mmt_cafe_model_bind_v1',
+    'mmt_cafe_remote_url_v1',
+    'mmt_cafe_guide_dismissed_v1',
   ];
   function restoreMmtStorageSnapshot(snap) {
     if (!snap || typeof snap !== 'object') return;

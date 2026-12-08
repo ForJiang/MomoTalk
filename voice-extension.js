@@ -168,8 +168,17 @@
     clearGlow();
   }
 
+  function emitVoiceState(speaking, name) {
+    try {
+      window.dispatchEvent(new CustomEvent('mmt:voice-state', {
+        detail: { speaking: !!speaking, studentName: speaking ? (canonicalVoiceKey(name) || String(name || '')) : '' },
+      }));
+    } catch {}
+  }
+
   function clearGlow() {
     if (speakingEl) { speakingEl.classList.remove('mmt-speaking'); speakingEl = null; }
+    emitVoiceState(false, '');
   }
 
   // 学生音色映射（统一用简体中文名 canonicalVoiceKey 作为键，兼容旧版显示名读取）
@@ -208,7 +217,7 @@
     return { voice: zh[h % zh.length], pitch: 0.9 + ((h >> 8) % 5) * 0.08 };
   }
 
-  async function playB64(b64, mime, rate, mySeq) {
+  async function playB64(b64, mime, rate, mySeq, speakerName) {
     if (typeof mySeq === 'number' && mySeq !== speakSeq) return;
     const blob = new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: mime || 'audio/wav' });
     const objUrl = URL.createObjectURL(blob);
@@ -226,9 +235,19 @@
       try { URL.revokeObjectURL(objUrl); } catch {}
       clearGlow();
     };
+    a.onplay = () => emitVoiceState(true, speakerName);
     a.onended = cleanup;
     a.onerror = cleanup;
-    await a.play();
+    try {
+      await a.play();
+    } catch (err) {
+      cleanup();
+      if (err && (err.name === 'NotAllowedError' || /NotAllowedError|play\(\) failed/i.test(String(err.message || err)))) {
+        return false;
+      }
+      throw err;
+    }
+    return true;
   }
 
   // 角色自动创建：say 合成参考音频 → 上传 voice-studio（开箱即用，无需手动建角色）
@@ -454,11 +473,16 @@
       const resolved = resolveVoice(name);
       if (resolved && resolved.voice) u.voice = resolved.voice;
       u.pitch = resolved ? resolved.pitch : 1;
+      u.onstart = () => emitVoiceState(true, name);
       u.onend = clearGlow;
       u.onerror = clearGlow;
+      emitVoiceState(true, name);
       speechSynthesis.speak(u);
       return true;
-    } catch { return false; }
+    } catch {
+      clearGlow();
+      return false;
+    }
   }
 
   async function ttsViaVoiceStudio(text, name, mySeq) {
@@ -512,7 +536,7 @@
           const r = await ttsViaVoiceStudio(text, name, mySeq);
           if (!r || mySeq !== speakSeq) return;
           if (r.status >= 200 && r.status < 300 && r.b64) {
-            await playB64(r.b64, r.mime || 'audio/wav', Number(S.rate) || 1, mySeq);
+            await playB64(r.b64, r.mime || 'audio/wav', Number(S.rate) || 1, mySeq, name);
             return;
           }
           if (r.status !== 404) toast(v('vsFail2', 'VoiceStudio 合成失败：') + 'HTTP ' + r.status, false);
@@ -526,7 +550,7 @@
       try {
         const base = await gptsovitsTTS(text, name);
         if (mySeq !== speakSeq) return;
-        await playB64(base.b64, base.mime, Number(S.rate) || 1, mySeq);
+        await playB64(base.b64, base.mime, Number(S.rate) || 1, mySeq, name);
         return;
       } catch (e) {
         if (mySeq !== speakSeq) return;
@@ -580,7 +604,7 @@
         catch { if (mySeq === speakSeq) toast(v('rvcFail', 'RVC 转换失败，播放原声'), false); }
       }
       if (mySeq !== speakSeq) return;
-      await playB64(b64, mime, Number(S.rate) || 1, mySeq);
+      await playB64(b64, mime, Number(S.rate) || 1, mySeq, name);
       return;
     }
     if (mySeq === speakSeq) sysSpeak(text, name);
@@ -590,42 +614,63 @@
   let initializedAutoChatId = null;
   let seenAutoItemIds = new Set();
 
-  function decorate() {
-    const boxes = [...document.querySelectorAll('.msg-box')];
-    const curChatId = (() => {
-      try { return (typeof window.__mmtChatState === 'function' ? window.__mmtChatState()?.id : '') || ''; }
-      catch { return ''; }
-    })();
+  function currentActiveChatId() {
+    try { return (typeof window.__mmtChatState === 'function' ? window.__mmtChatState()?.id : '') || ''; }
+    catch { return ''; }
+  }
+
+  function decorateSingleBox(box, curChatId, boxIdx, curKeys, candidates) {
+    if (!box || !box.classList || !box.classList.contains('student')) return;
+    const nameEl = box.querySelector('.box-name');
+    const name = nameEl ? nameEl.textContent : '';
+    const items = box.querySelectorAll('.msg-item');
+    for (let itemIdx = 0; itemIdx < items.length; itemIdx++) {
+      const item = items[itemIdx];
+      const bubble = item.querySelector(':scope > .msg-bubble');
+      if (!bubble) continue;
+      const text = bubble.textContent;
+      if (!text || !text.trim()) continue;
+      if (!item.querySelector('.mmt-say')) {
+        const btn = document.createElement('button');
+        btn.className = 'mmt-say';
+        btn.innerHTML = '<svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor" style="display:block"><path d="M3 9v6h4l5 5V4L7 9H3z"/></svg>';
+        btn.title = v('readTip', '朗读这条消息');
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          speak(text, name, bubble);
+        });
+        item.appendChild(btn);
+      }
+      const rawId = item.getAttribute('data-item-id');
+      const key = rawId ? `${curChatId}:${rawId}` : `${curChatId}:idx:${boxIdx}:${itemIdx}:${text.trim().slice(0, 40)}`;
+      curKeys.push(key);
+      if (!seenAutoItemIds.has(key)) candidates.push({ key, text, name, bubble });
+    }
+  }
+
+  function decorate(incrementalBoxes) {
+    const curChatId = currentActiveChatId();
+    if (Array.isArray(incrementalBoxes) && curChatId && curChatId === initializedAutoChatId) {
+      if (!incrementalBoxes.length) return;
+      const curKeys = [];
+      const candidates = [];
+      for (let i = 0; i < incrementalBoxes.length; i++) {
+        decorateSingleBox(incrementalBoxes[i], curChatId, i, curKeys, candidates);
+      }
+      for (let i = 0; i < curKeys.length; i++) seenAutoItemIds.add(curKeys[i]);
+      if (S.auto && candidates.length > 0 && candidates.length <= 2) {
+        const last = candidates[candidates.length - 1];
+        speak(last.text, last.name, last.bubble);
+      }
+      return;
+    }
+
+    const boxes = document.querySelectorAll('.msg-box');
     const curKeys = [];
     const candidates = [];
-
-    boxes.forEach((box, boxIdx) => {
-      const name = box.querySelector('.box-name') ? box.querySelector('.box-name').textContent : '';
-      const isStudent = box.classList.contains('student');
-      if (!isStudent) return; // 朗读按钮只挂学生气泡：老师(自己)说的话不需要声音
-      const items = [...box.querySelectorAll('.msg-item')];
-      items.forEach((item, itemIdx) => {
-        const bubble = item.querySelector(':scope > .msg-bubble');
-        if (!bubble) return;
-        const text = bubble.textContent;
-        if (!text || !text.trim()) return;
-        if (!item.querySelector('.mmt-say')) {
-          const btn = document.createElement('button');
-          btn.className = 'mmt-say';
-          btn.innerHTML = '<svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor" style="display:block"><path d="M3 9v6h4l5 5V4L7 9H3z"/></svg>';
-          btn.title = v('readTip', '朗读这条消息');
-          btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            speak(text, name, bubble);
-          });
-          item.appendChild(btn);
-        }
-        const rawId = item.getAttribute('data-item-id');
-        const key = rawId ? `${curChatId}:${rawId}` : `${curChatId}:idx:${boxIdx}:${itemIdx}:${text.trim().slice(0, 40)}`;
-        curKeys.push(key);
-        if (!seenAutoItemIds.has(key)) candidates.push({ key, text, name, bubble });
-      });
-    });
+    for (let boxIdx = 0; boxIdx < boxes.length; boxIdx++) {
+      decorateSingleBox(boxes[boxIdx], curChatId, boxIdx, curKeys, candidates);
+    }
 
     if (curChatId !== initializedAutoChatId) {
       initializedAutoChatId = curChatId;
@@ -636,14 +681,26 @@
       seenAutoItemIds.clear();
       return;
     }
-    curKeys.forEach((k) => seenAutoItemIds.add(k));
+    for (let i = 0; i < curKeys.length; i++) seenAutoItemIds.add(curKeys[i]);
     if (S.auto && candidates.length > 0 && candidates.length <= 2) {
       const last = candidates[candidates.length - 1];
       speak(last.text, last.name, last.bubble);
     }
   }
-  // 事件驱动 + rAF 合帧：优先监听 #chat-content，密集 DOM 变化时每帧最多跑一次
+
+  function maybeRefreshVoiceMapTable() {
+    if (typeof voiceExtRefreshVoiceMap === 'function') {
+      const box = document.getElementById('mmtv-voicemap');
+      if (box && box.offsetParent !== null) {
+        const n = ((window.__mmtStudentList && window.__mmtStudentList()) || []).length;
+        if (n !== box.querySelectorAll('.vmap-row').length) voiceExtRefreshVoiceMap();
+      }
+    }
+  }
+
+  // 事件驱动优先：宿主支持 mmt:chat-rendered 时零 MutationObserver、O(Δ) 装饰；独立单测沙箱保留 Observer 兜底
   let vtScheduled = false;
+  let voiceObsConnected = false;
   const voiceObs = new MutationObserver(() => {
     if (vtScheduled) return;
     vtScheduled = true;
@@ -651,19 +708,34 @@
       vtScheduled = false;
       try {
         decorate();
-        // 学生音色表跟随名单变化自动刷新
-        if (typeof voiceExtRefreshVoiceMap === 'function') {
-          const box = document.getElementById('mmtv-voicemap');
-          if (box) {
-            const n = ((window.__mmtStudentList && window.__mmtStudentList()) || []).length;
-            if (n !== box.querySelectorAll('.vmap-row').length) voiceExtRefreshVoiceMap();
-          }
-        }
+        maybeRefreshVoiceMapTable();
       } catch {}
     });
   });
-  const chatRoot = document.getElementById('chat-content');
-  voiceObs.observe(chatRoot || document.body, { childList: true, subtree: true });
+
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('mmt:chat-rendered', (e) => {
+      if (voiceObsConnected) {
+        try { voiceObs.disconnect(); } catch {}
+        voiceObsConnected = false;
+      }
+      try {
+        const d = e && e.detail;
+        if (d && d.mode === 'incremental' && Array.isArray(d.changedBoxes)) {
+          decorate(d.changedBoxes);
+        } else {
+          decorate();
+        }
+        maybeRefreshVoiceMapTable();
+      } catch {}
+    });
+  }
+
+  if (!window.__mmtChatRenderEvents) {
+    const chatRoot = document.getElementById('chat-content');
+    voiceObs.observe(chatRoot || document.body, { childList: true, subtree: true });
+    voiceObsConnected = true;
+  }
   decorate();
 
   // ── 设置分区：注入到「更多」页（#more-students），保留原生自建学生/动画时长表单 ──

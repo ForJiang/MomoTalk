@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "name": "MomoTalk 3D Cafe Built-in Starter Pack (Procedural)",
+  "students": [],
+  "furniture": [
+    {
+      "id": "starter-sofa",
+      "file": "",
+      "procedural": "sofa",
+      "bytes": 0,
+      "theme": "starter",
+      "themeCn": "基础简约",
+      "category": "sofa",
+      "categoryCn": "沙发",
+      "name": "基础简约 · 蓝白沙发 (sofa)",
+      "textures": 0,
+      "size": [1.05, 0.76, 0.68],
+      "gridW": 2,
+      "gridD": 2,
+      "walkable": false,
+      "interactSlots": [
+        {
+          "id": "seat_0",
+          "type": "lounge",
+          "offset": [0.0, 0.0, 0.72],
+          "yaw": 0.0,
+          "socialPair": false,
+          "emotes": ["💤", "✨", "♪"]
+        }
+      ],
+      "exclusiveInteractions": [],
+      "isStarter": true
+    },
+    {
+      "id": "starter-table",
+      "file": "",
+      "procedural": "table",
+      "bytes": 0,
+      "theme": "starter",
+      "themeCn": "基础简约",
+      "category": "table",
+      "categoryCn": "餐桌/茶几",
+      "name": "基础简约 · 原木餐桌 (table)",
+      "textures": 0,
+      "size": [1.4, 0.62, 0.92],
+      "gridW": 3,
+      "gridD": 2,
+      "walkable": false,
+      "interactSlots": [
+        {
+          "id": "tea_front",
+          "type": "tea",
+          "offset": [0.0, 0.0, 0.78],
+          "yaw": 3.1416,
+          "socialPair": true,
+          "emotes": ["☕", "🍰", "♪"]
+        },
+        {
+          "id": "tea_back",
+          "type": "tea",
+          "offset": [0.0, 0.0, -0.78],
+          "yaw": 0.0,
+          "socialPair": true,
+          "emotes": ["☕", "🍰", "♥"]
+        }
+      ],
+      "exclusiveInteractions": [],
+      "isStarter": true
+    },
+    {
+      "id": "starter-showcase",
+      "file": "",
+      "procedural": "showcase",
+      "bytes": 0,
+      "theme": "starter",
+      "themeCn": "基础简约",
+      "category": "showcase",
+      "categoryCn": "展示柜/甜品柜",
+      "name": "基础简约 · 甜品展示柜 (showcase)",
+      "textures": 0,
+      "size": [1.0, 0.96, 0.68],
+      "gridW": 2,
+      "gridD": 2,
+      "walkable": false,
+      "interactSlots": [
+        {
+          "id": "admire_0",
+          "type": "admire",
+          "offset": [0.0, 0.0, 0.76],
+          "yaw": 3.1416,
+          "socialPair": false,
+          "emotes": ["🍰", "✨", "♥"]
+        }
+      ],
+      "exclusiveInteractions": [],
+      "isStarter": true
+    }
+  ],
+  "defaultLayout": [
+    { "id": "starter-sofa", "gx": 6, "gz": 3, "rotDeg": 0 },
+    { "id": "starter-table", "gx": 8, "gz": 6, "rotDeg": 0 },
+    { "id": "starter-showcase", "gx": 11, "gz": 3, "rotDeg": 0 }
+  ]
+}

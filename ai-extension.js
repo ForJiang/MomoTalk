@@ -60,12 +60,17 @@
     prompt: DEFAULT_PROMPT,
     temperature: 0.8,
     visBaseUrl: '', // 留空时自动跟随 baseUrl
+    randomMsgEnabled: false, // 默认关闭：需用户在通用设置确认额外 token 消耗后开启
+    randomMsgPace: 'normal', // 'calm' | 'normal' | 'lively'
   };
   let S = { ...DEFAULTS };
   try { S = { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(LS_KEY) || '{}')) }; } catch {}
   let keyEnc = String(S.apiKey || '').startsWith('enc:') ? S.apiKey.slice(4) : '';
   if (keyEnc) S.apiKey = ''; // 待异步解密
   let keyInputDirty = false;
+  let detectedLocalModels = [];
+  let localConnectionVerified = false;
+  let syncRandomMsgUI = () => {};
   // 持久化：API Key 只以 enc: 密文落盘（safeStorage），其余字段明文
   const save = () => {
     try {
@@ -79,6 +84,8 @@
         visBaseUrl: S.visBaseUrl,
         visOn: S.visOn,
         visModel: S.visModel,
+        randomMsgEnabled: !!S.randomMsgEnabled,
+        randomMsgPace: S.randomMsgPace || 'normal',
       }));
     } catch {}
   };
@@ -92,10 +99,12 @@
         S.apiKey = (await window.mmtSafe.decrypt(keyEnc)) || '';
         const kEl = document.getElementById('mmta-key');
         if (kEl && !keyInputDirty && S.apiKey) kEl.value = S.apiKey;
+        syncRandomMsgUI();
       } else if (S.apiKey) {
         // 旧版明文 Key 迁移为加密存储
         keyEnc = (await window.mmtSafe.encrypt(S.apiKey)) || '';
         if (keyEnc) save();
+        syncRandomMsgUI();
       }
     } catch {}
   })();
@@ -123,6 +132,18 @@
       memClear: '清除長期記憶', memClearedToast: '已清除此學生的長期記憶', memInfo: (n) => `長期記憶：已記住更早的 ${n} 條對話`,
       typing: '正在輸入…', fail: 'AI 回覆失敗：', ok: '連線成功：', btnTitle: 'AI 設定', genTitle: '讓 AI 生成回覆',
       safeUnavailable: '系統鑰匙圈加密不可用，API Key 僅在本次工作階段生效',
+      randomCardTitle: '真實互動',
+      randomMsgLabel: '像真人一樣隨機發訊息',
+      randomMsgHint: '開啟後，已新增的學生會在空閒時結合自身人設與近期對話上下文，像真人一樣隨機主動發來訊息。',
+      randomPaceLabel: '主動發訊頻率',
+      randomPaceCalm: '偶爾（3–6 分鐘）',
+      randomPaceNormal: '適中（1–3 分鐘）',
+      randomPaceLively: '活躍（35–75 秒）',
+      randomWarnTitle: '開啟「像真人一樣隨機發訊息」',
+      randomWarnBody: '開啟後，已新增的學生會在背景結合人設與聊天上下文隨機主動發來訊息。請注意：此功能會自動呼叫模型生成對話，可能会造成额外的token消耗（可能會造成額外的 token 消耗）。確定要開啟嗎？',
+      randomWarnCancel: '取消',
+      randomWarnConfirm: '確定開啟',
+      randomIncoming: '💬 {name}：{text}',
     },
     en: {
       entry: 'AI', connTitle: 'Connection', genTitle2: 'Generation',
@@ -145,6 +166,18 @@
       memClear: 'Clear Long-term Memory', memClearedToast: 'Cleared long-term memory for this student', memInfo: (n) => `Long-term memory: ${n} earlier messages remembered`,
       typing: 'typing…', fail: 'AI reply failed: ', ok: 'Connected: ', btnTitle: 'AI Settings', genTitle: 'Generate AI reply',
       safeUnavailable: 'OS keychain encryption unavailable; API key kept in memory only',
+      randomCardTitle: 'Realistic Messaging',
+      randomMsgLabel: 'Send random messages like a real person',
+      randomMsgHint: 'When enabled, added students will occasionally initiate realistic messages on their own based on their persona and recent chat context.',
+      randomPaceLabel: 'Frequency',
+      randomPaceCalm: 'Occasional (3–6 min)',
+      randomPaceNormal: 'Balanced (1–3 min)',
+      randomPaceLively: 'Lively (35–75 sec)',
+      randomWarnTitle: 'Enable Realistic Random Messages',
+      randomWarnBody: 'Students will proactively send in-character messages based on your chat context. Note: background model calls may cause extra token usage (可能会造成额外的token消耗). Enable anyway?',
+      randomWarnCancel: 'Cancel',
+      randomWarnConfirm: 'Enable',
+      randomIncoming: '💬 {name}: {text}',
     },
     ja: {
       entry: 'AI', connTitle: '接続', genTitle2: '生成',
@@ -167,6 +200,18 @@
       memClear: '長期記憶を消去', memClearedToast: 'この生徒の長期記憶を消去しました', memInfo: (n) => `長期記憶：より早い ${n} 件の対話を記憶済み`,
       typing: '入力中…', fail: 'AI返信に失敗しました：', ok: '接続成功：', btnTitle: 'AI設定', genTitle: 'AIに返信を生成させる',
       safeUnavailable: 'OSキーチェーン暗号化が利用できないため、API Keyはメモリのみに保持されます',
+      randomCardTitle: 'リアル対話',
+      randomMsgLabel: '本物の人のようにランダムでメッセージを送る',
+      randomMsgHint: '有効にすると、追加済みの生徒がキャラ設定と直近の会話文脈を踏まえて、空き時間にランダムで話しかけてきます。',
+      randomPaceLabel: '送信頻度',
+      randomPaceCalm: '控えめ（3〜6分）',
+      randomPaceNormal: '標準（1〜3分）',
+      randomPaceLively: '活発（35〜75秒）',
+      randomWarnTitle: 'ランダムメッセージの有効化',
+      randomWarnBody: '追加済みの生徒がキャラ設定と会話履歴に沿って自発的にメッセージを送信します。注意：バックグラウンドでモデルを呼び出すため、追加のトークン消費が発生する可能性があります（可能会造成额外的token消耗）。有効にしますか？',
+      randomWarnCancel: 'キャンセル',
+      randomWarnConfirm: '有効にする',
+      randomIncoming: '💬 {name}：{text}',
     },
   };
   const AL = ALOCALES[window.__MMT_LOCALE] || {};
@@ -629,6 +674,266 @@
   // ── 老师发信后自动回复（空发不触发、Demo 模式不触发、连发合并追问）──────────
   let autoTimer = null;
   let pendingGenerate = false;
+  let lastUserTypingAt = 0;
+  let lastUserSendAt = 0;
+  const unansweredProactiveByChat = new Map();
+
+  function getAddedStudentsForProactive() {
+    try {
+      if (typeof window.__mmtStudentList === 'function') {
+        const list = window.__mmtStudentList() || [];
+        return list.filter((s) => s && s.id != null && Number(s.studentId) !== 99);
+      }
+      const raw = JSON.parse(localStorage.getItem('momotalk_my_students_v7') || '[]');
+      if (!Array.isArray(raw)) return [];
+      return raw.filter((s) => s && s.id != null && Number(s.studentId ?? s.id) !== 99);
+    } catch {
+      return [];
+    }
+  }
+
+  function hasAiOrLocalModelReady() {
+    const base = String(S.baseUrl || '').trim();
+    const mdl = String(S.model || '').trim();
+    if (!base || !mdl) return false;
+    const hasKey = Boolean((S.apiKey && String(S.apiKey).trim()) || keyEnc);
+    if (hasKey) return true;
+    if (isOllamaEndpoint(base)) {
+      return Boolean(localConnectionVerified || detectedLocalModels.some((m) => m && !isEmbeddingModel(m)));
+    }
+    // 用户显式填写了非默认本地端点的自定义接口（如局域网 LM Studio / vLLM 免密端点）
+    return normalizeBaseUrl(base) !== normalizeBaseUrl(DEFAULTS.baseUrl);
+  }
+
+  function isRandomMsgEligible() {
+    return getAddedStudentsForProactive().length > 0 && hasAiOrLocalModelReady();
+  }
+
+  function currentDayPeriodLabel() {
+    const h = new Date().getHours();
+    if (h >= 5 && h < 9) return '清晨/早上';
+    if (h >= 9 && h < 12) return '上午';
+    if (h >= 12 && h < 14) return '中午';
+    if (h >= 14 && h < 18) return '下午';
+    if (h >= 18 && h < 20) return '傍晚';
+    if (h >= 20 && h < 23) return '晚上';
+    return '深夜';
+  }
+
+  function buildProactiveMessages(state, imageList) {
+    const msgs = buildMessages(state, imageList).slice();
+    const period = currentDayPeriodLabel();
+    const stuName = state.name || state.nameCn || '学生';
+    const hasRealHistory = Array.isArray(state.history) && state.history.some((m) => m && m.text);
+    // 移除 buildMessages 末尾填充的占位/续写 user 提示，替换为贴合人设与上下文的主动发信情境指令
+    if (msgs.length >= 2 && msgs[msgs.length - 1].role === 'user') {
+      const lastC = String(msgs[msgs.length - 1].content || '');
+      if (lastC === '……' || lastC.indexOf('请接着刚才的话题继续自然地补充') !== -1) {
+        msgs.pop();
+      }
+    }
+    const directive = hasRealHistory
+      ? `（主动发信情境：现在是${period}，距离你们上一段聊天已经过去了一小会儿，老师此刻还没发来新消息。请你始终以「${stuName}」的身份，严格贴合你的人设性格、口癖、语气以及上面与老师的真实聊天上下文/记忆摘要，像真人平时在桃信上随手发消息一样，主动给老师发 1～2 句自然简短的话——可以自然延续刚才聊过的话题或约定，也可以结合你的身份分享此刻正在做的日常小事或关心老师在忙什么。注意：绝不要逐字重复上一条消息，不要带任何括号动作旁白或“系统提示”字样，直接输出发给老师的消息正文。）`
+      : `（主动发信情境：现在是${period}，请你以「${stuName}」的身份，严格贴合你的人设性格、口癖与对老师的称呼，像真人发桃信一样主动给老师发第一条自然简短的日常消息或问候（1～2 句话），不要带任何括号说明，直接输出消息正文。）`;
+    msgs.push({ role: 'user', content: directive });
+    return msgs;
+  }
+
+  function pickRandomProactiveStudent() {
+    const added = getAddedStudentsForProactive();
+    if (!added.length) return null;
+    const candidates = [];
+    for (const s of added) {
+      const cid = String(s.id);
+      let st = null;
+      try { st = window.__mmtChatState && window.__mmtChatState(s.id); } catch {}
+      if (st && Array.isArray(st.history) && st.history.length > 0 && st.history[st.history.length - 1].role === 'sensei') {
+        unansweredProactiveByChat.set(cid, 0);
+      }
+      const unanswered = unansweredProactiveByChat.get(cid) || 0;
+      if (unanswered >= 2) continue;
+      const hasHistory = !!(st && Array.isArray(st.history) && st.history.length > 0);
+      // 优先让近期聊过天的学生顺着上下文主动接话，同时保留其他已添加学生随机冒泡的真实感
+      const weight = hasHistory ? 2.4 : 1.0;
+      candidates.push({ entry: s, state: st, weight });
+    }
+    if (!candidates.length) return null;
+    const totalW = candidates.reduce((acc, c) => acc + c.weight, 0);
+    let r = Math.random() * totalW;
+    for (const c of candidates) {
+      r -= c.weight;
+      if (r <= 0) return c;
+    }
+    return candidates[candidates.length - 1];
+  }
+
+  async function triggerRandomMessage(explicitChatId) {
+    if (generating) return false;
+    if (!isRandomMsgEligible()) return false;
+    try { if (localStorage.getItem('mmt_demo_mode_v1') === '1') return false; } catch {}
+
+    let targetChatId = explicitChatId;
+    let targetState = null;
+    if (targetChatId != null) {
+      targetState = window.__mmtChatState && window.__mmtChatState(targetChatId);
+    } else {
+      const picked = pickRandomProactiveStudent();
+      if (!picked) return false;
+      targetChatId = picked.entry.id;
+      targetState = picked.state || (window.__mmtChatState && window.__mmtChatState(targetChatId));
+    }
+    if (!targetState || targetState.id == null) return false;
+
+    const activeState = window.__mmtChatState && window.__mmtChatState();
+    const isCurrentOpen = Boolean(activeState && String(activeState.id) === String(targetChatId));
+
+    generating = true;
+    if (isCurrentOpen) showTyping();
+    try {
+      let imageList = [];
+      try { imageList = (await window.mmtImages.list()) || []; } catch {}
+      const msgs = buildProactiveMessages(targetState, imageList);
+      const text = await chatCompletion(msgs, Math.min(1.1, Math.max(0.65, Number(S.temperature) || 0.85)));
+      if (isCurrentOpen) removeTyping();
+
+      const imgUrls = [];
+      let clean = String(text || '');
+      clean = clean.replace(/!\[[^\]]*\]\(([^)\s]+)\)/gi, (_m, u) => {
+        const hit = imageList.find((im) => im.url === u);
+        if (hit) { imgUrls.push(hit.url); return '\n'; }
+        return '';
+      });
+      clean = clean.replace(/\[图\s*[:：]\s*(\d+)\]/g, (_m, n) => {
+        const im = imageList[Number(n) - 1];
+        if (im) { imgUrls.push(im.url); return ''; }
+        return '';
+      });
+      clean = clean.replace(/https?:\/\/\S+\.(?:png|jpe?g|gif|webp)(?:\?\S*)?/gi, (u) => {
+        const hit = imageList.find((im) => im.url === u);
+        if (hit) { imgUrls.push(hit.url); return ''; }
+        return '';
+      });
+      clean = clean.replace(/\n{3,}/g, '\n\n').replace(/[\[(]{1,2}\s*$/, '').trim();
+      if (!clean && !imgUrls.length) return false;
+
+      const lines = clean
+        ? clean.split(/\n+/).map((l) => l.trim()).filter(Boolean).slice(0, 3)
+        : [];
+      for (const line of lines) {
+        targetState.pushStudent(line, targetChatId);
+      }
+      for (const u of imgUrls.slice(0, 2)) {
+        targetState.pushStudent(u, targetChatId);
+      }
+
+      const cidKey = String(targetChatId);
+      unansweredProactiveByChat.set(cidKey, (unansweredProactiveByChat.get(cidKey) || 0) + 1);
+
+      if (!isCurrentOpen && lines.length) {
+        const preview = lines[0].length > 26 ? (lines[0].slice(0, 26) + '…') : lines[0];
+        const msg = a('randomIncoming', '💬 {name}：{text}')
+          .replace('{name}', targetState.name || targetState.nameCn || '')
+          .replace('{text}', preview);
+        toast(msg, true);
+      }
+      maybeSummarize(targetChatId, targetState.name);
+      return true;
+    } catch {
+      if (isCurrentOpen) removeTyping();
+      return false;
+    } finally {
+      generating = false;
+    }
+  }
+
+  let randomMsgTimer = null;
+  function getRandomDelayRangeMs() {
+    const pace = S.randomMsgPace || 'normal';
+    if (pace === 'lively') return [35000, 75000];
+    if (pace === 'calm') return [180000, 360000];
+    return [60000, 180000];
+  }
+
+  function stopRandomScheduler() {
+    if (randomMsgTimer) {
+      clearTimeout(randomMsgTimer);
+      randomMsgTimer = null;
+    }
+  }
+
+  function scheduleNextRandomMsg(customDelayMs) {
+    stopRandomScheduler();
+    if (!S.randomMsgEnabled || !isRandomMsgEligible()) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const [minMs, maxMs] = getRandomDelayRangeMs();
+    const waitMs = typeof customDelayMs === 'number'
+      ? Math.max(50, customDelayMs)
+      : Math.round(minMs + Math.random() * (maxMs - minMs));
+    randomMsgTimer = setTimeout(async () => {
+      randomMsgTimer = null;
+      if (!S.randomMsgEnabled || !isRandomMsgEligible()) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const nowTs = Date.now();
+      // 若老师正在打字或刚发完消息，顺延一小会儿再发，避免抢话
+      if (generating || (nowTs - lastUserTypingAt < 15000) || (nowTs - lastUserSendAt < 18000)) {
+        scheduleNextRandomMsg(22000 + Math.round(Math.random() * 15000));
+        return;
+      }
+      await triggerRandomMessage();
+      if (S.randomMsgEnabled && isRandomMsgEligible()) {
+        scheduleNextRandomMsg();
+      }
+    }, waitMs);
+  }
+
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stopRandomScheduler();
+      else if (S.randomMsgEnabled && isRandomMsgEligible() && !randomMsgTimer) scheduleNextRandomMsg();
+    });
+    document.addEventListener('input', (e) => {
+      if (e && e.target && e.target.id === 'chat-input') lastUserTypingAt = Date.now();
+    });
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('mmt:contacts-updated', () => syncRandomMsgUI());
+  }
+
+  function openRandomMsgConfirmModal(onConfirm, onCancel) {
+    document.getElementById('mmt-random-confirm-overlay')?.remove();
+    const ov = document.createElement('div');
+    ov.id = 'mmt-random-confirm-overlay';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(43,34,48,.55);z-index:9600;display:flex;align-items:center;justify-content:center;padding:18px;';
+    ov.innerHTML = `
+      <div class="mmt-rcwin" style="background:#fff;border-radius:16px;width:100%;max-width:380px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(40,20,30,.3);">
+        <div style="padding:12px 16px;background:#e56d84;color:#fff;font-weight:600;font-size:14.5px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span>${escHtml(a('randomWarnTitle', '开启「像真人一样随机发消息」'))}</span>
+          <button type="button" id="mmt-random-close" style="border:none;background:rgba(255,255,255,.25);color:#fff;width:26px;height:26px;border-radius:8px;cursor:pointer;font-size:13px;">✕</button>
+        </div>
+        <div style="padding:16px;font-size:13px;line-height:1.7;color:#2b2230;" id="mmt-random-warn-body">
+          ${escHtml(a('randomWarnBody', '开启后，已添加的学生会在空闲时结合人设与聊天上下文随机主动发来消息。请注意：该功能会在后台自动调用模型，可能会造成额外的token消耗。确定要开启吗？'))}
+        </div>
+        <div class="mmt-rcfoot" style="display:flex;gap:10px;padding:10px 16px 14px;border-top:1px solid #f0e3e8;background:#fdf8fa;">
+          <button type="button" id="mmt-random-cancel" style="flex:1;padding:9px 12px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;border:1px solid #eadbe0;background:#fff;color:#5a5060;">${escHtml(a('randomWarnCancel', '取消'))}</button>
+          <button type="button" id="mmt-random-confirm" style="flex:1;padding:9px 12px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;border:1px solid #e56d84;background:#e56d84;color:#fff;">${escHtml(a('randomWarnConfirm', '确定开启'))}</button>
+        </div>
+      </div>`;
+    document.body.appendChild(ov);
+    const cancel = () => {
+      ov.remove();
+      if (typeof onCancel === 'function') onCancel();
+    };
+    const confirm = () => {
+      ov.remove();
+      if (typeof onConfirm === 'function') onConfirm();
+    };
+    ov.querySelector('#mmt-random-close').onclick = cancel;
+    ov.querySelector('#mmt-random-cancel').onclick = cancel;
+    ov.querySelector('#mmt-random-confirm').onclick = confirm;
+    ov.addEventListener('click', (e) => { if (e.target === ov) cancel(); });
+    return ov;
+  }
+
   function hookSend() {
     if (typeof window.sendMessage !== 'function' || window.sendMessage.__mmtAiHooked) return;
     const orig = window.sendMessage;
@@ -651,6 +956,10 @@
         const st = window.__mmtChatState && window.__mmtChatState();
         const last = st && st.history[st.history.length - 1];
         const appended = prevCount < 0 ? true : (st && st.count > prevCount);
+        if (st && st.id && appended && last && last.role === 'sensei') {
+          lastUserSendAt = Date.now();
+          unansweredProactiveByChat.set(String(st.id), 0);
+        }
         if (S.enabled && st && st.id && appended && last && last.role === 'sensei') {
           if (autoTimer) clearTimeout(autoTimer);
           autoTimer = setTimeout(triggerAutoGenerate, 600);
@@ -843,9 +1152,61 @@
     return !!(window.openChat && window.openChat.__mmtPersonaHook);
   }
 
-  // ── Ollama 本地模型检测、模型库存在性校验、内置安装与一键拉取配置弹窗 ──────────────────
-  const OLLAMA_CMD_MAC = 'curl -fsSL https://ollama.com/install.sh | sh';
-  const OLLAMA_CMD_WIN = 'irm https://ollama.com/install.ps1 | iex';
+  // ── Ollama 本地模型检测、中国镜像加速、存在性校验与一键拉取配置弹窗 ──────────────────
+  const OLLAMA_CN_BASE = 'https://gh-proxy.org/https://github.com/ollama/ollama/releases/latest/download';
+  const OLLAMA_CN_SH = 'https://gh-proxy.org/https://raw.githubusercontent.com/ollama/ollama/main/scripts/install.sh';
+  const OLLAMA_CMD_MAC_OFFICIAL = 'curl -fsSL https://ollama.com/install.sh | sh';
+  const OLLAMA_CMD_WIN_OFFICIAL = 'irm https://ollama.com/install.ps1 | iex';
+  const OLLAMA_CMD_MAC_CN = `curl -fsSL '${OLLAMA_CN_SH}' | sed 's|https://ollama.com/download|${OLLAMA_CN_BASE}|g' | sh`;
+  const OLLAMA_CMD_WIN_CN = `$env:OLLAMA_DOWNLOAD_URL='${OLLAMA_CN_BASE}'; irm '${OLLAMA_CN_BASE}/install.ps1' | iex`;
+  const OLLAMA_CMD_MAC = OLLAMA_CMD_MAC_CN;
+  const OLLAMA_CMD_WIN = OLLAMA_CMD_WIN_CN;
+  const LS_OLLAMA_CN_KEY = 'mmt_ollama_cn_mirror_v1';
+  const QUICK_CN_MODELS = ['qwen2.5:7b', 'qwen2.5:3b', 'qwen2.5:1.5b', 'qwen3:4b', 'qwen2.5vl:3b'];
+  const OLLAMA_CN_MIRROR_MAP = {
+    'qwen2.5': 'modelscope.cn/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M',
+    'qwen2.5:latest': 'modelscope.cn/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M',
+    'qwen2.5:7b': 'modelscope.cn/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M',
+    'qwen2.5:14b': 'modelscope.cn/bartowski/Qwen2.5-14B-Instruct-GGUF:Q4_K_M',
+    'qwen2.5:3b': 'modelscope.cn/Qwen/Qwen2.5-3B-Instruct-GGUF:Q4_K_M',
+    'qwen2.5:1.5b': 'modelscope.cn/Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M',
+    'qwen2.5:0.5b': 'modelscope.cn/Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M',
+    'qwen3': 'modelscope.cn/Qwen/Qwen3-8B-GGUF:Q4_K_M',
+    'qwen3:latest': 'modelscope.cn/Qwen/Qwen3-8B-GGUF:Q4_K_M',
+    'qwen3:8b': 'modelscope.cn/Qwen/Qwen3-8B-GGUF:Q4_K_M',
+    'qwen3:4b': 'modelscope.cn/Qwen/Qwen3-4B-GGUF:Q4_K_M',
+    'qwen3:1.7b': 'modelscope.cn/unsloth/Qwen3-1.7B-GGUF:Q4_K_M',
+    'qwen2.5vl': 'modelscope.cn/unsloth/Qwen2.5-VL-3B-Instruct-GGUF:Q4_K_M',
+    'qwen2.5vl:latest': 'modelscope.cn/unsloth/Qwen2.5-VL-3B-Instruct-GGUF:Q4_K_M',
+    'qwen2.5vl:3b': 'modelscope.cn/unsloth/Qwen2.5-VL-3B-Instruct-GGUF:Q4_K_M',
+    'qwen2.5vl:7b': 'modelscope.cn/unsloth/Qwen2.5-VL-7B-Instruct-GGUF:Q4_K_M',
+    'deepseek-r1': 'modelscope.cn/unsloth/DeepSeek-R1-Distill-Qwen-7B-GGUF:Q4_K_M',
+    'deepseek-r1:latest': 'modelscope.cn/unsloth/DeepSeek-R1-Distill-Qwen-7B-GGUF:Q4_K_M',
+    'deepseek-r1:7b': 'modelscope.cn/unsloth/DeepSeek-R1-Distill-Qwen-7B-GGUF:Q4_K_M',
+    'deepseek-r1:8b': 'modelscope.cn/unsloth/DeepSeek-R1-Distill-Llama-8B-GGUF:Q4_K_M',
+    'gemma3': 'modelscope.cn/unsloth/gemma-3-4b-it-GGUF:Q4_K_M',
+    'gemma3:latest': 'modelscope.cn/unsloth/gemma-3-4b-it-GGUF:Q4_K_M',
+    'gemma3:4b': 'modelscope.cn/unsloth/gemma-3-4b-it-GGUF:Q4_K_M',
+    'gemma3:12b': 'modelscope.cn/unsloth/gemma-3-12b-it-GGUF:Q4_K_M',
+    'llama3.2': 'modelscope.cn/bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M',
+    'llama3.2:latest': 'modelscope.cn/bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M',
+    'llama3.2:3b': 'modelscope.cn/bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M',
+  };
+  const getCnMirrorPref = () => { try { return localStorage.getItem(LS_OLLAMA_CN_KEY) !== '0'; } catch { return true; } };
+  const setCnMirrorPref = (v) => { try { localStorage.setItem(LS_OLLAMA_CN_KEY, v ? '1' : '0'); } catch {} };
+  const resolveMirrorDisplay = (raw, useCn) => {
+    const requested = String(raw || '').trim() || 'qwen2.5:7b';
+    if (/^modelscope\.cn\//i.test(requested)) return { requested, pullModel: requested, viaMirror: true };
+    if (useCn) {
+      const colon = requested.indexOf(':');
+      const repo = colon >= 0 ? requested.slice(0, colon) : requested;
+      const tag = colon >= 0 ? requested.slice(colon + 1) : 'latest';
+      const mapped = OLLAMA_CN_MIRROR_MAP[requested.toLowerCase()]
+        || (tag === 'latest' ? OLLAMA_CN_MIRROR_MAP[repo.toLowerCase()] : '');
+      if (mapped) return { requested, pullModel: mapped, viaMirror: true };
+    }
+    return { requested, pullModel: requested, viaMirror: false };
+  };
   const OLLAMA_UI = {
     'zh-CN': {
       title: 'Ollama 本地模型配置',
@@ -857,8 +1218,14 @@
       askInstallTitle: '未检测到本机安装 Ollama，是否在本地安装 Ollama 并拉取模型？',
       askPullTitle: '已检测到本机 Ollama，但尚未下载本地模型，是否立即拉取并自动配置？',
       modelLabel: '模型名称（选填，留空默认拉取 qwen2.5:7b）',
-      modelPh: '留空默认 qwen2.5:7b，例如 qwen2.5:1.5b、llama3.2',
-      cmdLabel: '内置官方安装命令',
+      modelPh: '留空默认 qwen2.5:7b，例如 qwen2.5:1.5b、qwen3:4b、modelscope.cn/...',
+      mirrorToggle: '中国大陆镜像加速（ModelScope 模型源 + 国内安装镜像）',
+      mirrorMappedHint: '将自动走 ModelScope 国内镜像：{pm}',
+      mirrorUnmappedHint: '该名称将直接拉取：{pm}',
+      quickModelsLabel: '推荐国内镜像模型（一键填入）：',
+      cmdLabel: '国内镜像安装与拉取命令',
+      cmdLabelCn: '国内镜像安装与拉取命令',
+      cmdLabelOfficial: '内置官方安装命令',
       btnInstallPull: '安装 Ollama 并拉取模型',
       btnPullOnly: '拉取模型并自动配置',
       btnPullMore: '拉取新模型',
@@ -868,10 +1235,11 @@
       btnClose: '关闭',
       btnDone: '完成',
       copied: '已复制命令到剪贴板',
-      checkingModel: '正在前往 Ollama 官方模型库检查「{m}」是否存在…',
+      checkingModel: '正在前往 Ollama 模型库 / ModelScope 检查「{m}」是否存在…',
       modelNotFound: '模型「{m}」在 Ollama 模型库中不存在，请检查名称是否正确。',
       modelExists: '已确认模型「{m}」存在于 Ollama 官方库。',
-      modelCheckFail: '无法连接 Ollama 模型库校验（请检查网络），可直接复制命令在终端拉取。',
+      modelExistsCn: '已确认模型「{m}」存在于中国镜像（ModelScope）。',
+      modelCheckFail: '无法连接模型库校验（请检查网络），可直接复制命令在终端拉取。',
       working: '正在执行，请勿关闭弹窗…',
       successReady: '已完成！已自动为您配置本地模型「{m}」，开启本地聊天体验。',
       failed: '操作失败：',
@@ -887,8 +1255,14 @@
       askInstallTitle: '未偵測到本機安裝 Ollama，是否於本地安裝 Ollama 並拉取模型？',
       askPullTitle: '已偵測到本機 Ollama，但尚未下載本地模型，是否立即拉取並自動設定？',
       modelLabel: '模型名稱（選填，留空預設拉取 qwen2.5:7b）',
-      modelPh: '留空預設 qwen2.5:7b，例如 qwen2.5:1.5b、llama3.2',
-      cmdLabel: '內建官方安裝指令',
+      modelPh: '留空預設 qwen2.5:7b，例如 qwen2.5:1.5b、qwen3:4b、modelscope.cn/...',
+      mirrorToggle: '中國大陸鏡像加速（ModelScope 模型源 + 國內安裝鏡像）',
+      mirrorMappedHint: '將自動走 ModelScope 鏡像：{pm}',
+      mirrorUnmappedHint: '該名稱將直接拉取：{pm}',
+      quickModelsLabel: '推薦鏡像模型（一鍵填入）：',
+      cmdLabel: '國內鏡像安裝與拉取指令',
+      cmdLabelCn: '國內鏡像安裝與拉取指令',
+      cmdLabelOfficial: '內建官方安裝指令',
       btnInstallPull: '安裝 Ollama 並拉取模型',
       btnPullOnly: '拉取模型並自動設定',
       btnPullMore: '拉取新模型',
@@ -898,10 +1272,11 @@
       btnClose: '關閉',
       btnDone: '完成',
       copied: '已複製指令',
-      checkingModel: '正在向 Ollama 模型庫檢查「{m}」是否存在…',
-      modelNotFound: '模型「{m}」在 Ollama 模型庫中不存在，請確認名稱。',
+      checkingModel: '正在向 Ollama / ModelScope 檢查「{m}」是否存在…',
+      modelNotFound: '模型「{m}」在模型庫中不存在，請確認名稱。',
       modelExists: '已確認模型「{m}」存在於 Ollama 模型庫。',
-      modelCheckFail: '無法連線校验模型庫，請確認網路後重試。',
+      modelExistsCn: '已確認模型「{m}」存在於中國鏡像（ModelScope）。',
+      modelCheckFail: '無法連線校驗模型庫，請確認網路後重試。',
       working: '正在執行，請稍候…',
       successReady: '已完成！已自動為您設定本地模型「{m}」。',
       failed: '操作失敗：',
@@ -917,8 +1292,14 @@
       askInstallTitle: 'Ollama was not detected on this device. Install Ollama locally and pull a model?',
       askPullTitle: 'Ollama is installed, but no local models were found. Pull a model and configure automatically?',
       modelLabel: 'Model name (optional; defaults to qwen2.5:7b if blank)',
-      modelPh: 'Leave blank for qwen2.5:7b, e.g. qwen2.5:1.5b, llama3.2',
-      cmdLabel: 'Built-in Official Install Command',
+      modelPh: 'Blank for qwen2.5:7b, e.g. qwen2.5:1.5b, qwen3:4b, modelscope.cn/...',
+      mirrorToggle: 'China Mirror Acceleration (ModelScope + China Install Proxy)',
+      mirrorMappedHint: 'Will pull via ModelScope mirror: {pm}',
+      mirrorUnmappedHint: 'Will pull directly: {pm}',
+      quickModelsLabel: 'Recommended mirrored models (tap to fill):',
+      cmdLabel: 'China Mirror Install & Pull Command',
+      cmdLabelCn: 'China Mirror Install & Pull Command',
+      cmdLabelOfficial: 'Built-in Official Install Command',
       btnInstallPull: 'Install Ollama & Pull Model',
       btnPullOnly: 'Pull Model & Configure',
       btnPullMore: 'Pull New Model',
@@ -928,10 +1309,11 @@
       btnClose: 'Close',
       btnDone: 'Done',
       copied: 'Command copied',
-      checkingModel: 'Verifying "{m}" in Ollama library…',
-      modelNotFound: 'Model "{m}" does not exist in Ollama library. Please check the name.',
+      checkingModel: 'Verifying "{m}" in ModelScope / Ollama library…',
+      modelNotFound: 'Model "{m}" does not exist in the model library. Please check the name.',
       modelExists: 'Verified: "{m}" exists in Ollama library.',
-      modelCheckFail: 'Could not reach Ollama library to verify.',
+      modelExistsCn: 'Verified: "{m}" exists on China mirror (ModelScope).',
+      modelCheckFail: 'Could not reach registry to verify.',
       working: 'Working, please keep this window open…',
       successReady: 'All set! Configured local model "{m}" for MomoTalk chat.',
       failed: 'Failed: ',
@@ -947,8 +1329,14 @@
       askInstallTitle: 'Ollama が検出されませんでした。ローカルに Ollama を導入してモデルを取得しますか？',
       askPullTitle: 'Ollama は導入済みですがモデルがありません。モデルを取得して自動設定しますか？',
       modelLabel: 'モデル名（任意・空欄時は qwen2.5:7b を取得）',
-      modelPh: '空欄で qwen2.5:7b（例: qwen2.5:1.5b, llama3.2）',
-      cmdLabel: '組み込み公式インストールコマンド',
+      modelPh: '空欄で qwen2.5:7b（例: qwen2.5:1.5b, qwen3:4b, modelscope.cn/...）',
+      mirrorToggle: '中国ミラー高速化（ModelScope + 国内インストーラミラー）',
+      mirrorMappedHint: 'ModelScope ミラー経由で取得：{pm}',
+      mirrorUnmappedHint: 'そのまま取得：{pm}',
+      quickModelsLabel: '推奨ミラーモデル（クリックで入力）：',
+      cmdLabel: '中国ミラー導入・取得コマンド',
+      cmdLabelCn: '中国ミラー導入・取得コマンド',
+      cmdLabelOfficial: '組み込み公式インストールコマンド',
       btnInstallPull: 'Ollama を導入してモデル取得',
       btnPullOnly: 'モデル取得して自動設定',
       btnPullMore: '新モデルを取得',
@@ -958,9 +1346,10 @@
       btnClose: '閉じる',
       btnDone: '完了',
       copied: 'コマンドをコピーしました',
-      checkingModel: 'Ollama ライブラリで「{m}」を確認中…',
-      modelNotFound: 'モデル「{m}」は Ollama ライブラリに存在しません。名称を確認してください。',
+      checkingModel: 'ModelScope / Ollama ライブラリで「{m}」を確認中…',
+      modelNotFound: 'モデル「{m}」はライブラリに存在しません。名称を確認してください。',
       modelExists: 'モデル「{m}」の存在を確認しました。',
+      modelExistsCn: 'モデル「{m}」は中国ミラー（ModelScope）に存在します。',
       modelCheckFail: 'ライブラリ確認に接続できませんでした。',
       working: '処理中です。このままお待ちください…',
       successReady: '完了しました！ローカルモデル「{m}」を自動設定しました。',
@@ -1047,13 +1436,75 @@
     }
 
     const isMacEnv = /Mac|iPhone|iPad/i.test((navigator.platform || navigator.userAgent || ''));
-    const defaultCmd = isMacEnv ? OLLAMA_CMD_MAC : OLLAMA_CMD_WIN;
+    const defaultCmdOfficial = isMacEnv ? OLLAMA_CMD_MAC_OFFICIAL : OLLAMA_CMD_WIN_OFFICIAL;
+    const defaultCmdCn = isMacEnv ? OLLAMA_CMD_MAC_CN : OLLAMA_CMD_WIN_CN;
 
     const copyText = (txt) => {
       try {
         if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt);
       } catch {}
       toast(ou('copied'), true);
+    };
+
+    const renderMirrorSectionHtml = (useCn) => `
+      <label class="mmt-omirror">
+        <input type="checkbox" id="mmto-cn-mirror" ${useCn ? 'checked' : ''}>
+        <span>${escHtml(ou('mirrorToggle'))}</span>
+      </label>
+      <div class="mmt-ohint">${escHtml(ou('quickModelsLabel'))}</div>
+      <div class="mmt-qchips">
+        ${QUICK_CN_MODELS.map((qm) => `<button type="button" class="mmt-ochip mmto-qchip" data-qmodel="${escHtml(qm)}">${escHtml(qm)}</button>`).join('')}
+      </div>
+      <div class="mmt-ohint" id="mmto-mirror-hint"></div>`;
+
+    const bindMirrorControls = (installedFlag, infoObj) => {
+      const mirrorChk = bodyEl.querySelector('#mmto-cn-mirror');
+      const modelInp = bodyEl.querySelector('#mmto-model-input');
+      const hintEl = bodyEl.querySelector('#mmto-mirror-hint');
+      const cmdEl = bodyEl.querySelector('#mmto-cmd');
+      const cmdLblEl = bodyEl.querySelector('#mmto-cmd-lbl');
+      const getCmdBase = (useCn) => (useCn
+        ? (infoObj.installCmdCn || defaultCmdCn)
+        : (infoObj.installCmdOfficial || defaultCmdOfficial));
+
+      const refreshMirrorState = () => {
+        const useCn = mirrorChk ? mirrorChk.checked : getCnMirrorPref();
+        const res = resolveMirrorDisplay(modelInp ? modelInp.value : '', useCn);
+        if (hintEl) {
+          hintEl.textContent = res.viaMirror
+            ? ou('mirrorMappedHint', { pm: res.pullModel })
+            : ou('mirrorUnmappedHint', { pm: res.pullModel });
+        }
+        if (cmdLblEl) {
+          cmdLblEl.textContent = useCn ? ou('cmdLabelCn') : ou('cmdLabelOfficial');
+        }
+        if (cmdEl) {
+          cmdEl.textContent = installedFlag
+            ? `ollama pull ${res.pullModel}`
+            : getCmdBase(useCn);
+        }
+        bodyEl.querySelectorAll('.mmto-qchip').forEach((b) => {
+          b.classList.toggle('active', b.dataset.qmodel === ((modelInp && modelInp.value.trim()) || 'qwen2.5:7b'));
+        });
+      };
+
+      if (mirrorChk) {
+        mirrorChk.onchange = () => {
+          setCnMirrorPref(mirrorChk.checked);
+          refreshMirrorState();
+        };
+      }
+      if (modelInp) {
+        modelInp.oninput = refreshMirrorState;
+      }
+      bodyEl.querySelectorAll('.mmto-qchip').forEach((b) => {
+        b.onclick = () => {
+          if (modelInp) modelInp.value = b.dataset.qmodel || '';
+          refreshMirrorState();
+        };
+      });
+      refreshMirrorState();
+      return () => (mirrorChk ? mirrorChk.checked : getCnMirrorPref());
     };
 
     const runInspectAndRender = async () => {
@@ -1063,7 +1514,9 @@
 
       let info = {
         platform: isMacEnv ? 'mac' : 'win',
-        installCmd: defaultCmd,
+        installCmd: defaultCmdCn,
+        installCmdCn: defaultCmdCn,
+        installCmdOfficial: defaultCmdOfficial,
         installed: false,
         running: false,
         models: [],
@@ -1086,7 +1539,7 @@
       }
 
       const models = Array.isArray(info.models) ? info.models : [];
-      const installCmd = info.installCmd || defaultCmd;
+      const useCnInit = getCnMirrorPref();
 
       // 分支 A：用户已安装 Ollama 且已拥有本地模型 → 默认直接使用已有模型
       if (models.length > 0) {
@@ -1104,35 +1557,38 @@
               <input type="text" id="mmto-model-input" placeholder="${escHtml(ou('modelPh'))}">
               <button type="button" class="mmt-obtn primary" id="mmto-pull-more" style="flex:none;padding:8px 12px;">${escHtml(ou('btnPullMore'))}</button>
             </div>
+            ${renderMirrorSectionHtml(useCnInit)}
             <div class="mmt-olog mmt-hide" id="mmto-log"></div>
           ` : ''}`;
-        bodyEl.querySelectorAll('.mmt-ochip').forEach((btn) => {
+        bodyEl.querySelectorAll('#mmto-chips .mmt-ochip').forEach((btn) => {
           btn.onclick = () => {
             const m = btn.dataset.model;
             if (!m) return;
             applyLocalChatConfig(m, models, info.baseUrl, setModelOptions, statusEl);
-            bodyEl.querySelectorAll('.mmt-ochip').forEach((b) => b.classList.toggle('active', b.dataset.model === m));
+            bodyEl.querySelectorAll('#mmto-chips .mmt-ochip').forEach((b) => b.classList.toggle('active', b.dataset.model === m));
           };
         });
         const pullMoreBtn = bodyEl.querySelector('#mmto-pull-more');
         if (pullMoreBtn) {
-          pullMoreBtn.onclick = () => startNativeInstallOrPull(bodyEl.querySelector('#mmto-model-input'), bodyEl.querySelector('#mmto-log'), [pullMoreBtn]);
+          const getMirrorFlagA = bindMirrorControls(true, info);
+          pullMoreBtn.onclick = () => startNativeInstallOrPull(bodyEl.querySelector('#mmto-model-input'), bodyEl.querySelector('#mmto-log'), [pullMoreBtn], getMirrorFlagA);
         }
         footEl.innerHTML = `<button type="button" class="mmt-obtn primary" id="mmto-done-btn">${escHtml(ou('btnDone'))}</button>`;
         footEl.querySelector('#mmto-done-btn').onclick = cleanupAndClose;
         return;
       }
 
-      // 分支 B：未安装 Ollama 或尚无本地模型 → 询问用户并支持输入模型名 + 校验 + 安装与拉取
+      // 分支 B：未安装 Ollama 或尚无本地模型 → 询问用户并支持输入模型名 + 中国镜像校验 + 安装与拉取
       const askText = info.installed ? ou('askPullTitle') : ou('askInstallTitle');
       const primaryLabel = info.installed ? ou('btnPullOnly') : ou('btnInstallPull');
       bodyEl.innerHTML = `
         <div class="mmt-op">${escHtml(askText)}</div>
         <label class="mmt-olbl" for="mmto-model-input">${escHtml(ou('modelLabel'))}</label>
         <input type="text" id="mmto-model-input" placeholder="${escHtml(ou('modelPh'))}">
-        <div class="mmt-olbl">${escHtml(ou('cmdLabel'))}</div>
+        ${renderMirrorSectionHtml(useCnInit)}
+        <div class="mmt-olbl" id="mmto-cmd-lbl">${escHtml(useCnInit ? ou('cmdLabelCn') : ou('cmdLabelOfficial'))}</div>
         <div class="mmt-ocode-wrap">
-          <code class="mmt-ocode" id="mmto-cmd">${escHtml(installCmd)}</code>
+          <code class="mmt-ocode" id="mmto-cmd"></code>
           <button type="button" class="mmt-obtn ghost" id="mmto-copy-btn" style="flex:none;padding:6px 10px;font-size:11.5px;">${escHtml(ou('btnCopy'))}</button>
         </div>
         ${!hasNative ? `<div class="mmt-ohint">${escHtml(ou('webHint'))}</div>` : ''}
@@ -1140,9 +1596,13 @@
 
       const modelInput = bodyEl.querySelector('#mmto-model-input');
       const logEl = bodyEl.querySelector('#mmto-log');
+      const getMirrorFlagB = bindMirrorControls(!!info.installed, info);
+
       bodyEl.querySelector('#mmto-copy-btn').onclick = () => {
-        const m = (modelInput.value || '').trim() || 'qwen2.5:7b';
-        const fullCmd = info.installed ? `ollama pull ${m}` : `${installCmd}\nollama pull ${m}`;
+        const useCn = getMirrorFlagB();
+        const res = resolveMirrorDisplay(modelInput.value, useCn);
+        const baseCmd = useCn ? (info.installCmdCn || defaultCmdCn) : (info.installCmdOfficial || defaultCmdOfficial);
+        const fullCmd = info.installed ? `ollama pull ${res.pullModel}` : `${baseCmd}\nollama pull ${res.pullModel}`;
         copyText(fullCmd);
       };
 
@@ -1153,17 +1613,40 @@
         const closeBtn = footEl.querySelector('#mmto-close-btn');
         const goBtn = footEl.querySelector('#mmto-go-btn');
         closeBtn.onclick = cleanupAndClose;
-        goBtn.onclick = () => startNativeInstallOrPull(modelInput, logEl, [goBtn, closeBtn]);
+        goBtn.onclick = () => startNativeInstallOrPull(modelInput, logEl, [goBtn, closeBtn], getMirrorFlagB);
       } else {
         footEl.innerHTML = `
           <button type="button" class="mmt-obtn ghost" id="mmto-recheck-btn">${escHtml(ou('btnRecheck'))}</button>
           <button type="button" class="mmt-obtn primary" id="mmto-check-btn">${escHtml(ou('btnCheckWeb'))}</button>`;
         footEl.querySelector('#mmto-recheck-btn').onclick = () => runInspectAndRender();
         footEl.querySelector('#mmto-check-btn').onclick = async () => {
-          const m = (modelInput.value || '').trim() || 'qwen2.5:7b';
+          const useCn = getMirrorFlagB();
+          const res = resolveMirrorDisplay(modelInput.value, useCn);
           logEl.classList.remove('mmt-hide', 'err', 'ok');
-          logEl.textContent = ou('checkingModel', { m });
+          logEl.textContent = ou('checkingModel', { m: res.pullModel });
           try {
+            if (res.viaMirror && /^modelscope\.cn\//i.test(res.pullModel)) {
+              const msPath = res.pullModel.replace(/^modelscope\.cn\//i, '');
+              const colon = msPath.indexOf(':');
+              const msRepo = colon >= 0 ? msPath.slice(0, colon) : msPath;
+              const msTag = colon >= 0 ? msPath.slice(colon + 1) : 'latest';
+              const mr = await window.mmtVoiceBridge.request(`https://modelscope.cn/v2/${msRepo}/manifests/${encodeURIComponent(msTag)}`, {
+                method: 'GET',
+                headers: { Accept: 'application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json' },
+                timeoutMs: 12000,
+              });
+              if (mr.status === 200) {
+                logEl.classList.add('ok');
+                logEl.textContent = ou('modelExistsCn', { m: res.requested }) + ` (ollama pull ${res.pullModel})`;
+                return;
+              }
+              if ((mr.status === 404 || mr.status === 400) && res.requested === res.pullModel) {
+                logEl.classList.add('err');
+                logEl.textContent = ou('modelNotFound', { m: res.requested });
+                return;
+              }
+            }
+            const m = res.requested;
             const colon = m.indexOf(':');
             const repo = colon >= 0 ? m.slice(0, colon) : m;
             const tag = colon >= 0 ? m.slice(colon + 1) : 'latest';
@@ -1187,9 +1670,10 @@
       }
     };
 
-    const startNativeInstallOrPull = async (modelInput, logEl, btnsToDisable) => {
+    const startNativeInstallOrPull = async (modelInput, logEl, btnsToDisable, getMirrorFn) => {
       if (busy) return;
       const targetModel = ((modelInput && modelInput.value) || '').trim() || 'qwen2.5:7b';
+      const useChinaMirror = typeof getMirrorFn === 'function' ? !!getMirrorFn() : getCnMirrorPref();
       busy = true;
       btnsToDisable.forEach((b) => { if (b) b.disabled = true; });
       if (modelInput) modelInput.disabled = true;
@@ -1203,7 +1687,7 @@
         });
       }
       try {
-        const res = await window.mmtOllama.installAndPull({ model: targetModel, baseUrl: S.baseUrl });
+        const res = await window.mmtOllama.installAndPull({ model: targetModel, baseUrl: S.baseUrl, useChinaMirror });
         if (res && res.ok) {
           applyLocalChatConfig(res.model, res.models || [res.model], res.baseUrl, setModelOptions, statusEl);
           logEl.classList.add('ok');
@@ -1344,12 +1828,20 @@
         word-break:break-all;}
       #mmt-ollama-overlay .mmt-olog.ok{border-color:#b2e2c4;color:#23824c;}
       #mmt-ollama-overlay .mmt-olog.err{border-color:#f2c2c2;color:#c93b3b;}
+      #mmt-ollama-overlay .mmt-omirror{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:#4a4150;
+        background:#fdf4f6;border:1px solid #f0dbe2;border-radius:9px;padding:7px 10px;cursor:pointer;}
+      #mmt-ollama-overlay .mmt-omirror input{accent-color:#e56d84;cursor:pointer;}
+      #mmt-ollama-overlay .mmt-qchips{display:flex;flex-wrap:wrap;gap:5px;}
       #mmt-ollama-overlay .mmt-ofoot{display:flex;gap:10px;padding:10px 16px 14px;border-top:1px solid #f0e3e8;background:#fdf8fa;}
       #mmt-ollama-overlay .mmt-obtn{flex:1;padding:9px 12px;border-radius:10px;font-size:13px;font-weight:600;
         cursor:pointer;font-family:inherit;border:1px solid transparent;}
       #mmt-ollama-overlay .mmt-obtn.primary{background:#e56d84;color:#fff;}
       #mmt-ollama-overlay .mmt-obtn.ghost{background:#fff;border-color:#eadbe0;color:#5a5060;}
       #mmt-ollama-overlay .mmt-obtn:disabled{opacity:.55;cursor:not-allowed;}
+      html.mmt-dark #mmt-random-confirm-overlay .mmt-rcwin{background:#1f1f23 !important;color:#f2f2f5 !important;}
+      html.mmt-dark #mmt-random-confirm-overlay #mmt-random-warn-body{color:#e4e4ec !important;}
+      html.mmt-dark #mmt-random-confirm-overlay .mmt-rcfoot{background:#1a1a1d !important;border-top-color:#2e2e35 !important;}
+      html.mmt-dark #mmt-random-confirm-overlay #mmt-random-cancel{background:#28282e !important;border-color:#3a3a44 !important;color:#dcdce4 !important;}
     `;
     document.head.appendChild(css);
 
@@ -1412,6 +1904,20 @@
             </div>
           </div>
         </div>
+        <div class="about-card mmt-ai-card mmt-hide" id="mmta-random-card">
+          <div class="about-section-title">${a('randomCardTitle', '真实互动')}</div>
+          <div class="arow" id="mmta-random-row" style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:2px;">
+            <input type="checkbox" id="mmta-random-msg"><span>${a('randomMsgLabel', '像真人一样随机发消息')}</span></div>
+          <div id="mmta-random-pace-wrap" class="mmt-hide" style="margin-top:8px;">
+            <div class="arow">${a('randomPaceLabel', '主动发信频率')}</div>
+            <select id="mmta-random-pace" class="mmta-sel">
+              <option value="calm">${a('randomPaceCalm', '偶尔（3–6 分钟）')}</option>
+              <option value="normal">${a('randomPaceNormal', '适中（1–3 分钟）')}</option>
+              <option value="lively">${a('randomPaceLively', '活跃（35–75 秒）')}</option>
+            </select>
+          </div>
+          <div class="hint" style="margin-top:8px;">${a('randomMsgHint', '开启后，已添加的学生会在空闲时结合自身人设与近期聊天上下文，像真人一样随机主动向老师发来消息。')}</div>
+        </div>
         <div class="about-card mmt-ai-card">
           <div class="about-section-title">${a('visCard', '视觉识别')}</div>
           <div class="arow" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
@@ -1448,9 +1954,15 @@
     url.onchange = () => {
       S.baseUrl = normalizeBaseUrl(url.value.trim() || DEFAULTS.baseUrl);
       url.value = S.baseUrl;
+      localConnectionVerified = false;
       save();
+      syncRandomMsgUI();
     };
-    key.oninput = () => { keyInputDirty = true; };
+    key.oninput = () => {
+      keyInputDirty = true;
+      S.apiKey = key.value.trim();
+      syncRandomMsgUI();
+    };
     key.onchange = async () => {
       keyInputDirty = true;
       S.apiKey = key.value.trim();
@@ -1465,8 +1977,9 @@
         keyEnc = '';
       }
       save();
+      syncRandomMsgUI();
     };
-    model.onchange = () => { S.model = model.value.trim() || DEFAULTS.model; save(); };
+    model.onchange = () => { S.model = model.value.trim() || DEFAULTS.model; save(); syncRandomMsgUI(); };
     prompt.onchange = () => { S.prompt = prompt.value; save(); };
     temp.oninput = () => { S.temperature = Number(temp.value); tempV.textContent = S.temperature.toFixed(1); save(); };
     const visOn = $('mmta-vis-on'), visUrl = $('mmta-vis-url'), visModel = $('mmta-vis-model');
@@ -1521,12 +2034,82 @@
       input.classList.toggle('mmt-hide', isKnown);
       if (!isKnown) input.value = cur || '';
     };
+    const randomCard = $('mmta-random-card');
+    const randomChk = $('mmta-random-msg');
+    const randomRow = $('mmta-random-row');
+    const randomPaceWrap = $('mmta-random-pace-wrap');
+    const randomPaceSel = $('mmta-random-pace');
+    if (randomPaceSel) {
+      randomPaceSel.value = S.randomMsgPace || 'normal';
+      randomPaceSel.onchange = () => {
+        S.randomMsgPace = randomPaceSel.value || 'normal';
+        save();
+        if (S.randomMsgEnabled && isRandomMsgEligible()) scheduleNextRandomMsg();
+      };
+    }
+    syncRandomMsgUI = () => {
+      const eligible = isRandomMsgEligible();
+      if (randomCard) randomCard.classList.toggle('mmt-hide', !eligible);
+      if (randomChk) randomChk.checked = Boolean(eligible && S.randomMsgEnabled);
+      if (randomPaceWrap) randomPaceWrap.classList.toggle('mmt-hide', !(eligible && S.randomMsgEnabled));
+      if (eligible && S.randomMsgEnabled) {
+        if (!randomMsgTimer) scheduleNextRandomMsg();
+      } else {
+        stopRandomScheduler();
+      }
+    };
+    const handleRandomToggleAttempt = (wantOn) => {
+      if (!wantOn) {
+        S.randomMsgEnabled = false;
+        if (randomChk) randomChk.checked = false;
+        save();
+        syncRandomMsgUI();
+        return;
+      }
+      // 开启前必须先弹出“可能会造成额外的token消耗”确认提示，未确认前保持关闭
+      if (randomChk) randomChk.checked = false;
+      openRandomMsgConfirmModal(() => {
+        S.randomMsgEnabled = true;
+        try {
+          if (localStorage.getItem('mmt_demo_mode_v1') === '1') {
+            if (window.mmtFeatures && typeof window.mmtFeatures.setDemoMode === 'function') {
+              window.mmtFeatures.setDemoMode(false, { silent: true });
+            } else {
+              localStorage.setItem('mmt_demo_mode_v1', '0');
+            }
+          }
+        } catch {}
+        save();
+        syncRandomMsgUI();
+      }, () => {
+        S.randomMsgEnabled = false;
+        if (randomChk) randomChk.checked = false;
+        syncRandomMsgUI();
+      });
+    };
+    if (randomChk) {
+      randomChk.onchange = () => handleRandomToggleAttempt(randomChk.checked);
+    }
+    if (randomRow && randomChk) {
+      randomRow.addEventListener('click', (e) => {
+        if (e.target === randomChk) return;
+        e.preventDefault();
+        handleRandomToggleAttempt(!S.randomMsgEnabled);
+      });
+    }
+    syncRandomMsgUI();
+
     const setModelOptions = (list) => {
+      detectedLocalModels = Array.isArray(list) ? list.slice() : [];
+      if (detectedLocalModels.some((m) => m && !isEmbeddingModel(m))) {
+        localConnectionVerified = true;
+      }
       const dl = $('mmta-model-list');
       if (dl) dl.innerHTML = (list || []).map((m) => `<option value="${escHtml(m)}"></option>`).join('');
       fillSel($('mmta-model-sel'), list, model ? (S.model || model.value.trim()) : '', model);
       fillSel($('mmta-vis-model-sel'), list, visModel ? (visModel.value.trim() || 'qwen2.5vl:3b') : '', visModel);
       if (model && S.model && list && list.includes(S.model)) model.value = S.model;
+      syncRandomMsgUI();
     };
     aiRefreshModelUI = setModelOptions;
     aiSetStatus = (msg) => { if (status) status.textContent = msg; };
@@ -1561,6 +2144,8 @@
           { role: 'user', content: '你好，请用一句话回应。' },
         ], 0.7);
         status.textContent = a('ok', '连接成功：') + reply;
+        localConnectionVerified = true;
+        syncRandomMsgUI();
       } catch (e) { status.textContent = a('fail', 'AI 回复失败：') + String(e.message || e).slice(0, 120); }
     };
 
@@ -1572,10 +2157,12 @@
       window.openMoreSection = function (name) {
         orig.apply(this, arguments);
         if (name === 'general') {
+          syncRandomMsgUI();
           (async () => {
             try {
               const list = await listModels();
               if (!list.length && isOllamaEndpoint(S.baseUrl)) {
+                localConnectionVerified = false;
                 setModelOptions([]);
                 status.textContent = a('ollamaNoModel', '已连上本机 Ollama，但尚未下载模型（请运行 ollama pull qwen2.5:7b 或 qwen2.5:1.5b）');
                 return;
@@ -1585,7 +2172,13 @@
               if (!switched && isOllamaEndpoint(S.baseUrl) && !status.textContent) {
                 status.textContent = `${list.length} models`;
               }
-            } catch {}
+            } catch {
+              if (isOllamaEndpoint(S.baseUrl)) {
+                localConnectionVerified = false;
+                detectedLocalModels = [];
+                syncRandomMsgUI();
+              }
+            }
           })();
         }
       };
@@ -1631,5 +2224,9 @@
     listModels,
     normalizeBaseUrl,
     pickBestLocalChatModel,
+    isRandomMsgEligible,
+    buildProactiveMessages,
+    triggerRandomMessage,
+    syncRandomMsgUI: () => syncRandomMsgUI(),
   };
 })();

@@ -1,14 +1,20 @@
 {
   "name": "momotalk",
   "productName": "MomoTalk",
-  "version": "1.31.0",
+  "version": "1.33.0",
   "description": "蔚蓝档案 Momotalk（桃信）桌面版，基于开源 MomoTalk 网页项目封装，署名 ForJiang",
   "main": "main.js",
   "author": "ForJiang",
   "license": "GPL-3.0-or-later",
   "scripts": {
     "start": "electron .",
-    "test": "node --test tests/unit.test.js",
+    "test": "node --test tests/unit.test.js tests/phase1-defects.test.js tests/phase3-core.test.js",
+    "test:e2e": "node --test --test-concurrency=1 tests/e2e-behavior.test.js tests/phase2-chat.test.js tests/phase4-cafe.test.js tests/phase5-assets.test.js",
+    "bench": "node tools/bench/run-bench.mjs",
+    "sync:web": "node scripts/sync-targets.js --web",
+    "sync:android": "node scripts/sync-targets.js --android",
+    "sync:pages": "node scripts/sync-targets.js --pages",
+    "sync:check": "node scripts/sync-targets.js --check",
     "test:ollama": "electron tests/ollama-live.e2e.js",
     "selftest": "electron . --self-test",
     "dist": "electron-builder --mac --arm64",
@@ -23,6 +29,7 @@
     },
     "files": [
       "main.js",
+      "core/**/*",
       "ai-extension.js",
       "mmt-locale.js",
       "voice-extension.js",
@@ -32,7 +39,8 @@
       "build/forjiang-avatar.jpg",
       "build/forjiang-donate-wechat.jpg",
       "build/contributors/**/*",
-      "mmt-features.js"
+      "mmt-features.js",
+      "cafe-extension.js"
     ],
     "mac": {
       "icon": "build/icon.icns",

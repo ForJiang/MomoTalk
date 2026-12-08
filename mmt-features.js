@@ -372,10 +372,15 @@
     return /^(?:data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+|\.\/u\/[A-Za-z0-9._-]+\.(?:png|jpe?g|gif|webp))$/i.test(u.trim());
   }
   function myAvatarLabels() { return MYAV_LABELS[window.__MMT_LOCALE] || MYAV_LABELS['zh-CN']; }
+  let cachedMyAvRaw = null;
+  let cachedMyAvSafe = '';
   function myAvatarGet() {
     try {
       const raw = localStorage.getItem(MYAV_KEY) || '';
-      return isSafeAvatarUrl(raw) ? raw.trim() : '';
+      if (raw === cachedMyAvRaw) return cachedMyAvSafe;
+      cachedMyAvRaw = raw;
+      cachedMyAvSafe = isSafeAvatarUrl(raw) ? raw.trim() : '';
+      return cachedMyAvSafe;
     } catch { return ''; }
   }
   // 头像显隐开关:更多页「显示我的头像」控制(默认显示)
@@ -385,20 +390,27 @@
     try { localStorage.setItem(MYAV_SHOW_LS, visible ? '1' : '0'); } catch {}
     decorateSenseiAvatars();
   }
-  function decorateSenseiAvatars() {
+  function decorateSenseiBox(box, av, show) {
+    if (!box || !box.classList || !box.classList.contains('sensei')) return;
+    let img = box.querySelector('.mmt-sensei-avatar');
+    if (!av || !show) { if (img) img.remove(); return; }
+    if (!img) {
+      img = document.createElement('img');
+      img.className = 'mmt-sensei-avatar';
+      img.alt = '';
+      box.insertBefore(img, box.firstChild); // row-reverse:首位即视觉最右(气泡外缘)
+    }
+    if (img.getAttribute('src') !== av) img.src = av;
+  }
+  function decorateSenseiAvatars(targetBoxes) {
     const av = myAvatarGet();
     const show = myAvatarShow();
-    document.querySelectorAll('.msg-box.sensei').forEach((box) => {
-      let img = box.querySelector('.mmt-sensei-avatar');
-      if (!av || !show) { if (img) img.remove(); return; }
-      if (!img) {
-        img = document.createElement('img');
-        img.className = 'mmt-sensei-avatar';
-        img.alt = '';
-        box.insertBefore(img, box.firstChild); // row-reverse:首位即视觉最右(气泡外缘)
-      }
-      if (img.getAttribute('src') !== av) img.src = av;
-    });
+    if (Array.isArray(targetBoxes)) {
+      for (let i = 0; i < targetBoxes.length; i++) decorateSenseiBox(targetBoxes[i], av, show);
+      return;
+    }
+    const list = document.querySelectorAll('.msg-box.sensei');
+    for (let i = 0; i < list.length; i++) decorateSenseiBox(list[i], av, show);
   }
   function applyMyAvatar(dataUrl) {
     return new Promise((resolve) => {
@@ -489,14 +501,35 @@
       toast(L.cleared, true);
     };
   }
-  // 老师消息头像渲染:优先监听 #chat-content，任何 .msg-box.sensei 出现都补头像
+  // 老师消息头像渲染:宿主支持 mmt:chat-rendered 时零 MutationObserver、O(Δ) 装饰；否则保留 Observer 兜底
   let myavScheduled = false;
+  let myavObsConnected = false;
   const myavObs = new MutationObserver(() => {
     if (myavScheduled) return;
     myavScheduled = true;
     requestAnimationFrame(() => { myavScheduled = false; try { decorateSenseiAvatars(); } catch {} });
   });
-  myavObs.observe(document.getElementById('chat-content') || document.body, { childList: true, subtree: true });
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('mmt:chat-rendered', (e) => {
+      if (myavObsConnected) {
+        try { myavObs.disconnect(); } catch {}
+        myavObsConnected = false;
+      }
+      try {
+        const d = e && e.detail;
+        if (d && d.mode === 'incremental' && Array.isArray(d.changedBoxes)) {
+          decorateSenseiAvatars(d.changedBoxes);
+        } else {
+          decorateSenseiAvatars();
+        }
+      } catch {}
+    });
+  }
+  if (!window.__mmtChatRenderEvents) {
+    myavObs.observe(document.getElementById('chat-content') || document.body, { childList: true, subtree: true });
+    myavObsConnected = true;
+  }
+  decorateSenseiAvatars();
   const myavCss = document.createElement('style');
   myavCss.textContent = `
     .mmt-sensei-avatar{width:40px;height:40px;border-radius:50%;object-fit:cover;flex:none;align-self:flex-end;background:#dfe7ef;border:1px solid rgba(0,0,0,.04);}

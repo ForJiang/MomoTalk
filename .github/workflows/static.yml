@@ -29,6 +29,9 @@ jobs:
         with:
           node-version: 22
 
+      - name: Run unit tests
+        run: npm test
+
       - name: Build MomoTalk Web static bundle
         run: node web/build-pages.js _web_dist
 

@@ -1963,10 +1963,11 @@ test('mmt-locale.js: updates emptyHint wording, adds hollow $ icon to donate-ent
 });
 
 test('v1.31.0: panel relocations, concentric segmented radii, header trim, and Ollama install/check flow', async () => {
-  // 1. 验证 main.js 内置安装命令与模型库存在性校验
-  const mainSrc = fs.readFileSync(MAIN_PATH, 'utf8');
-  assert.ok(mainSrc.includes("const OLLAMA_INSTALL_CMD_MAC = 'curl -fsSL https://ollama.com/install.sh | sh';"));
-  assert.ok(mainSrc.includes("const OLLAMA_INSTALL_CMD_WIN = 'irm https://ollama.com/install.ps1 | iex';"));
+  // 1. 验证 main.js + core/ollama-catalog.js 内置安装命令与模型库存在性校验
+  const mainSrc = fs.readFileSync(MAIN_PATH, 'utf8') + '\n' + fs.readFileSync(path.join(ROOT, 'core', 'ollama-catalog.js'), 'utf8');
+  assert.ok(mainSrc.includes("const OLLAMA_INSTALL_CMD_MAC_OFFICIAL = 'curl -fsSL https://ollama.com/install.sh | sh';"));
+  assert.ok(mainSrc.includes("const OLLAMA_INSTALL_CMD_WIN_OFFICIAL = 'irm https://ollama.com/install.ps1 | iex';"));
+  assert.ok(/const OLLAMA_CN_MIRROR_BASES = (?:Object\.freeze\()?\[/.test(mainSrc));
   const origLoad = Module._load;
   let mainMod;
   Module._load = function (request, parent, isMain) {
@@ -2003,13 +2004,38 @@ test('v1.31.0: panel relocations, concentric segmented radii, header trim, and O
     Module._load = origLoad;
     delete require.cache[require.resolve(MAIN_PATH)];
   }
-  assert.equal(mainMod.OLLAMA_INSTALL_CMD_MAC, 'curl -fsSL https://ollama.com/install.sh | sh');
-  assert.equal(mainMod.OLLAMA_INSTALL_CMD_WIN, 'irm https://ollama.com/install.ps1 | iex');
+  assert.equal(mainMod.OLLAMA_INSTALL_CMD_MAC_OFFICIAL, 'curl -fsSL https://ollama.com/install.sh | sh');
+  assert.equal(mainMod.OLLAMA_INSTALL_CMD_WIN_OFFICIAL, 'irm https://ollama.com/install.ps1 | iex');
+  assert.match(mainMod.OLLAMA_INSTALL_CMD_WIN, /gh-proxy\.org/);
+  assert.match(mainMod.OLLAMA_INSTALL_CMD_WIN, /OLLAMA_DOWNLOAD_URL/);
+  assert.match(mainMod.OLLAMA_INSTALL_CMD_MAC, /gh-proxy\.org/);
+  assert.match(mainMod.OLLAMA_INSTALL_CMD_MAC, /sed/);
   assert.equal(mainMod.validateOllamaModelName('').full, 'qwen2.5:7b');
   assert.equal(mainMod.validateOllamaModelName('qwen2.5:1.5b').valid, true);
   assert.equal(mainMod.validateOllamaModelName('bad;rm -rf /').valid, false);
-  const chkOk = await mainMod.checkOllamaModelExists('qwen2.5:7b', async () => ({ status: 200 }));
+  const mir7 = mainMod.resolveOllamaMirrorTarget('qwen2.5:7b', true);
+  assert.equal(mir7.viaMirror, true);
+  assert.equal(mir7.pullModel, 'modelscope.cn/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M');
+  assert.equal(mainMod.resolveOllamaMirrorTarget('qwen2.5:1.5b', true).pullModel, 'modelscope.cn/Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M');
+  assert.equal(mainMod.resolveOllamaMirrorTarget('qwen2.5:7b', false).viaMirror, false);
+  assert.equal(mainMod.resolveOllamaMirrorTarget('qwen2.5:7b', false).pullModel, 'qwen2.5:7b');
+  assert.equal(mainMod.resolveOllamaMirrorTarget('custom-unmapped:1b', true).viaMirror, false);
+  const seenCalls = [];
+  const chkOk = await mainMod.checkOllamaModelExists('qwen2.5:7b', async (url, opts) => {
+    seenCalls.push({ url, method: opts && opts.method });
+    return { status: 200 };
+  });
   assert.equal(chkOk.exists, true);
+  assert.equal(chkOk.viaMirror, true);
+  assert.equal(chkOk.pullModel, 'modelscope.cn/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M');
+  assert.equal(seenCalls[0].url, 'https://modelscope.cn/v2/bartowski/Qwen2.5-7B-Instruct-GGUF/manifests/Q4_K_M');
+  assert.equal(seenCalls[0].method, 'GET');
+  const chkFallback = await mainMod.checkOllamaModelExists('qwen2.5:7b', async (url) => ({
+    status: url.includes('modelscope.cn') ? 404 : 200,
+  }));
+  assert.equal(chkFallback.exists, true);
+  assert.equal(chkFallback.viaMirror, false);
+  assert.equal(chkFallback.pullModel, 'qwen2.5:7b');
   const chkMiss = await mainMod.checkOllamaModelExists('nonexistent:99b', async () => ({ status: 404 }));
   assert.equal(chkMiss.exists, false);
 
@@ -2121,11 +2147,15 @@ test('v1.31.0: panel relocations, concentric segmented radii, header trim, and O
   await new Promise((r) => setTimeout(r, 35));
   const inp = aiEnv.doc.getElementById('mmto-model-input');
   const goBtn = aiEnv.doc.getElementById('mmto-go-btn');
-  assert.ok(inp && goBtn);
+  const cnChk = aiEnv.doc.getElementById('mmto-cn-mirror');
+  assert.ok(inp && goBtn && cnChk);
+  assert.equal(cnChk.checked, true);
+  assert.match(aiEnv.doc.getElementById('mmto-cmd').textContent, /gh-proxy\.org/);
   inp.value = 'no-such-model';
   goBtn.click();
   await new Promise((r) => setTimeout(r, 35));
   assert.equal(pullArg.model, 'no-such-model');
+  assert.equal(pullArg.useChinaMirror, true);
   assert.match(aiEnv.doc.getElementById('mmto-log').textContent, /不存在/);
 
   inp.value = '';
@@ -2133,7 +2163,20 @@ test('v1.31.0: panel relocations, concentric segmented radii, header trim, and O
   goBtn.click();
   await new Promise((r) => setTimeout(r, 35));
   assert.equal(pullArg.model, 'qwen2.5:7b');
+  assert.equal(pullArg.useChinaMirror, true);
   assert.equal(aiEnv.windowObj.mmtAi.settings.model, 'qwen2.5:7b');
+  aiEnv.doc.getElementById('mmt-ollama-overlay').remove();
+
+  // Case B2: 取消勾选中国镜像时回退官方命令并传 useChinaMirror=false
+  aiEnv.doc.getElementById('mmta-fetch').click();
+  await new Promise((r) => setTimeout(r, 35));
+  const cnChk2 = aiEnv.doc.getElementById('mmto-cn-mirror');
+  cnChk2.checked = false;
+  cnChk2.onchange();
+  assert.match(aiEnv.doc.getElementById('mmto-cmd').textContent, /ollama\.com\/install\.ps1/);
+  aiEnv.doc.getElementById('mmto-go-btn').click();
+  await new Promise((r) => setTimeout(r, 35));
+  assert.equal(pullArg.useChinaMirror, false);
   aiEnv.doc.getElementById('mmt-ollama-overlay').remove();
 
   // Case C: Android 端提示暂不可用
@@ -2141,4 +2184,535 @@ test('v1.31.0: panel relocations, concentric segmented radii, header trim, and O
   aiEnv.doc.getElementById('mmta-fetch').click();
   await new Promise((r) => setTimeout(r, 35));
   assert.match(aiEnv.doc.getElementById('mmt-ollama-overlay').textContent, /本地模型对话功能安卓版本暂时无法使用/);
+});
+
+test('v1.32.0: 3D Cafe starter pack, safeResolvePackFile traversal guard, prepareModelsDir, and host extension integration', async () => {
+  const CAFE_SRC = fs.readFileSync(path.join(ROOT, 'cafe-extension.js'), 'utf8');
+  assert.ok(PKG_JSON.build.files.includes('cafe-extension.js'), 'package.json includes cafe-extension.js');
+  assert.ok(fs.existsSync(path.join(ROOT, 'www', 'cafe', 'index.html')), 'www/cafe/index.html present');
+  const starterPack = JSON.parse(fs.readFileSync(path.join(ROOT, 'www', 'cafe', 'starter', 'starter-pack.json'), 'utf8'));
+  assert.equal(Array.isArray(starterPack.students) && starterPack.students.length, 0, 'no built-in starter students');
+  assert.equal(Array.isArray(starterPack.furniture) && starterPack.furniture.length, 3, '3 procedural starter furniture items');
+  assert.ok(starterPack.furniture.every((f) => f.procedural && f.file === ''), 'starter furniture uses procedural geometry with zero binary files');
+  assert.equal(fs.existsSync(path.join(ROOT, 'www', 'cafe', 'starter', 'students')), false, 'starter/students directory removed');
+  assert.equal(fs.existsSync(path.join(ROOT, 'www', 'cafe', 'starter', 'shared')), false, 'starter/shared directory removed');
+  assert.equal(fs.existsSync(path.join(ROOT, 'www', 'cafe', 'starter', 'furniture')), false, 'starter/furniture directory removed');
+  const walkBinaryCheck = (dir) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, ent.name);
+      if (ent.isDirectory()) walkBinaryCheck(p);
+      else assert.equal(/\.(glb|gltf|png|jpg|jpeg|webp)$/i.test(ent.name), false, `unexpected game/media binary in www/cafe: ${p}`);
+    }
+  };
+  walkBinaryCheck(path.join(ROOT, 'www', 'cafe'));
+
+  const origLoad = Module._load;
+  let mainMod;
+  Module._load = function (request) {
+    if (request === 'electron') {
+      return {
+        app: {
+          setName: () => {},
+          setAboutPanelOptions: () => {},
+          getVersion: () => PKG_JSON.version,
+          getLocale: () => 'zh-CN',
+          getPath: (k) => (k === 'documents' ? os.tmpdir() : os.tmpdir()),
+          requestSingleInstanceLock: () => false,
+          quit: () => {},
+          on: () => {},
+          whenReady: () => new Promise(() => {}),
+          isPackaged: false,
+        },
+        BrowserWindow: function () {},
+        Menu: { buildFromTemplate: () => ({}), setApplicationMenu: () => {} },
+        shell: { openExternal: () => {}, openPath: async () => '' },
+        dialog: { showMessageBox: async () => ({ response: 1 }), showSaveDialog: async () => ({ canceled: true }), showOpenDialog: async () => ({ canceled: true }) },
+        ipcMain: { handle: () => {} },
+        net: { fetch: async () => ({ status: 200, ok: true, json: async () => ({ models: [] }) }) },
+        safeStorage: { isEncryptionAvailable: () => false },
+        nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+  try {
+    delete require.cache[require.resolve(MAIN_PATH)];
+    mainMod = require(MAIN_PATH);
+  } finally {
+    Module._load = origLoad;
+    delete require.cache[require.resolve(MAIN_PATH)];
+  }
+
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt_cafe_test_'));
+  try {
+    // 1. prepareModelsDir creates BA/models/{all-animation,cafe} & never overwrites existing pack.json
+    const prep1 = mainMod.prepareModelsDir(tmpBase, false);
+    assert.equal(prep1.ok, true);
+    assert.equal(prep1.created, true);
+    assert.equal(mainMod.isValidCafePackDir(prep1.packDir), true);
+    const pjPath = path.join(prep1.packDir, 'pack.json');
+    fs.writeFileSync(pjPath, JSON.stringify({ version: 1, customMarker: 'keep-me' }), 'utf8');
+    const prep2 = mainMod.prepareModelsDir(tmpBase, false);
+    assert.equal(prep2.created, false);
+    assert.match(fs.readFileSync(pjPath, 'utf8'), /keep-me/);
+
+    // 2. safeResolvePackFile traversal & extension allowlist defense
+    const sampleGlb = path.join(prep1.packDir, 'all-animation', 'demo.glb');
+    fs.writeFileSync(sampleGlb, 'glTF');
+    const secretTxt = path.join(prep1.packDir, 'secret.txt');
+    fs.writeFileSync(secretTxt, 'secret');
+    assert.equal(mainMod.safeResolvePackFile(prep1.packDir, 'all-animation/demo.glb').ok, true);
+    assert.equal(mainMod.safeResolvePackFile(prep1.packDir, 'pack.json').ok, true);
+    assert.equal(mainMod.safeResolvePackFile(prep1.packDir, '../outside.glb').ok, false);
+    assert.equal(mainMod.safeResolvePackFile(prep1.packDir, 'all-animation\\demo.glb').ok, false);
+    assert.equal(mainMod.safeResolvePackFile(prep1.packDir, 'all-animation/demo.glb\0.png').ok, false);
+    assert.equal(mainMod.safeResolvePackFile(prep1.packDir, 'secret.txt').ok, false);
+  } finally {
+    fs.rmSync(tmpBase, { recursive: true, force: true });
+  }
+
+  // 3. DOM sandbox test for cafe-extension.js across locales + voice lip-sync event
+  const env = createDomSandbox('http://127.0.0.1:18099/tok/index.html');
+  const { windowObj, doc } = env;
+  windowObj.__MMT_LOCALE = 'zh-CN';
+  windowObj.mmtCafe = {
+    getStatus: async () => ({ isDesktop: true, state: 'starter-only', packBaseUrl: '', defaultModelsDir: path.join(os.tmpdir(), 'cafe-models'), counts: { students: 0, furniture: 3 } }),
+    selectPackDir: async () => ({ isDesktop: true, state: 'external-ready', packBaseUrl: '/tok/ba-pack', counts: { students: 318, furniture: 288 } }),
+    prepareModelsDir: async () => ({ ok: true, packDir: path.join(os.tmpdir(), 'cafe-models'), state: 'external-ready', counts: { students: 0, furniture: 0 } }),
+    setLayoutMode: async () => ({ ok: true }),
+    setDismissedGuide: async () => ({ ok: true }),
+  };
+
+  const bnav = doc.createElement('div');
+  bnav.className = 'bottom-nav';
+  const msgBtn = doc.createElement('div'); msgBtn.id = 'nav-messages-btn'; msgBtn.className = 'nav-item active';
+  const moreBtn = doc.createElement('div'); moreBtn.id = 'nav-more-btn'; moreBtn.className = 'nav-item';
+  bnav.append(msgBtn, moreBtn);
+  const moreTiles = doc.createElement('div'); moreTiles.id = 'more-tiles';
+  const moreGen = doc.createElement('div'); moreGen.id = 'more-general';
+  doc.body.append(bnav, moreTiles, moreGen);
+
+  vm.runInContext(CAFE_SRC, env.ctx);
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.ok(doc.getElementById('nav-cafe-btn'), 'bottom nav cafe tab injected');
+  assert.equal(doc.querySelector('.nav-add'), null, 'deprecated .nav-add must remain absent');
+  assert.ok(doc.getElementById('mmt-tile-cafe'), 'more-tiles Meet in Cafe injected');
+  assert.ok(doc.getElementById('mmt-cafe-pack-card'), 'more-general resource pack card injected');
+  assert.match(doc.getElementById('mmtc-status-text').textContent, /无内置学生模型/);
+  assert.match(doc.getElementById('mmtc-status-text').textContent, /3件家具/);
+
+  // 4. MIME check for .glb/.gltf (core manifest + optional sibling local Web server when present)
+  const brandManifest = require('../core/brand-manifest');
+  assert.equal(brandManifest.MIME_TYPES['.glb'], 'model/gltf-binary');
+  assert.equal(brandManifest.MIME_TYPES['.gltf'], 'model/gltf+json');
+  const webServerPath = path.join(ROOT, '..', 'Web', 'server.js');
+  if (fs.existsSync(webServerPath)) {
+    const webServerSrc = fs.readFileSync(webServerPath, 'utf8');
+    assert.match(webServerSrc, /'\.glb'\s*:\s*'model\/gltf-binary'/);
+    assert.match(webServerSrc, /'\.gltf'\s*:\s*'model\/gltf\+json'/);
+    assert.match(webServerSrc, /interactions/);
+    assert.match(webServerSrc, /exclusivePairs/);
+  }
+});
+
+test('Phase 2: scanCafePack & safeResolvePackFile support interactions sidecars and exclusivePairs', () => {
+  const Module = require('module');
+  const origLoad = Module._load;
+  let mainMod = null;
+  Module._load = function (request) {
+    if (request === 'electron') {
+      return {
+        app: {
+          setName: () => {},
+          setAboutPanelOptions: () => {},
+          getVersion: () => PKG_JSON.version,
+          getLocale: () => 'zh-CN',
+          getPath: () => os.tmpdir(),
+          requestSingleInstanceLock: () => false,
+          quit: () => {},
+          on: () => {},
+          whenReady: () => new Promise(() => {}),
+          isPackaged: false,
+        },
+        BrowserWindow: function () {},
+        Menu: { buildFromTemplate: () => ({}), setApplicationMenu: () => {} },
+        shell: { openExternal: () => {}, openPath: async () => '' },
+        dialog: { showMessageBox: async () => ({ response: 1 }), showSaveDialog: async () => ({ canceled: true }), showOpenDialog: async () => ({ canceled: true }) },
+        ipcMain: { handle: () => {} },
+        net: { fetch: async () => ({ status: 200, ok: true, json: async () => ({ models: [] }) }) },
+        safeStorage: { isEncryptionAvailable: () => false },
+        nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+  try {
+    delete require.cache[require.resolve(MAIN_PATH)];
+    mainMod = require(MAIN_PATH);
+  } finally {
+    Module._load = origLoad;
+    delete require.cache[require.resolve(MAIN_PATH)];
+  }
+
+  const tmpPack = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt_cafe_p2_'));
+  try {
+    fs.mkdirSync(path.join(tmpPack, 'all-animation'), { recursive: true });
+    fs.mkdirSync(path.join(tmpPack, 'interactions', 'chars'), { recursive: true });
+    fs.mkdirSync(path.join(tmpPack, 'interactions', 'furniture', 'demo-lounge-01'), { recursive: true });
+
+    fs.writeFileSync(path.join(tmpPack, 'all-animation', 'manifest.json'), JSON.stringify({
+      students: [{ id: 'student_alpha', status: 'ok', glb_file: 'student_alpha/student_alpha.glb', animations_count: 10, has_mouth_atlas: true }],
+    }));
+    fs.writeFileSync(path.join(tmpPack, 'furniture-catalog.json'), JSON.stringify({
+      items: [{
+        id: 'demo-lounge-01',
+        file: 'interactions/furniture/demo-lounge-01/demo-lounge-01.glb',
+        exclusiveInteractions: [{
+          pairId: 'student_alpha__Student_Alpha_Cafe_Lounge_01',
+          studentId: 'student_alpha',
+          studentClip: 'Student_Alpha_Cafe_Lounge_01',
+          furnitureId: 'demo-lounge-01',
+          furnitureClip: 'lounge_01_Student_Alpha_01',
+          duration: 17.7333,
+        }],
+      }],
+    }));
+    fs.writeFileSync(path.join(tmpPack, 'interactions', 'index.json'), JSON.stringify({
+      charSidecars: { student_alpha: { studentId: 'student_alpha', file: 'interactions/chars/student_alpha.glb', bytes: 123 } },
+      pairs: [{ studentId: 'student_alpha', furnitureId: 'demo-lounge-01', studentClip: 'Student_Alpha_Cafe_Lounge_01', furnitureClip: 'lounge_01_Student_Alpha_01', duration: 17.7333 }],
+      counts: { charSidecars: 1, pairs: 1 },
+    }));
+    fs.writeFileSync(path.join(tmpPack, 'interactions', 'chars', 'student_alpha.glb'), 'glTF');
+    fs.writeFileSync(path.join(tmpPack, 'interactions', 'furniture', 'demo-lounge-01', 'demo-lounge-01.glb'), 'glTF');
+
+    const scan = mainMod.scanCafePack(tmpPack);
+    assert.equal(scan.counts.students, 1);
+    assert.equal(scan.counts.furniture, 1);
+    assert.equal(scan.counts.exclusivePairs, 1);
+    assert.ok(scan.interactions);
+    assert.equal(scan.interactions.charSidecars.student_alpha.file, 'interactions/chars/student_alpha.glb');
+    assert.equal(scan.interactions.pairs.length, 1);
+
+    assert.equal(mainMod.safeResolvePackFile(tmpPack, 'interactions/index.json').ok, true);
+    assert.equal(mainMod.safeResolvePackFile(tmpPack, 'interactions/chars/student_alpha.glb').ok, true);
+    assert.equal(mainMod.safeResolvePackFile(tmpPack, 'interactions/furniture/demo-lounge-01/demo-lounge-01.glb').ok, true);
+    assert.equal(mainMod.safeResolvePackFile(tmpPack, 'interactions/../secret.glb').ok, false);
+    assert.equal(mainMod.safeResolvePackFile(tmpPack, 'interactions/chars/bad.exe').ok, false);
+  } finally {
+    fs.rmSync(tmpPack, { recursive: true, force: true });
+  }
+});
+
+test('main.js: static server serves distinct cafe/index.html even after root index.html populates HTML cache', async () => {
+  const http = require('http');
+  const Module = require('module');
+  const origLoad = Module._load;
+  const tmpUserData = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt_srv_test_'));
+  let mainMod = null;
+  Module._load = function (request) {
+    if (request === 'electron') {
+      return {
+        app: {
+          setName: () => {},
+          setAboutPanelOptions: () => {},
+          getVersion: () => PKG_JSON.version,
+          getLocale: () => 'zh-CN',
+          getPath: () => tmpUserData,
+          requestSingleInstanceLock: () => false,
+          quit: () => {},
+          on: () => {},
+          whenReady: () => new Promise(() => {}),
+          isPackaged: true,
+        },
+        BrowserWindow: function () {},
+        Menu: { buildFromTemplate: () => ({}), setApplicationMenu: () => {} },
+        shell: { openExternal: () => {}, openPath: async () => '' },
+        dialog: { showMessageBox: async () => ({ response: 1 }), showSaveDialog: async () => ({ canceled: true }), showOpenDialog: async () => ({ canceled: true }) },
+        ipcMain: { handle: () => {} },
+        net: { fetch: async () => ({ status: 200, ok: true, json: async () => ({ models: [] }) }) },
+        safeStorage: { isEncryptionAvailable: () => false },
+        nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+  try {
+    delete require.cache[require.resolve(MAIN_PATH)];
+    mainMod = require(MAIN_PATH);
+  } finally {
+    Module._load = origLoad;
+    delete require.cache[require.resolve(MAIN_PATH)];
+  }
+
+  const fetchText = (url) => new Promise((resolve, reject) => {
+    http.get(url, (res) => {
+      let data = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { data += c; });
+      res.on('end', () => resolve({ status: res.statusCode, body: data }));
+    }).on('error', reject);
+  });
+
+  try {
+    const port = await mainMod.startStaticServer();
+    const base = `http://127.0.0.1:${port}${mainMod.BASE}`;
+    const rootRes = await fetchText(`${base}/index.html`);
+    assert.equal(rootRes.status, 200);
+    assert.match(rootRes.body, /window\.__MMT_LOCALE/);
+
+    const cafeRes = await fetchText(`${base}/cafe/index.html`);
+    assert.equal(cafeRes.status, 200);
+    assert.match(cafeRes.body, /cafe-engine\.js/);
+    assert.match(cafeRes.body, /id="cafe-title"/);
+    assert.doesNotMatch(cafeRes.body, /window\.__MMT_LOCALE/);
+    assert.doesNotMatch(cafeRes.body, /running_datas\.json/);
+
+    const cafeDirRes = await fetchText(`${base}/cafe/`);
+    assert.equal(cafeDirRes.status, 200);
+    assert.match(cafeDirRes.body, /cafe-engine\.js/);
+    assert.doesNotMatch(cafeDirRes.body, /window\.__MMT_LOCALE/);
+  } finally {
+    await mainMod.stopStaticServer();
+    fs.rmSync(tmpUserData, { recursive: true, force: true });
+  }
+});
+
+test('3D Cafe UX: flexible folder/GLB scanning, parent-pack resolution, and clickable iframe top-bar isolation', () => {
+  const cafeHtml = fs.readFileSync(path.join(ROOT, 'www', 'cafe', 'index.html'), 'utf8');
+  assert.doesNotMatch(cafeHtml, /-webkit-app-region\s*:\s*drag/i, 'cafe iframe HTML must never set app-region: drag so top-bar buttons stay clickable');
+  const cafeExtSrc = fs.readFileSync(path.join(ROOT, 'cafe-extension.js'), 'utf8');
+  assert.match(cafeExtSrc, /#mmt-cafe-winbar/, 'host page supplies dedicated Windows drag bar outside iframe');
+
+  const Module = require('module');
+  const origLoad = Module._load;
+  const tmpUserData = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt_flex_ud_'));
+  let mainMod = null;
+  Module._load = function (request) {
+    if (request === 'electron') {
+      return {
+        app: {
+          setName: () => {},
+          setAboutPanelOptions: () => {},
+          getVersion: () => PKG_JSON.version,
+          getLocale: () => 'zh-CN',
+          getPath: () => tmpUserData,
+          requestSingleInstanceLock: () => false,
+          quit: () => {},
+          on: () => {},
+          whenReady: () => new Promise(() => {}),
+          isPackaged: true,
+        },
+        BrowserWindow: function () {},
+        Menu: { buildFromTemplate: () => ({}), setApplicationMenu: () => {} },
+        shell: { openExternal: () => {}, openPath: async () => '' },
+        dialog: { showMessageBox: async () => ({ response: 1 }), showSaveDialog: async () => ({ canceled: true }), showOpenDialog: async () => ({ canceled: true }) },
+        ipcMain: { handle: () => {} },
+        net: { fetch: async () => ({ status: 200, ok: true, json: async () => ({ models: [] }) }) },
+        safeStorage: { isEncryptionAvailable: () => false },
+        nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+  try {
+    delete require.cache[require.resolve(MAIN_PATH)];
+    mainMod = require(MAIN_PATH);
+  } finally {
+    Module._load = origLoad;
+    delete require.cache[require.resolve(MAIN_PATH)];
+  }
+
+  const tmpLoose = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt_loose_glb_'));
+  const tmpStructured = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt_struct_'));
+  try {
+    // 1. Standalone arbitrary folder with loose Unicode student & furniture .glb files (no pack.json, no all-animation/)
+    fs.writeFileSync(path.join(tmpLoose, '小鸟游星野.glb'), 'glTF');
+    fs.writeFileSync(path.join(tmpLoose, 'cafe-new-sofa.glb'), 'glTF');
+    assert.equal(mainMod.isValidCafePackDir(tmpLoose), true);
+    assert.equal(mainMod.resolveCandidatePackRoot(tmpLoose), path.resolve(tmpLoose));
+
+    const looseScan = mainMod.scanCafePack(tmpLoose);
+    assert.equal(looseScan.students.length, 1);
+    assert.equal(looseScan.students[0].nameCn, '小鸟游星野');
+    assert.equal(looseScan.furniture.length, 1);
+    assert.equal(looseScan.furniture[0].name, 'cafe-new-sofa');
+
+    // 2. Selecting all-animation subfolder inside structured pack resolves parent pack;
+    //    custom-models.json merges cleanly with furniture-catalog.json without pulling raw uncurated props
+    fs.mkdirSync(path.join(tmpStructured, 'all-animation', 'alice_test'), { recursive: true });
+    fs.mkdirSync(path.join(tmpStructured, 'cafe', 'extra-chair'), { recursive: true });
+    fs.writeFileSync(path.join(tmpStructured, 'pack.json'), JSON.stringify({ version: 1 }));
+    fs.writeFileSync(path.join(tmpStructured, 'furniture-catalog.json'), JSON.stringify({ items: [{ id: 'base-table', file: 'cafe/base-table/base-table.glb' }] }));
+    fs.writeFileSync(path.join(tmpStructured, 'custom-models.json'), JSON.stringify({ students: [], furniture: [{ id: 'custom-chair', file: 'cafe/extra-chair/extra-chair.glb', name: '自制椅' }] }));
+    fs.writeFileSync(path.join(tmpStructured, 'all-animation', 'alice_test', 'alice_test.glb'), 'glTF');
+    fs.writeFileSync(path.join(tmpStructured, 'cafe', 'extra-chair', 'extra-chair.glb'), 'glTF');
+
+    assert.equal(mainMod.resolveCandidatePackRoot(path.join(tmpStructured, 'all-animation')), path.resolve(tmpStructured));
+    const structScan = mainMod.scanCafePack(tmpStructured);
+    assert.ok(structScan.furniture.some((f) => f.id === 'base-table'));
+    assert.ok(structScan.furniture.some((f) => f.id === 'custom-chair'));
+  } finally {
+    fs.rmSync(tmpLoose, { recursive: true, force: true });
+    fs.rmSync(tmpStructured, { recursive: true, force: true });
+    fs.rmSync(tmpUserData, { recursive: true, force: true });
+  }
+});
+
+test('v1.33.0: realistic random proactive messaging in General Settings (eligibility gate, token warning modal, persona+context prompt, and anti-spam cap)', async () => {
+  const env = createDomSandbox('http://127.0.0.1:18099/tok/index.html');
+  const { windowObj, doc, localStorage } = env;
+  windowObj.__MMT_LOCALE = 'zh-CN';
+  localStorage.setItem('mmt_demo_mode_v1', '1');
+
+  const moreGen = doc.createElement('div');
+  moreGen.id = 'more-general';
+  doc.body.appendChild(moreGen);
+
+  let lastPayload = null;
+  let replyCounter = 0;
+  windowObj.mmtVoiceBridge = {
+    request: async (url, opts) => {
+      if (url.endsWith('/chat/completions')) {
+        lastPayload = JSON.parse(opts.body);
+        replyCounter++;
+        return {
+          status: 200,
+          text: JSON.stringify({ choices: [{ message: { content: `老师，阿拜多斯天台的冰咖啡快化了哟～(${replyCounter})` } }] }),
+        };
+      }
+      return { status: 200, text: JSON.stringify({ data: [] }) };
+    },
+  };
+  windowObj.mmtSafe = { encrypt: async (s) => 'enc:' + s, decrypt: async (s) => String(s).replace(/^enc:/, '') };
+  windowObj.mmtImages = { list: async () => [] };
+
+  const students = [];
+  const statesById = new Map();
+  let activeChatId = null;
+
+  windowObj.__mmtStudentList = () => students.slice();
+  windowObj.__mmtChatState = (overrideId) => {
+    const cid = overrideId != null ? overrideId : activeChatId;
+    return cid != null ? (statesById.get(String(cid)) || null) : null;
+  };
+  windowObj.openChat = () => {};
+
+  const freshAiSrc = fs.readFileSync(path.join(ROOT, 'ai-extension.js'), 'utf8');
+  vm.runInContext(freshAiSrc, env.ctx);
+  await new Promise((r) => setTimeout(r, 25));
+
+  const randomCard = doc.getElementById('mmta-random-card');
+  const randomChk = doc.getElementById('mmta-random-msg');
+  const randomPaceWrap = doc.getElementById('mmta-random-pace-wrap');
+  const keyInput = doc.getElementById('mmta-key');
+  const urlInput = doc.getElementById('mmta-url');
+  assert.ok(randomCard && randomChk && keyInput && urlInput);
+  assert.match(randomCard.textContent, /像真人一样随机发消息/);
+
+  // 1. 初始无学生且无 API / 本地模型：卡片隐藏
+  assert.equal(windowObj.mmtAi.isRandomMsgEligible(), false);
+  assert.equal(randomCard.classList.contains('mmt-hide'), true);
+
+  // 2. 仅有 API Key 但尚未添加任何学生：仍然隐藏
+  urlInput.value = 'https://api.deepseek.com/v1';
+  urlInput.onchange();
+  keyInput.value = 'sk-test-12345';
+  await keyInput.onchange();
+  assert.equal(windowObj.mmtAi.isRandomMsgEligible(), false);
+  assert.equal(randomCard.classList.contains('mmt-hide'), true);
+
+  // 3. 添加了学生，但清空 API Key 且本机 Ollama 未验证有模型：仍然隐藏
+  keyInput.value = '';
+  await keyInput.onchange();
+  urlInput.value = 'http://127.0.0.1:11434/v1';
+  urlInput.onchange();
+
+  const chatIdA = 'chat_100_hoshino';
+  const stateA = {
+    id: chatIdA,
+    studentId: 100,
+    name: '小鸟游星野',
+    nameCn: '小鸟游星野',
+    unread: 0,
+    history: [
+      { role: 'sensei', text: '星野，下午一起在天台喝冰咖啡吧' },
+      { role: 'student', text: '好呀老师，大叔去准备冰块~' },
+    ],
+    pushStudent: (line, tid) => {
+      stateA.history.push({ role: 'student', text: line });
+      if (String(activeChatId) !== String(tid)) stateA.unread++;
+    },
+  };
+  students.push({ id: chatIdA, studentId: 100, name: '小鸟游星野', nameCn: '小鸟游星野' });
+  statesById.set(chatIdA, stateA);
+  windowObj.mmtAi.syncRandomMsgUI();
+  assert.equal(windowObj.mmtAi.isRandomMsgEligible(), false);
+  assert.equal(randomCard.classList.contains('mmt-hide'), true);
+
+  // 4. 学生已添加 + API Key 配置就绪：卡片在「通用设置」显示
+  urlInput.value = 'https://api.deepseek.com/v1';
+  urlInput.onchange();
+  keyInput.value = 'sk-test-ready';
+  await keyInput.onchange();
+  assert.equal(windowObj.mmtAi.isRandomMsgEligible(), true);
+  assert.equal(randomCard.classList.contains('mmt-hide'), false);
+  assert.equal(randomChk.checked, false);
+
+  // 5. 开启前必须弹出「可能会造成额外的token消耗」提示，点取消保持关闭
+  randomChk.checked = true;
+  randomChk.onchange();
+  assert.equal(randomChk.checked, false, 'switch must stay unchecked until warning is confirmed');
+  assert.equal(windowObj.mmtAi.settings.randomMsgEnabled, false);
+  let warnOv = doc.getElementById('mmt-random-confirm-overlay');
+  assert.ok(warnOv, 'token consumption warning modal must appear');
+  assert.match(warnOv.textContent, /可能会造成额外的token消耗/);
+  doc.getElementById('mmt-random-cancel').click();
+  assert.equal(doc.getElementById('mmt-random-confirm-overlay'), null);
+  assert.equal(windowObj.mmtAi.settings.randomMsgEnabled, false);
+  assert.equal(randomChk.checked, false);
+
+  // 6. 再次点击并确定开启：开关生效、展开频率选项、自动退出 Demo 模式
+  randomChk.checked = true;
+  randomChk.onchange();
+  warnOv = doc.getElementById('mmt-random-confirm-overlay');
+  assert.ok(warnOv);
+  assert.match(warnOv.textContent, /可能会造成额外的token消耗/);
+  doc.getElementById('mmt-random-confirm').click();
+  assert.equal(doc.getElementById('mmt-random-confirm-overlay'), null);
+  assert.equal(windowObj.mmtAi.settings.randomMsgEnabled, true);
+  assert.equal(randomChk.checked, true);
+  assert.equal(randomPaceWrap.classList.contains('mmt-hide'), false);
+  assert.equal(localStorage.getItem('mmt_demo_mode_v1'), '0');
+
+  // 7. 为学生写入自定义补充设定后触发随机主动发信：必须同时携带人设 + 补充设定 + 历史上下文，且后台对话自动累加未读角标
+  localStorage.setItem('mmt_ai_persona_extra_v1', JSON.stringify({
+    [chatIdA]: '补充情境：星野正靠在阿拜多斯天台栏杆旁吹风，语气慵懒亲切。',
+  }));
+  const ok1 = await windowObj.mmtAi.triggerRandomMessage();
+  assert.equal(ok1, true);
+  assert.ok(lastPayload && Array.isArray(lastPayload.messages));
+  assert.equal(lastPayload.messages[0].role, 'system');
+  assert.match(lastPayload.messages[0].content, /阿拜多斯/);
+  assert.match(lastPayload.messages[0].content, /天台栏杆旁吹风/);
+  const joinedMsgs = lastPayload.messages.map((m) => m.content).join('\n');
+  assert.match(joinedMsgs, /下午一起在天台喝冰咖啡吧/, 'proactive prompt must include recent chat context');
+  assert.match(joinedMsgs, /主动发信情境/, 'proactive prompt must include realistic proactive directive');
+  assert.equal(stateA.history.length, 3);
+  assert.equal(stateA.unread, 1);
+
+  // 8. 防刷屏保护：老师未回复前最多连续主动发 2 次，第 3 次自动静默跳过；老师回复后恢复额度
+  const ok2 = await windowObj.mmtAi.triggerRandomMessage();
+  assert.equal(ok2, true);
+  const ok3 = await windowObj.mmtAi.triggerRandomMessage();
+  assert.equal(ok3, false, 'must cap unanswered proactive messages at 2 to protect tokens');
+
+  stateA.history.push({ role: 'sensei', text: '抱歉刚才在批改文件，这就上天台来！' });
+  const ok4 = await windowObj.mmtAi.triggerRandomMessage();
+  assert.equal(ok4, true, 'must resume proactive capability once Sensei replies');
+
+  // 测试收尾关闭定时器，避免阻塞 node:test 退出
+  randomChk.checked = false;
+  randomChk.onchange();
+  assert.equal(windowObj.mmtAi.settings.randomMsgEnabled, false);
 });

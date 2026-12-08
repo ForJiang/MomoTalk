@@ -651,6 +651,7 @@
       html.mmt-dark #mmt-ollama-overlay .mmt-olog{background:#151518 !important;border-color:#2e2e35 !important;color:#c8c8d4 !important;}
       html.mmt-dark #mmt-ollama-overlay .mmt-ochip{background:#28282e !important;border-color:#3a3a44 !important;color:#e6e6ee !important;}
       html.mmt-dark #mmt-ollama-overlay .mmt-ochip.active{background:#d46880 !important;border-color:#d46880 !important;color:#fff !important;}
+      html.mmt-dark #mmt-ollama-overlay .mmt-omirror{background:#28282e !important;border-color:#3a3a44 !important;color:#e6e6ee !important;}
       html.mmt-dark #mmt-ollama-overlay .mmt-obtn.ghost{background:#28282e !important;border-color:#3a3a44 !important;color:#dcdce4 !important;}
       html.mmt-dark #mmt-donate-overlay > div > div:last-child,html.mmt-dark #mmt-wechat-qr-overlay > div > div:last-child{border-top-color:#2e2e35 !important;}
       html.mmt-dark #mmt-donate-overlay .mmt-donate-done,html.mmt-dark #mmt-wechat-qr-overlay .mmt-wxqr-done,
@@ -979,6 +980,10 @@
     });
 
     let dragDepth = 0;
+    window.__mmtResetDrag = () => {
+      dragDepth = 0;
+      document.body.classList.remove('mmt-dragging');
+    };
     document.addEventListener('dragenter', (e) => {
       if (e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files')) {
         dragDepth++;
@@ -1134,10 +1139,10 @@
         <div class="g-tip">API Key 保存在本机并经系统钥匙串加密，不会明文落盘。</div>
       </div>
       <div class="g-card">
-        <div class="g-title">本地模型配置（目前暂仅支持 Ollama）</div>
-        <div class="g-step"><span class="g-num">1</span><span><b>一键检测与内置安装</b>：进入 <b>更多 → 通用设置 → 连接</b> 点击<b>「拉取」</b>，桌面端会自动检测本机是否已安装 Ollama 与本地模型：若已有模型则默认直接选用；若尚未安装，可在弹窗中填写模型名（留空默认 <code>qwen2.5:7b</code>），校验模型存在后自动安装 Ollama、拉取模型并完成本地聊天配置。</span></div>
-        <div class="g-step"><span class="g-num">2</span><span><b>内置官方安装命令</b>：<br>• Windows（PowerShell）：<code>irm https://ollama.com/install.ps1 | iex</code><br>• macOS（终端）：<code>curl -fsSL https://ollama.com/install.sh | sh</code><br>• 官网手动下载：<a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">https://ollama.com/download</a></span></div>
-        <div class="g-step"><span class="g-num">3</span><span><b>常用模型参考</b>：默认聊天模型 <code>qwen2.5:7b</code>、轻量模型 <code>qwen2.5:1.5b</code>、图片识别模型 <code>qwen2.5vl:3b</code>（终端可执行 <code>ollama list</code> 查看本地模型）。</span></div>
+        <div class="g-title">本地模型配置（目前暂仅支持 Ollama · 已内置中国镜像加速）</div>
+        <div class="g-step"><span class="g-num">1</span><span><b>一键检测与国内镜像安装</b>：进入 <b>更多 → 通用设置 → 连接</b> 点击<b>「拉取」</b>，默认勾选<b>中国大陆镜像加速</b>：未安装 Ollama 时自动走国内代理镜像（<code>gh-proxy.org</code>）下载安装包；拉取模型自动映射阿里云魔搭社区 <b>ModelScope</b> 高速单文件源（支持 <code>qwen2.5:7b</code>、<code>qwen2.5:1.5b</code>、<code>qwen3:4b</code>、<code>qwen2.5vl:3b</code> 等），失败时自动回退官方源。</span></div>
+        <div class="g-step"><span class="g-num">2</span><span><b>国内加速 / 官方安装命令参考</b>：<br>• Windows（国内镜像 PowerShell）：<code>$env:OLLAMA_DOWNLOAD_URL='https://gh-proxy.org/https://github.com/ollama/ollama/releases/latest/download'; irm 'https://gh-proxy.org/https://github.com/ollama/ollama/releases/latest/download/install.ps1' | iex</code><br>• 官方备用（Win / Mac）：<code>irm https://ollama.com/install.ps1 | iex</code> / <code>curl -fsSL https://ollama.com/install.sh | sh</code></span></div>
+        <div class="g-step"><span class="g-num">3</span><span><b>常用 ModelScope 国内拉取示例</b>：<br>• 推荐聊天：<code>ollama pull modelscope.cn/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M</code><br>• 轻量聊天：<code>ollama pull modelscope.cn/Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M</code><br>• 图片识别：<code>ollama pull modelscope.cn/unsloth/Qwen2.5-VL-3B-Instruct-GGUF:Q4_K_M</code></span></div>
         <div class="g-tip"><b>提示：</b>本地模型对话功能安卓版本暂时无法使用。安卓用户请在「通用设置 → 连接」填写 DeepSeek / OpenAI 等云端 API。</div>
       </div>
       <div class="g-card">
@@ -1159,9 +1164,9 @@
         <div class="g-step"><span class="g-num">3</span><span><b>長按/右鍵氣泡</b>可編輯、拆分或合併訊息；<b>長按聯絡人</b>可管理未讀數與會話。</span></div>
       </div>
       <div class="g-card">
-        <div class="g-title">本地模型設定（目前暫僅支援 Ollama）</div>
-        <div class="g-step"><span class="g-num">1</span><span><b>一鍵偵測與內建安裝</b>：於 <b>更多 → 一般設定 → 連線</b> 點擊<b>「拉取」</b>，桌面版會自動偵測本機 Ollama 與既有模型；尚未安裝時可輸入模型名稱（留空預設 <code>qwen2.5:7b</code>），驗證存在後自動安裝、拉取並完成設定。</span></div>
-        <div class="g-step"><span class="g-num">2</span><span><b>內建安裝指令</b>：Windows <code>irm https://ollama.com/install.ps1 | iex</code>；macOS <code>curl -fsSL https://ollama.com/install.sh | sh</code>。</span></div>
+        <div class="g-title">本地模型設定（目前暫僅支援 Ollama · 內建中國鏡像加速）</div>
+        <div class="g-step"><span class="g-num">1</span><span><b>一鍵偵測與鏡像安裝</b>：於 <b>更多 → 一般設定 → 連線</b> 點擊<b>「拉取」</b>，預設啟用中國大陸鏡像（安裝包走 <code>gh-proxy.org</code>，模型走魔搭 <b>ModelScope</b> 單檔 GGUF 加速源，支援 <code>qwen2.5:7b</code>、<code>qwen2.5:1.5b</code>、<code>qwen3:4b</code> 等，失敗自動回退官方源）。</span></div>
+        <div class="g-step"><span class="g-num">2</span><span><b>ModelScope 常用拉取指令</b>：<code>ollama pull modelscope.cn/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M</code>；官方備用：Win <code>irm https://ollama.com/install.ps1 | iex</code> / Mac <code>curl -fsSL https://ollama.com/install.sh | sh</code>。</span></div>
         <div class="g-tip"><b>提示：</b>本地模型對話功能安卓版本暫時無法使用。Android 請於一般設定填寫雲端 OpenAI 相容 API。</div>
       </div>
       <div class="g-card">
@@ -1176,9 +1181,9 @@
         <div class="g-step"><span class="g-num">3</span><span><b>Long-press or right-click</b> a bubble to edit, split, or merge boxes; long-press a contact to manage unread counts or clear history.</span></div>
       </div>
       <div class="g-card">
-        <div class="g-title">Local Models (Ollama Supported Currently)</div>
-        <div class="g-step"><span class="g-num">1</span><span><b>One-Click Detect & Install</b>: Open <b>More → General → Connection</b> and click <b>Fetch</b>. Desktop builds automatically check Ollama and existing local models, or let you install Ollama and pull a verified model (default <code>qwen2.5:7b</code>) automatically.</span></div>
-        <div class="g-step"><span class="g-num">2</span><span><b>Built-in Install Commands</b>: Windows PowerShell <code>irm https://ollama.com/install.ps1 | iex</code>; macOS Terminal <code>curl -fsSL https://ollama.com/install.sh | sh</code>.</span></div>
+        <div class="g-title">Local Models (Ollama · China Mirror Acceleration Supported)</div>
+        <div class="g-step"><span class="g-num">1</span><span><b>One-Click Detect & Mirror Install</b>: Open <b>More → General → Connection</b> and click <b>Fetch</b>. China mirror acceleration (<code>gh-proxy.org</code> installer mirror + <b>ModelScope</b> GGUF pulls with automatic official fallback) is enabled by default for fast downloads in mainland China.</span></div>
+        <div class="g-step"><span class="g-num">2</span><span><b>Mirrored & Official Pull Commands</b>: Pulling <code>qwen2.5:7b</code> maps to ModelScope <code>ollama pull modelscope.cn/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M</code>; Official Windows <code>irm https://ollama.com/install.ps1 | iex</code>; macOS <code>curl -fsSL https://ollama.com/install.sh | sh</code>.</span></div>
         <div class="g-tip"><b>Note:</b> Local model chat is currently unavailable on Android. Android users can configure any cloud OpenAI-compatible API (DeepSeek, OpenAI, etc.).</div>
       </div>
       <div class="g-card">
@@ -1193,9 +1198,9 @@
         <div class="g-step"><span class="g-num">3</span><span>吹き出しを<b>長押し／右クリック</b>すると編集・分割・統合が可能。連打や再生成は生徒アイコンをクリックしてください。</span></div>
       </div>
       <div class="g-card">
-        <div class="g-title">ローカルモデル設定（現在は Ollama のみ対応）</div>
-        <div class="g-step"><span class="g-num">1</span><span><b>ワンクリック検出・導入</b>：<b>その他 → 一般設定 → 接続</b> で「取得」を押すと Ollama と導入済みモデルを自動検出します。未導入の場合はモデル名（空欄なら既定 <code>qwen2.5:7b</code>）を確認のうえ自動で導入・設定します。</span></div>
-        <div class="g-step"><span class="g-num">2</span><span><b>組み込み導入コマンド</b>：Windows <code>irm https://ollama.com/install.ps1 | iex</code>／macOS <code>curl -fsSL https://ollama.com/install.sh | sh</code>。</span></div>
+        <div class="g-title">ローカルモデル設定（Ollama · 中国ミラー高速化対応）</div>
+        <div class="g-step"><span class="g-num">1</span><span><b>ワンクリック検出・ミラー導入</b>：<b>その他 → 一般設定 → 接続</b> で「取得」を押すと、中国本土向けミラー（<code>gh-proxy.org</code> + <b>ModelScope</b> GGUF、失敗時は公式へ自動フォールバック）を使って高速導入できます。</span></div>
+        <div class="g-step"><span class="g-num">2</span><span><b>ミラー／公式コマンド</b>：既定 <code>qwen2.5:7b</code> は <code>ollama pull modelscope.cn/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M</code> にマップ／公式 Win <code>irm https://ollama.com/install.ps1 | iex</code>／Mac <code>curl -fsSL https://ollama.com/install.sh | sh</code>。</span></div>
         <div class="g-tip"><b>ご注意：</b>ローカルモデル対話機能は Android 版では現在ご利用いただけません。Android ではクラウド OpenAI 互換 API をご利用ください。</div>
       </div>
       <div class="g-card">
@@ -1330,10 +1335,10 @@
     (hint && hint.parentElement ? hint.parentElement : anchor.parentElement).insertBefore(guide, anchor);
   }
 
-  // ── 页面状态桥：供语音/AI 扩展读写会话（适配 v8 复合 chatId -> entry.studentId）──
-  window.__mmtChatState = function () {
+  // ── 页面状态桥：供语音/AI 扩展读写会话（适配 v8 复合 chatId -> entry.studentId，支持按指定 chatId 读取任意已添加学生上下文）──
+  window.__mmtChatState = function (overrideChatId) {
     try {
-      const sid = currentStudentId;
+      const sid = overrideChatId != null ? overrideChatId : currentStudentId;
       const { stuId, stu } = resolveEntryAndStudent(sid);
       // 把一个 box 展开为扁平消息列表(text/image/emoji/reply/story/narration)
       const flattenBox = (box) => (box.items || []).map((it) => {
@@ -1349,7 +1354,36 @@
           rawUrl: it.type === 'image' ? String(it.src || '') : '',
         };
       });
-      const flat = (arr) => (arr || []).reduce((out, b) => out.concat(flattenBox(b)), []);
+      const countFlat = (arr) => {
+        if (!Array.isArray(arr)) return 0;
+        let total = 0;
+        for (let i = 0; i < arr.length; i++) {
+          const items = arr[i] && arr[i].items;
+          if (items) total += items.length;
+        }
+        return total;
+      };
+      const flatAll = (arr) => {
+        if (!Array.isArray(arr)) return [];
+        const out = [];
+        for (let i = 0; i < arr.length; i++) {
+          const items = flattenBox(arr[i]);
+          for (let j = 0; j < items.length; j++) out.push(items[j]);
+        }
+        return out;
+      };
+      const flatTail = (arr, limit) => {
+        if (!Array.isArray(arr) || limit <= 0) return [];
+        const rev = [];
+        for (let i = arr.length - 1; i >= 0 && rev.length < limit; i--) {
+          const items = flattenBox(arr[i]);
+          for (let j = items.length - 1; j >= 0 && rev.length < limit; j--) {
+            rev.push(items[j]);
+          }
+        }
+        rev.reverse();
+        return rev;
+      };
       return {
         id: sid,
         studentId: Number.isFinite(stuId) ? stuId : null,
@@ -1357,9 +1391,9 @@
         nameCn: stu ? cnNameOf(stu) : '',
         baseNameCn: stu ? baseCnNameOf(stu) : '',
         role: currentRole,
-        count: flat(chats[sid]).length,
-        older: (from, to) => flat(chats[sid]).slice(from, to),
-        history: flat(chats[sid]).slice(-40),
+        count: countFlat(chats[sid]),
+        older: (from, to) => flatAll(chats[sid]).slice(from, to),
+        history: flatTail(chats[sid], 40),
         pushStudent(text, targetChatId) {
           const targetSid = targetChatId != null ? targetChatId : sid;
           if (!targetSid) return;
@@ -1495,7 +1529,13 @@
       if (typeof libraryReady !== 'undefined' && libraryReady) {
         try { pruneHiddenTestStudents(); applyLocaleNames(); } catch {}
       }
-      return orig.apply(this, arguments);
+      const res = orig.apply(this, arguments);
+      try {
+        if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('mmt:contacts-updated'));
+        }
+      } catch {}
+      return res;
     };
     window.renderContactList.__mmtLocaleHook = true;
   }

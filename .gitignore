@@ -4,3 +4,4 @@ dist/
 *.log
 .tmp/
 build/voice/
+tools/bench/latest.json

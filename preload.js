@@ -41,7 +41,7 @@ contextBridge.exposeInMainWorld('mmtSafe', {
 
 contextBridge.exposeInMainWorld('mmtOllama', {
   inspect: (baseUrl) => ipcRenderer.invoke('mmt-ollama:inspect', { baseUrl }),
-  checkModel: (model) => ipcRenderer.invoke('mmt-ollama:check-model', { model }),
+  checkModel: (model, opts) => ipcRenderer.invoke('mmt-ollama:check-model', { model, ...(opts || {}) }),
   installAndPull: (opts) => ipcRenderer.invoke('mmt-ollama:install-and-pull', opts || {}),
   onProgress: (cb) => {
     if (typeof cb !== 'function') return () => {};
@@ -49,4 +49,15 @@ contextBridge.exposeInMainWorld('mmtOllama', {
     ipcRenderer.on('mmt-ollama:progress', fn);
     return () => ipcRenderer.removeListener('mmt-ollama:progress', fn);
   },
+});
+
+contextBridge.exposeInMainWorld('mmtCafe', {
+  getStatus: () => ipcRenderer.invoke('mmt-cafe:get-status'),
+  selectPackDir: () => ipcRenderer.invoke('mmt-cafe:select-pack-dir'),
+  prepareModelsDir: (opts) => ipcRenderer.invoke('mmt-cafe:prepare-models-dir', opts || {}),
+  openPackDir: () => ipcRenderer.invoke('mmt-cafe:open-pack-dir'),
+  importModelFiles: (opts) => ipcRenderer.invoke('mmt-cafe:import-model-files', opts || {}),
+  clearPackDir: () => ipcRenderer.invoke('mmt-cafe:clear-pack-dir'),
+  setDismissedGuide: (flag) => ipcRenderer.invoke('mmt-cafe:set-dismissed-guide', !!flag),
+  setLayoutMode: (mode) => ipcRenderer.invoke('mmt-cafe:set-layout-mode', String(mode || 'chat')),
 });

@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
+  <title>MomoTalk 3D Cafe</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --glass: rgba(255, 255, 255, 0.92);
+      --glass-soft: rgba(255, 255, 255, 0.82);
+      --border: rgba(56, 130, 196, 0.24);
+      --text: #1e293b;
+      --muted: #64748b;
+      --pink: #e56d84;
+      --pink-deep: #d4526d;
+      --blue: #0284c7;
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+    }
+    html.cafe-dark {
+      --glass: rgba(26, 27, 36, 0.92);
+      --glass-soft: rgba(26, 27, 36, 0.82);
+      --border: rgba(148, 163, 184, 0.22);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+      font-size: 13px; color: var(--text); user-select: none;
+    }
+    .cafe-shell { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
+    #cafe-canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+    #cafe-canvas:active { cursor: grabbing; }
+    #cafe-canvas.mode-edit { cursor: crosshair; }
+    #cafe-canvas.dragging-furn { cursor: grabbing !important; }
+
+    #overlay-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 4; }
+    .speech-bubble {
+      position: absolute; transform: translate(-50%, -100%);
+      max-width: 220px; padding: 6px 11px; border-radius: 12px;
+      background: #ffffff; color: #1e293b; border: 1.5px solid #f9a8d4;
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.16);
+      font-size: 12px; font-weight: 600; line-height: 1.35; text-align: center;
+      display: none; word-break: break-word;
+    }
+    .heart-float {
+      position: absolute; color: #ec4899; font-size: 17px; font-weight: 700;
+      animation: floatHeart 1.05s ease-out forwards; pointer-events: none;
+      text-shadow: 0 2px 6px rgba(236,72,153,.3);
+    }
+    @keyframes floatHeart {
+      0% { opacity: 0; transform: translate(-50%, 0) scale(0.7); }
+      20% { opacity: 1; transform: translate(-50%, -10px) scale(1.1); }
+      100% { opacity: 0; transform: translate(-50%, -48px) scale(0.9); }
+    }
+
+    /* Top Bar */
+    .top-bar {
+      position: absolute; top: 10px; left: 10px; right: 10px; z-index: 12;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 7px 12px; border-radius: 14px; background: var(--glass);
+      border: 1px solid var(--border); box-shadow: var(--shadow); backdrop-filter: blur(8px);
+      flex-wrap: wrap;
+    }
+    .tb-left, .tb-right { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .cafe-title { font-weight: 700; font-size: 14px; color: var(--pink-deep); }
+    .pack-pill {
+      padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .pack-pill.starter { background: rgba(245, 158, 11, 0.14); color: #b45309; border: 1px solid rgba(245,158,11,.35); }
+    .pack-pill.ext { background: rgba(16, 185, 129, 0.14); color: #047857; border: 1px solid rgba(16,185,129,.35); }
+    html.cafe-dark .pack-pill.starter { color: #fbbf24; }
+    html.cafe-dark .pack-pill.ext { color: #34d399; }
+
+    .tb-btn {
+      padding: 5px 11px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--glass-soft); color: var(--text); font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: background-color 0.14s, color 0.14s, border-color 0.14s;
+    }
+    .tb-btn:hover { border-color: var(--pink); }
+    .tb-btn.active { background: var(--pink); color: #ffffff; border-color: var(--pink); }
+    .tb-btn.close-btn { background: rgba(229, 109, 132, 0.12); color: var(--pink-deep); border-color: rgba(229,109,132,0.35); }
+
+    /* Bottom Action Card */
+    #quick-action-bar {
+      position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 12;
+      max-width: calc(100vw - 28px);
+    }
+    .action-pill-card {
+      background: var(--glass); border: 1px solid var(--border); border-radius: 14px;
+      padding: 9px 14px; box-shadow: var(--shadow); backdrop-filter: blur(8px);
+      display: flex; flex-direction: column; gap: 7px; align-items: center;
+    }
+    .ap-head { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+    .ap-sub { font-size: 11px; color: var(--muted); }
+    .ap-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+    .ap-btn {
+      padding: 5px 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--glass-soft); color: var(--text); font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: background-color 0.14s, border-color 0.14s;
+    }
+    .ap-btn.primary { background: var(--pink); color: #fff; border-color: var(--pink); }
+    .ap-btn.exclusive-btn {
+      background: linear-gradient(135deg, #f472b6, #8b5cf6);
+      color: #fff;
+      border-color: rgba(139, 92, 246, 0.55);
+    }
+    .ap-btn.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+    .ap-btn.danger { background: #ef4444; color: #fff; border-color: #ef4444; }
+
+    /* Right Drawer */
+    #right-drawer {
+      position: absolute; top: 64px; right: 10px; bottom: 14px; width: 300px; z-index: 13;
+      background: var(--glass); border: 1px solid var(--border); border-radius: 14px;
+      box-shadow: var(--shadow); backdrop-filter: blur(10px);
+      display: none; flex-direction: column; overflow: hidden;
+    }
+    #right-drawer.open { display: flex; }
+    .drawer-head {
+      padding: 10px 14px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; font-weight: 700;
+    }
+    .drawer-close {
+      border: none; background: transparent; color: var(--muted); font-size: 16px; cursor: pointer;
+    }
+    #drawer-body { padding: 10px 12px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 8px; }
+    .drawer-search {
+      width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--glass-soft); color: var(--text); font-size: 12px;
+    }
+    .preset-bar, .cat-tabs, .mouth-quick-row { display: flex; gap: 5px; flex-wrap: wrap; }
+    .mini-btn, .cat-tab {
+      padding: 4px 8px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--glass-soft); color: var(--text); font-size: 11px; font-weight: 600;
+      cursor: pointer; transition: background-color 0.12s, color 0.12s;
+    }
+    .mini-btn.active, .cat-tab.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+    .mini-btn.primary { background: var(--pink); color: #fff; border-color: var(--pink); }
+    .mini-btn.danger { background: #ef4444; color: #fff; border-color: #ef4444; }
+    .sec-label { font-size: 11px; font-weight: 700; color: var(--muted); margin-top: 4px; }
+    .furn-list, .stu-list, .clip-list, .mmt-link-list { display: flex; flex-direction: column; gap: 5px; }
+    .furn-card {
+      text-align: left; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--glass-soft); color: var(--text); cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .furn-card.active { border-color: var(--pink); background: rgba(229,109,132,0.14); }
+    .fc-main { min-width: 0; flex: 1; }
+    .fc-row-actions { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
+    .fc-name { font-weight: 600; font-size: 12px; }
+    .fc-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .fc-exclusive { font-size: 10.5px; color: #7c3aed; font-weight: 600; margin-top: 3px; }
+    html.cafe-dark .fc-exclusive { color: #c4b5fd; }
+    .drawer-import-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+    .placement-hint {
+      position: fixed; top: 62px; left: 50%; transform: translateX(-50%); z-index: 15;
+      padding: 6px 14px; border-radius: 999px; background: rgba(2, 132, 199, 0.92); color: #fff;
+      font-size: 12px; font-weight: 600; box-shadow: var(--shadow); pointer-events: none;
+      display: none; white-space: nowrap;
+    }
+    .placement-hint.visible { display: block; }
+    .stu-row, .mmt-link-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 6px 8px; border-radius: 9px; border: 1px solid var(--border); background: var(--glass-soft);
+    }
+    .stu-row.in-room { border-color: var(--pink); }
+    .stu-row.selected { border-color: var(--blue); background: rgba(2, 132, 199, 0.12); }
+    .sr-info { min-width: 0; flex: 1; }
+    .sr-name { font-weight: 600; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sr-meta, .ml-model { font-size: 10.5px; color: var(--muted); }
+    .ml-name { font-weight: 600; font-size: 12px; }
+    .roster-cap-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+    .clip-btn {
+      text-align: left; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--glass-soft); color: var(--text); font-size: 11px; cursor: pointer;
+    }
+    .clip-btn.active { background: var(--pink); color: #fff; border-color: var(--pink); }
+    .insp-head { display: flex; justify-content: space-between; align-items: center; }
+    .insp-repair-note {
+      margin: 6px 0; padding: 7px 9px; border-radius: 8px;
+      background: rgba(14, 165, 233, 0.12); color: #0369a1; font-size: 11px; line-height: 1.45;
+    }
+    html.cafe-dark .insp-repair-note { background: rgba(56, 189, 248, 0.16); color: #bae6fd; }
+    .empty-note { color: var(--muted); font-size: 12px; padding: 12px 0; text-align: center; }
+
+    /* Pack Onboarding Modal */
+    #pack-guide-modal {
+      position: fixed; inset: 0; z-index: 40; background: rgba(15, 23, 42, 0.56);
+      display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    #pack-guide-modal.open { display: flex; }
+    .pgm-card {
+      width: 100%; max-width: 470px; background: var(--glass); border: 1px solid var(--border);
+      border-radius: 16px; overflow: hidden; box-shadow: 0 20px 50px rgba(15,23,42,0.32);
+    }
+    .pgm-head {
+      padding: 13px 16px; background: var(--pink); color: #fff;
+      display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 14px;
+    }
+    .pgm-close { border: none; background: transparent; color: #fff; font-size: 16px; cursor: pointer; }
+    .pgm-body { padding: 16px; display: flex; flex-direction: column; gap: 11px; }
+    #pgm-desc { font-size: 12.5px; line-height: 1.6; color: var(--text); }
+    .pgm-actions { display: flex; flex-direction: column; gap: 8px; }
+    .pgm-btn {
+      padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--glass-soft); color: var(--text); font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .pgm-btn.primary { background: var(--pink); color: #fff; border-color: var(--pink); }
+    .pgm-btn.accent { background: var(--blue); color: #fff; border-color: var(--blue); }
+    #pgm-extra-actions { display: none; flex-direction: column; gap: 8px; padding-top: 6px; border-top: 1px dashed var(--border); }
+    .pgm-path-box { font-size: 11.5px; color: var(--muted); word-break: break-all; }
+    .pgm-row-btns, .pgm-remote-wrap { display: flex; gap: 6px; flex-wrap: wrap; }
+    .pgm-remote-wrap input {
+      flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--glass-soft); color: var(--text); font-size: 12px;
+    }
+
+    #loading-screen {
+      position: fixed; inset: 0; z-index: 50; background: linear-gradient(160deg, #dff1ff, #ffeef6);
+      display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; color: #1e293b;
+    }
+    #loading-screen.hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="cafe-shell">
+    <canvas id="cafe-canvas"></canvas>
+    <div id="overlay-layer"></div>
+
+    <div class="top-bar">
+      <div class="tb-left">
+        <span class="cafe-title" id="cafe-title">Schale 3D 咖啡厅</span>
+        <span class="pack-pill starter" id="pack-status-badge" title="点击管理资源包"></span>
+      </div>
+      <div class="tb-right">
+        <button type="button" class="tb-btn active" id="btn-mode-browse">观览互动</button>
+        <button type="button" class="tb-btn" id="btn-mode-edit">装修布置</button>
+        <button type="button" class="tb-btn" id="btn-open-decor">装修目录</button>
+        <button type="button" class="tb-btn" id="btn-open-roster">值班学生</button>
+        <button type="button" class="tb-btn" id="btn-open-pack">资源包</button>
+        <button type="button" class="tb-btn" id="btn-toggle-split">分屏桃信</button>
+        <button type="button" class="tb-btn close-btn" id="btn-close-cafe">返回桃信</button>
+      </div>
+    </div>
+
+    <div id="placement-hint" class="placement-hint"></div>
+    <div id="quick-action-bar"></div>
+
+    <div id="right-drawer">
+      <div class="drawer-head">
+        <span id="drawer-title"></span>
+        <button type="button" class="drawer-close" id="drawer-close-btn">✕</button>
+      </div>
+      <div id="drawer-body"></div>
+    </div>
+
+    <div id="pack-guide-modal">
+      <div class="pgm-card">
+        <div class="pgm-head">
+          <span id="pgm-title"></span>
+          <button type="button" class="pgm-close" id="pgm-close">✕</button>
+        </div>
+        <div class="pgm-body">
+          <div id="pgm-desc"></div>
+          <div class="pgm-actions">
+            <button type="button" class="pgm-btn primary" id="pgm-btn-select"></button>
+            <button type="button" class="pgm-btn accent" id="pgm-btn-prepare"></button>
+            <button type="button" class="pgm-btn" id="pgm-btn-starter"></button>
+          </div>
+          <div id="pgm-extra-actions"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="loading-screen"><span id="loading-text">正在布置咖啡厅场景…</span></div>
+  </div>
+  <script type="module" src="./cafe-engine.js"></script>
+</body>
+</html>

@@ -12,10 +12,15 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 
+const brandManifest = require('./core/brand-manifest');
+const cafePack = require('./core/cafe-pack');
+const ollamaCatalog = require('./core/ollama-catalog');
+const proxyCore = require('./core/proxy');
+
 const WWW_ROOT = path.join(__dirname, 'www');
 const IS_MAC = process.platform === 'darwin';
 const IS_WIN = process.platform === 'win32';
-const VOICE_STUDIO_DIR = process.env.MMT_VOICE_STUDIO_DIR || path.join(require('os').homedir(), '.zcode/workspace/default/voice-studio');
+const VOICE_STUDIO_DIR = process.env.MMT_VOICE_STUDIO_DIR || '';
 const VOICE_SRC = (() => {
   try { return fs.readFileSync(path.join(__dirname, 'voice-extension.js'), 'utf8'); } catch { return ''; }
 })();
@@ -24,6 +29,9 @@ const AI_SRC = (() => {
 })();
 const FEATURES_SRC = (() => {
   try { return fs.readFileSync(path.join(__dirname, 'mmt-features.js'), 'utf8'); } catch { return ''; }
+})();
+const CAFE_SRC = (() => {
+  try { return fs.readFileSync(path.join(__dirname, 'cafe-extension.js'), 'utf8'); } catch { return ''; }
 })();
 const LOCALE_JS = (() => {
   try { return fs.readFileSync(path.join(__dirname, 'mmt-locale.js'), 'utf8'); } catch { return ''; }
@@ -77,6 +85,8 @@ const SHELL = {
     clearDetail: '将删除所有已添加学生与全部聊天记录，且无法恢复。', cancel: '取消', clear: '清空', ok: '好',
     exportImg: '导出聊天长图…', needChat: '请先打开一个聊天再导出', savedTo: '已保存到',
     backup: '备份数据（选择位置）', deployGuide: '新电脑部署指南', backupDone: '备份完成',
+    cafeSelectPack: '选择 3D 咖啡厅外置资源包目录', cafeSelectBase: '选择创建 BA/models 的父目录',
+    cafeImportStudents: '选择要导入的学生模型 (.glb)', cafeImportFurniture: '选择要导入的家具模型 (.glb)',
   },
   'zh-TW': {
     about: '關於 MomoTalk', hide: '隱藏 MomoTalk', hideOthers: '隱藏其他', showAll: '全部顯示',
@@ -90,6 +100,8 @@ const SHELL = {
     clearDetail: '將刪除所有已新增學生與全部聊天紀錄，且無法復原。', cancel: '取消', clear: '清空', ok: '好',
     exportImg: '匯出聊天長圖…', needChat: '請先開啟一個聊天再匯出', savedTo: '已儲存到',
     backup: '備份資料（選擇位置）', deployGuide: '新電腦部署指南', backupDone: '備份完成',
+    cafeSelectPack: '選擇 3D 咖啡廳外置資源包目錄', cafeSelectBase: '選擇建立 BA/models 的上層目錄',
+    cafeImportStudents: '選擇要匯入的學生模型 (.glb)', cafeImportFurniture: '選擇要匯入的家具模型 (.glb)',
   },
   en: {
     about: 'About MomoTalk', hide: 'Hide MomoTalk', hideOthers: 'Hide Others', showAll: 'Show All',
@@ -105,6 +117,8 @@ const SHELL = {
     cancel: 'Cancel', clear: 'Clear', ok: 'OK',
     exportImg: 'Export Chat as Image…', needChat: 'Open a chat first to export', savedTo: 'Saved to',
     backup: 'Back Up Data (Choose Location)', deployGuide: 'Deployment Guide', backupDone: 'Backup complete',
+    cafeSelectPack: 'Select 3D Cafe Resource Pack Folder', cafeSelectBase: 'Select Parent Folder to Create BA/models',
+    cafeImportStudents: 'Select Student Models to Import (.glb)', cafeImportFurniture: 'Select Furniture Models to Import (.glb)',
   },
   ja: {
     about: 'MomoTalkについて', hide: 'MomoTalkを隠す', hideOthers: 'ほかを隠す', showAll: 'すべてを表示',
@@ -121,61 +135,123 @@ const SHELL = {
     cancel: 'キャンセル', clear: '消去', ok: 'OK',
     exportImg: 'チャットを長画像で書き出す…', needChat: '先にチャットを開いてください', savedTo: '保存先：',
     backup: 'データをバックアップ（保存先を選択）', deployGuide: '新PCセットアップガイド', backupDone: 'バックアップ完了',
+    cafeSelectPack: '3D カフェ外部リソースフォルダを選択', cafeSelectBase: 'BA/models を作成する親フォルダを選択',
+    cafeImportStudents: 'インポートする生徒モデル (.glb) を選択', cafeImportFurniture: 'インポートする家具モデル (.glb) を選択',
   },
 };
 const LANG_NAMES = { 'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English', ja: '日本語' };
 
-const FJ_BRAND = {
-  name: 'ForJiang',
-  avatar: BASE + '/__fj/avatar.jpg',
-  url: 'https://forjiang.github.io',
-  version: 'ForJiang · v' + app.getVersion(),
-  contact: {
-    email: 'jianghaoda.1@outlook.com',
-    site: 'https://forjiang.github.io',
-    bilibili: 'https://b23.tv/edD6tm9',
-  },
-  contributors: [
-    {
-      id: 'shiroya',
-      name: '星野白夜',
-      avatar: BASE + '/__fj/shiroya-avatar.jpg',
-      contact: {
-        site: 'https://hoshinoshiroya.uk',
-        github: 'https://github.com/hoshinohatsuka',
-        wechatQr: BASE + '/__fj/shiroya-wechat.jpg',
-      },
-    },
-  ],
-};
+const FJ_BRAND = brandManifest.createFjBrand(BASE, 'ForJiang · v' + app.getVersion());
+const FJ_ASSETS = brandManifest.FJ_ASSETS;
+const MIME = brandManifest.MIME_TYPES;
 
-const FJ_ASSETS = {
-  '/__fj/avatar.jpg': { rel: ['build', 'forjiang-avatar.jpg'], mime: 'image/jpeg' },
-  '/__fj/forjiang-donate-wechat.jpg': { rel: ['build', 'forjiang-donate-wechat.jpg'], mime: 'image/jpeg' },
-  '/__fj/shiroya-avatar.jpg': { rel: ['build', 'contributors', 'shiroya', 'avatar.jpg'], mime: 'image/jpeg' },
-  '/__fj/shiroya-wechat.jpg': { rel: ['build', 'contributors', 'shiroya', 'wechat-qr.jpg'], mime: 'image/jpeg' },
-  '/__fj/shiroya-donate-alipay.jpg': { rel: ['build', 'contributors', 'shiroya', 'donate-alipay.jpg'], mime: 'image/jpeg' },
-  '/__fj/shiroya-donate-wechat.png': { rel: ['build', 'contributors', 'shiroya', 'donate-wechat.png'], mime: 'image/png' },
-};
+const {
+  CAFE_PACK_EXTS,
+  isDirSync,
+  isFileSync,
+  hasStructuredPackMarkers,
+  hasAnyGlbRecursive,
+  isValidCafePackDir,
+  resolveCandidatePackRoot,
+  initPackDirectory,
+  safeResolvePackFile,
+  makeSafeModelSlug,
+  looksLikeFurnitureEntry,
+  scanCafePack,
+  scanCafePackAsync,
+  invalidateCafePackCache,
+} = cafePack;
 
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.svg': 'image/svg+xml',
-  '.ico': 'image/x-icon',
-  '.mp3': 'audio/mpeg',
-  '.mp4': 'video/mp4',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2',
-};
+function cafeConfigFile() {
+  return path.join(app.getPath('userData'), 'cafe-config.json');
+}
+
+function loadCafeConfig() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(cafeConfigFile(), 'utf8'));
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveCafeConfig(patch) {
+  const cur = loadCafeConfig();
+  const next = { ...cur, ...(patch || {}) };
+  try {
+    fs.mkdirSync(path.dirname(cafeConfigFile()), { recursive: true });
+    fs.writeFileSync(cafeConfigFile(), JSON.stringify(next, null, 2), 'utf8');
+  } catch {}
+  return next;
+}
+
+function defaultNewModelsDir() {
+  const candidates = [
+    path.join(app.getPath('documents'), 'MomoTalk'),
+    path.dirname(app.getPath('exe')),
+  ];
+  for (const base of candidates) {
+    try {
+      const target = path.join(base, 'BA', 'models');
+      if (isDirSync(target)) return target;
+      fs.accessSync(base, fs.constants.W_OK);
+      return target;
+    } catch {}
+  }
+  return path.join(app.getPath('documents'), 'MomoTalk', 'BA', 'models');
+}
+
+function prepareModelsDir(customBaseDir, persist = true) {
+  let target = String(customBaseDir || '').trim();
+  if (!target) {
+    target = defaultNewModelsDir();
+  } else {
+    target = path.resolve(target);
+    const b1 = path.basename(target).toLowerCase();
+    const b2 = path.basename(path.dirname(target)).toLowerCase();
+    if (b1 === 'models' && b2 === 'ba') {
+      // already .../BA/models
+    } else if (b1 === 'ba') {
+      target = path.join(target, 'models');
+    } else if (!isFileSync(path.join(target, 'pack.json')) && !isDirSync(path.join(target, 'all-animation'))) {
+      target = path.join(target, 'BA', 'models');
+    }
+  }
+  const out = initPackDirectory(target);
+  if (persist) saveCafeConfig({ packDir: out.packDir });
+  return out;
+}
+
+function resolveActiveCafePack() {
+  const cfg = loadCafeConfig();
+  const envDir = process.env.MMT_CAFE_PACK_DIR ? resolveCandidatePackRoot(process.env.MMT_CAFE_PACK_DIR) : '';
+  if (envDir) {
+    return { state: 'external-ready', packDir: envDir, configuredDir: envDir, dismissedGuide: !!cfg.dismissedGuide };
+  }
+  if (cfg.packDir) {
+    const resolved = resolveCandidatePackRoot(cfg.packDir);
+    if (resolved) {
+      return { state: 'external-ready', packDir: resolved, configuredDir: cfg.packDir, dismissedGuide: !!cfg.dismissedGuide };
+    }
+    return { state: 'missing', packDir: '', configuredDir: cfg.packDir, dismissedGuide: !!cfg.dismissedGuide };
+  }
+  return { state: 'starter-only', packDir: '', configuredDir: '', dismissedGuide: !!cfg.dismissedGuide };
+}
+
+async function getCafeStatusPayloadAsync() {
+  const act = resolveActiveCafePack();
+  const scan = act.packDir ? await scanCafePackAsync(act.packDir) : { counts: { students: 0, furniture: 0 } };
+  return {
+    isDesktop: true,
+    state: act.state,
+    packDir: act.packDir,
+    configuredDir: act.configuredDir,
+    packBaseUrl: act.packDir ? (BASE + '/ba-pack') : '',
+    defaultModelsDir: defaultNewModelsDir(),
+    dismissedGuide: !!act.dismissedGuide,
+    counts: scan.counts,
+  };
+}
 
 // 页面顶栏拖拽移动窗口 + 给 macOS 红绿灯让位
 const FRAME_CSS = `
@@ -195,6 +271,7 @@ const FRAME_CSS = `
 function startStaticServer() {
   let cachedHtmlMtime = 0;
   let cachedHtmlRaw = null;
+  const rootIndexHtml = path.join(WWW_ROOT, 'index.html');
   const userImgRe = /^[A-Za-z0-9._-]+\.(png|jpe?g|gif|webp)$/i;
   return new Promise((resolve, reject) => {
     const server = http.createServer(async (req, res) => {
@@ -229,7 +306,13 @@ function startStaticServer() {
           for (const fp of [pd, fallback]) {
             try {
               const st = await fsp.stat(fp);
-              if (st.isFile()) { res.writeHead(200, { 'Content-Type': 'application/pdf' }); fs.createReadStream(fp).pipe(res); return; }
+              if (st.isFile()) {
+                res.writeHead(200, { 'Content-Type': 'application/pdf' });
+                const s = fs.createReadStream(fp);
+                s.on('error', () => { try { res.end(); } catch {} });
+                s.pipe(res);
+                return;
+              }
             } catch {}
           }
           res.writeHead(404); res.end('Not Found'); return;
@@ -240,10 +323,60 @@ function startStaticServer() {
           for (const fp of [p, fallback]) {
             try {
               const st = await fsp.stat(fp);
-              if (st.isFile()) { res.writeHead(200, { 'Content-Type': 'application/octet-stream' }); fs.createReadStream(fp).pipe(res); return; }
+              if (st.isFile()) {
+                res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+                const s = fs.createReadStream(fp);
+                s.on('error', () => { try { res.end(); } catch {} });
+                s.pipe(res);
+                return;
+              }
             } catch {}
           }
           res.writeHead(404); res.end('Not Found'); return;
+        }
+        if (urlPath.startsWith('/ba-pack/')) {
+          const act = resolveActiveCafePack();
+          if (!act.packDir) {
+            res.writeHead(404); res.end('External Cafe Pack Not Mounted'); return;
+          }
+          const relPackPath = urlPath.slice('/ba-pack/'.length);
+          if (relPackPath === '__scan.json') {
+            const scan = await scanCafePackAsync(act.packDir);
+            const buf = Buffer.from(JSON.stringify({
+              version: 2,
+              state: act.state,
+              counts: scan.counts,
+              pack: scan.pack || null,
+              students: scan.students,
+              furniture: scan.furniture,
+              byMmtId: (scan.studentMap && scan.studentMap.byMmtId) || {},
+              byNameCn: (scan.studentMap && scan.studentMap.byNameCn) || {},
+              interactions: scan.interactions || null,
+            }), 'utf8');
+            res.writeHead(200, { 'Content-Type': MIME['.json'], 'Content-Length': String(buf.length), 'Cache-Control': 'no-store' });
+            res.end(buf);
+            return;
+          }
+          const resolved = safeResolvePackFile(act.packDir, relPackPath);
+          if (!resolved.ok) {
+            res.writeHead(resolved.reason === 'not_found' ? 404 : 403);
+            res.end(resolved.reason === 'not_found' ? 'Not Found' : 'Forbidden');
+            return;
+          }
+          try {
+            const st = await fsp.stat(resolved.filePath);
+            res.writeHead(200, {
+              'Content-Type': MIME[resolved.ext] || 'application/octet-stream',
+              'Content-Length': String(st.size),
+              'Cache-Control': 'public, max-age=3600',
+            });
+            const s = fs.createReadStream(resolved.filePath);
+            s.on('error', () => { try { res.end(); } catch {} });
+            s.pipe(res);
+          } catch {
+            res.writeHead(404); res.end('Not Found');
+          }
+          return;
         }
         if (urlPath.startsWith('/__fj/')) {
           const hit = Object.prototype.hasOwnProperty.call(FJ_ASSETS, urlPath) ? FJ_ASSETS[urlPath] : null;
@@ -267,7 +400,7 @@ function startStaticServer() {
           const st = await fsp.stat(filePath);
           if (st.isDirectory()) filePath = path.join(filePath, 'index.html');
         } catch {}
-        if (filePath.endsWith('index.html')) {
+        if (filePath === rootIndexHtml) {
           try {
             const st = await fsp.stat(filePath);
             if (!cachedHtmlRaw || st.mtimeMs !== cachedHtmlMtime) {
@@ -298,15 +431,21 @@ function startStaticServer() {
         res.end('Internal Error');
       }
     });
-    // 固定端口（被占则递增）：localStorage 按源隔离，端口必须稳定；单次监听事件避免 EADDRINUSE 重试累加回调导致返回旧端口
+    // 固定端口 43110：localStorage 按源隔离，端口必须稳定；正式运行时若被占用则拒绝静默漂移，测试/自测允许递增
+    const allowFallback = !GOT_LOCK || SELF_TEST || Boolean(arguments[0] && arguments[0].allowPortFallback);
     let attempt = 0;
     const onError = (e) => {
-      if (e && e.code === 'EADDRINUSE') tryListen();
-      else reject(e);
+      if (e && e.code === 'EADDRINUSE' && allowFallback) tryListen();
+      else {
+        server.removeListener('error', onError);
+        reject(e);
+      }
     };
     server.on('error', onError);
     server.once('listening', () => {
       server.removeListener('error', onError);
+      server.on('error', () => {});
+      activeHttpServer = server;
       servingPort = server.address().port;
       resolve(servingPort);
     });
@@ -320,6 +459,19 @@ function startStaticServer() {
       server.listen(fixedPort, '127.0.0.1');
     };
     tryListen();
+  });
+}
+
+let activeHttpServer = null;
+function stopStaticServer() {
+  return new Promise((resolve) => {
+    if (activeHttpServer) {
+      const s = activeHttpServer;
+      activeHttpServer = null;
+      s.close(() => resolve());
+    } else {
+      resolve();
+    }
   });
 }
 
@@ -392,11 +544,11 @@ function createWindow(url) {
     } catch {}
   });
 
-  // 页面触发的下载（导出学生数据等）弹系统保存框，让用户选择保存位置
+  // 页面触发的下载（导出学生数据等）使用 Chromium 原生非阻塞保存对话框，不阻塞主进程与静态服
   win.webContents.session.on('will-download', (_e, item) => {
-    const dest = dialog.showSaveDialogSync(win, { defaultPath: item.getFilename() });
-    if (dest) item.setSavePath(dest);
-    else item.cancel(); // 用户取消 → 不落盘
+    if (typeof item.setSaveDialogOptions === 'function') {
+      item.setSaveDialogOptions({ defaultPath: item.getFilename() });
+    }
   });
 
   win.webContents.on('dom-ready', async () => {
@@ -404,6 +556,7 @@ function createWindow(url) {
     if (VOICE_SRC) await win.webContents.executeJavaScript(VOICE_SRC);
     if (AI_SRC) await win.webContents.executeJavaScript(AI_SRC);
     if (FEATURES_SRC) await win.webContents.executeJavaScript(FEATURES_SRC);
+    if (CAFE_SRC) await win.webContents.executeJavaScript(CAFE_SRC);
     // 拖入 .json 文件直接走页面自身的导入管线
     await win.webContents.executeJavaScript(`
       (() => {
@@ -427,9 +580,53 @@ function createWindow(url) {
   });
 
   win.on('close', () => {
-    try { fs.writeFileSync(boundsFile(), JSON.stringify(win.getBounds())); } catch {}
+    try {
+      if (win._mmtCafeMode && win._mmtCafeMode !== 'chat') {
+        saveCafeConfig({ lastCafeBounds: win.getBounds() });
+        if (win._mmtChatBounds) {
+          fs.writeFileSync(boundsFile(), JSON.stringify(win._mmtChatBounds));
+          return;
+        }
+      }
+      fs.writeFileSync(boundsFile(), JSON.stringify(win.getBounds()));
+    } catch {}
   });
   return win;
+}
+
+function setCafeLayoutMode(win, mode) {
+  if (!win || win.isDestroyed()) return { ok: false };
+  const targetMode = (mode === 'cafe' || mode === 'split') ? mode : 'chat';
+  const curMode = win._mmtCafeMode || 'chat';
+  if (targetMode === curMode) return { ok: true, mode: targetMode };
+  try {
+    const curBounds = win.getBounds();
+    if (targetMode === 'cafe' || targetMode === 'split') {
+      if (curMode === 'chat') {
+        win._mmtChatBounds = curBounds;
+      }
+      if (curBounds.width < 920) {
+        const cfg = loadCafeConfig();
+        const wa = screen.getDisplayMatching(curBounds).workArea;
+        const savedCafe = cfg.lastCafeBounds || {};
+        const desiredW = Math.min(wa.width - 40, Math.max(960, Number(savedCafe.width) || 1120));
+        const desiredH = Math.min(wa.height - 40, Math.max(660, Number(savedCafe.height) || 740));
+        const nextX = Math.max(wa.x, Math.min(wa.x + wa.width - desiredW, Math.round(curBounds.x - (desiredW - curBounds.width) / 2)));
+        const nextY = Math.max(wa.y, Math.min(wa.y + wa.height - desiredH, Math.round(curBounds.y - (desiredH - curBounds.height) / 2)));
+        win.setBounds({ x: nextX, y: nextY, width: desiredW, height: desiredH });
+      }
+    } else {
+      saveCafeConfig({ lastCafeBounds: curBounds });
+      if (win._mmtChatBounds) {
+        if (typeof win.isMaximized === 'function' && win.isMaximized()) win.unmaximize();
+        win.setBounds(win._mmtChatBounds);
+      }
+    }
+    win._mmtCafeMode = targetMode;
+    return { ok: true, mode: targetMode };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
 }
 
 function sendToPage(win, code) {
@@ -666,6 +863,7 @@ function switchLocale(loc) {
 }
 
 function startUnreadBadge(win) {
+  if (IS_WIN) return; // Windows 下 app.setBadgeCount 为空操作，彻底省去后台 IPC 轮询
   const tick = async () => {
     try {
       if (!win || win.isDestroyed()) return;
@@ -680,9 +878,16 @@ function startUnreadBadge(win) {
       app.setBadgeCount(Number(unread) || 0);
     } catch {}
   };
-  const timer = setInterval(tick, 5000);
-  win.on('closed', () => clearInterval(timer));
   win.webContents.on('did-finish-load', tick);
+  win.on('focus', tick);
+  win.on('blur', tick);
+}
+if (typeof ipcMain.on === 'function') {
+  ipcMain.on('mmt-shell:unread', (_e, count) => {
+    if (!IS_WIN) {
+      try { app.setBadgeCount(Math.max(0, Number(count) || 0)); } catch {}
+    }
+  });
 }
 
 // 语音桥：主进程代理对本机 VoiceStudio 的请求（渲染进程 sandbox 无跨域限制地使用）
@@ -753,6 +958,153 @@ ipcMain.handle('mmt-shell:set-always-on-top', (e, flag) => {
   return !!flag;
 });
 ipcMain.handle('mmt-data:backup', (e) => { backupAllData(BrowserWindow.fromWebContents(e.sender)); return true; });
+ipcMain.handle('mmt-cafe:get-status', () => getCafeStatusPayloadAsync());
+ipcMain.handle('mmt-cafe:select-pack-dir', async (e) => {
+  const w = BrowserWindow.fromWebContents(e.sender) || BrowserWindow.getAllWindows()[0];
+  const L = SHELL[SHELL_LOCALE] || SHELL['zh-CN'];
+  const { canceled, filePaths } = await dialog.showOpenDialog(w, {
+    title: L.cafeSelectPack,
+    properties: ['openDirectory'],
+  });
+  if (canceled || !filePaths || !filePaths[0]) return { canceled: true, ...(await getCafeStatusPayloadAsync()) };
+  const chosen = filePaths[0];
+  const resolved = resolveCandidatePackRoot(chosen);
+  if (!resolved) {
+    return { ok: false, invalid: true, chosen, ...(await getCafeStatusPayloadAsync()) };
+  }
+  invalidateCafePackCache(resolved);
+  saveCafeConfig({ packDir: resolved });
+  return { ok: true, ...(await getCafeStatusPayloadAsync()) };
+});
+ipcMain.handle('mmt-cafe:prepare-models-dir', async (e, { pickParent, baseDir } = {}) => {
+  let chosenBase = baseDir || '';
+  if (pickParent) {
+    const w = BrowserWindow.fromWebContents(e.sender) || BrowserWindow.getAllWindows()[0];
+    const L = SHELL[SHELL_LOCALE] || SHELL['zh-CN'];
+    const { canceled, filePaths } = await dialog.showOpenDialog(w, {
+      title: L.cafeSelectBase,
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (canceled || !filePaths || !filePaths[0]) return { canceled: true, ...(await getCafeStatusPayloadAsync()) };
+    chosenBase = filePaths[0];
+  }
+  const res = prepareModelsDir(chosenBase, true);
+  return { ...res, ...(await getCafeStatusPayloadAsync()) };
+});
+ipcMain.handle('mmt-cafe:open-pack-dir', async () => {
+  const act = resolveActiveCafePack();
+  const target = act.packDir || prepareModelsDir('', true).packDir;
+  if (target && isDirSync(target)) {
+    await shell.openPath(target);
+    return { ok: true, packDir: target };
+  }
+  return { ok: false };
+});
+ipcMain.handle('mmt-cafe:import-model-files', async (e, { kind } = {}) => {
+  const w = BrowserWindow.fromWebContents(e.sender) || BrowserWindow.getAllWindows()[0];
+  const L = SHELL[SHELL_LOCALE] || SHELL['zh-CN'];
+  const targetKind = kind === 'furniture' ? 'furniture' : 'student';
+  const act = resolveActiveCafePack();
+  let packDir = act.packDir;
+  if (!packDir) {
+    const dirPick = await dialog.showOpenDialog(w, {
+      title: L.cafeSelectBase,
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (dirPick.canceled || !dirPick.filePaths || !dirPick.filePaths[0]) {
+      return { canceled: true, ...(await getCafeStatusPayloadAsync()) };
+    }
+    packDir = resolveCandidatePackRoot(dirPick.filePaths[0]) || path.resolve(dirPick.filePaths[0]);
+    saveCafeConfig({ packDir });
+  }
+  const { canceled, filePaths } = await dialog.showOpenDialog(w, {
+    title: targetKind === 'furniture' ? L.cafeImportFurniture : L.cafeImportStudents,
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: '3D glTF Binary (*.glb)', extensions: ['glb'] }],
+  });
+  if (canceled || !filePaths || !filePaths.length) return { canceled: true, ...(await getCafeStatusPayloadAsync()) };
+  const subRoot = path.join(packDir, targetKind === 'furniture' ? 'cafe' : 'all-animation');
+  fs.mkdirSync(subRoot, { recursive: true });
+  const customFile = path.join(packDir, 'custom-models.json');
+  let customMeta = { students: [], furniture: [] };
+  try {
+    const parsed = JSON.parse(fs.readFileSync(customFile, 'utf8'));
+    if (parsed && typeof parsed === 'object') {
+      customMeta = {
+        students: Array.isArray(parsed.students) ? parsed.students : [],
+        furniture: Array.isArray(parsed.furniture) ? parsed.furniture : [],
+      };
+    }
+  } catch {}
+  const imported = [];
+  for (const srcFile of filePaths) {
+    try {
+      const rawStem = path.basename(srcFile, path.extname(srcFile));
+      const stem = makeSafeModelSlug(rawStem);
+      const dstDir = path.join(subRoot, stem);
+      fs.mkdirSync(dstDir, { recursive: true });
+      const dstFile = path.join(dstDir, stem + '.glb');
+      if (path.resolve(srcFile).toLowerCase() !== path.resolve(dstFile).toLowerCase()) {
+        await fsp.copyFile(srcFile, dstFile);
+      }
+      const bytes = fs.statSync(dstFile).size;
+      const displayLabel = rawStem.replace(/_/g, ' ');
+      if (targetKind === 'furniture') {
+        const entry = {
+          id: stem,
+          file: `cafe/${stem}/${stem}.glb`,
+          bytes,
+          theme: 'custom',
+          themeCn: '自定义导入',
+          category: 'decor',
+          categoryCn: '自定义家具',
+          name: displayLabel,
+          size: [1.0, 0.9, 1.0],
+          gridW: 2,
+          gridD: 2,
+          walkable: false,
+          interactSlots: [{ id: 'admire_0', type: 'admire', offset: [0, 0, 0.8], yaw: Math.PI, socialPair: false, emotes: ['✨', '♪'] }],
+        };
+        const exIdx = customMeta.furniture.findIndex((x) => x.id === stem);
+        if (exIdx >= 0) customMeta.furniture[exIdx] = entry;
+        else customMeta.furniture.push(entry);
+      } else {
+        const entry = {
+          modelId: stem,
+          glb: `all-animation/${stem}/${stem}.glb`,
+          glbMb: Number((bytes / 1048576).toFixed(3)),
+          animationsCount: 0,
+          hasMouthAtlas: true,
+          matched: false,
+          nameCn: displayLabel,
+          nameEn: stem.replace(/_/g, ' '),
+        };
+        const exIdx = customMeta.students.findIndex((x) => x.modelId === stem);
+        if (exIdx >= 0) customMeta.students[exIdx] = entry;
+        else customMeta.students.push(entry);
+      }
+      imported.push(stem);
+    } catch {}
+  }
+  if (imported.length) {
+    try { fs.writeFileSync(customFile, JSON.stringify(customMeta, null, 2), 'utf8'); } catch {}
+    invalidateCafePackCache(packDir);
+    saveCafeConfig({ packDir });
+  }
+  return { ok: imported.length > 0, imported, importedKind: targetKind, ...(await getCafeStatusPayloadAsync()) };
+});
+ipcMain.handle('mmt-cafe:clear-pack-dir', async () => {
+  saveCafeConfig({ packDir: '' });
+  return { ok: true, ...(await getCafeStatusPayloadAsync()) };
+});
+ipcMain.handle('mmt-cafe:set-dismissed-guide', (_e, flag) => {
+  saveCafeConfig({ dismissedGuide: !!flag });
+  return { ok: true, dismissedGuide: !!flag };
+});
+ipcMain.handle('mmt-cafe:set-layout-mode', (e, mode) => {
+  const w = BrowserWindow.fromWebContents(e.sender) || BrowserWindow.getAllWindows()[0];
+  return setCafeLayoutMode(w, mode);
+});
 ipcMain.handle('mmt-data:clear-all', async (e) => {
   const w = BrowserWindow.fromWebContents(e.sender);
   if (!w) return false;
@@ -846,52 +1198,23 @@ ipcMain.handle('mmt-safe:store-key', async (_e, b64) => {
   } catch { return false; }
 });
 
-const OLLAMA_INSTALL_CMD_MAC = 'curl -fsSL https://ollama.com/install.sh | sh';
-const OLLAMA_INSTALL_CMD_WIN = 'irm https://ollama.com/install.ps1 | iex';
-const DEFAULT_OLLAMA_MODEL = 'qwen2.5:7b';
-const OLLAMA_MODEL_RE = /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,127}(:[a-zA-Z0-9][a-zA-Z0-9._-]{0,63})?$/;
+const {
+  OLLAMA_INSTALL_CMD_MAC_OFFICIAL,
+  OLLAMA_INSTALL_CMD_WIN_OFFICIAL,
+  OLLAMA_CN_MIRROR_BASES,
+  OLLAMA_CN_SH_MIRRORS,
+  buildOllamaWinInstallCmd,
+  buildOllamaMacInstallCmd,
+  OLLAMA_INSTALL_CMD_WIN,
+  OLLAMA_INSTALL_CMD_MAC,
+  CHINA_OLLAMA_MIRROR_MAP,
+  validateOllamaModelName,
+  resolveOllamaMirrorTarget,
+} = ollamaCatalog;
 
-function validateOllamaModelName(raw) {
-  const trimmed = String(raw == null ? '' : raw).trim();
-  const full = trimmed || DEFAULT_OLLAMA_MODEL;
-  if (!OLLAMA_MODEL_RE.test(full) || full.includes('..') || full.startsWith('/') || full.endsWith('/')) {
-    return { valid: false, full, repo: '', tag: '' };
-  }
-  const colonIdx = full.indexOf(':');
-  const repo = colonIdx >= 0 ? full.slice(0, colonIdx) : full;
-  const tag = colonIdx >= 0 ? full.slice(colonIdx + 1) : 'latest';
-  if (!repo || !tag) return { valid: false, full, repo: '', tag: '' };
-  return { valid: true, full, repo, tag };
-}
-
-async function checkOllamaModelExists(rawModel, fetchImpl) {
-  const parsed = validateOllamaModelName(rawModel);
-  if (!parsed.valid) {
-    return { ok: false, exists: false, model: parsed.full, reason: 'invalid' };
-  }
-  const doFetch = fetchImpl || (net && typeof net.fetch === 'function' ? net.fetch.bind(net) : fetch);
-  const regRepo = parsed.repo.includes('/') ? parsed.repo : ('library/' + parsed.repo);
-  const manifestUrl = `https://registry.ollama.ai/v2/${regRepo}/manifests/${encodeURIComponent(parsed.tag)}`;
-  try {
-    const r = await doFetch(manifestUrl, {
-      method: 'HEAD',
-      headers: { Accept: 'application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json' },
-      signal: AbortSignal.timeout(10000),
-    });
-    if (r.status === 200) return { ok: true, exists: true, model: parsed.full };
-    if (r.status === 404) return { ok: true, exists: false, model: parsed.full };
-  } catch {}
-  try {
-    const pageUrl = parsed.repo.includes('/')
-      ? `https://ollama.com/${parsed.repo}`
-      : `https://ollama.com/library/${encodeURIComponent(parsed.repo)}`;
-    const r2 = await doFetch(pageUrl, { method: 'HEAD', signal: AbortSignal.timeout(10000) });
-    if (r2.status === 200) return { ok: true, exists: true, model: parsed.full };
-    if (r2.status === 404) return { ok: true, exists: false, model: parsed.full };
-    return { ok: false, exists: false, model: parsed.full, networkError: true, error: 'HTTP ' + r2.status };
-  } catch (e) {
-    return { ok: false, exists: false, model: parsed.full, networkError: true, error: String((e && e.message) || e) };
-  }
+function checkOllamaModelExists(rawModel, fetchImpl, opts = {}) {
+  const fn = fetchImpl || (net && typeof net.fetch === 'function' ? net.fetch.bind(net) : fetch);
+  return ollamaCatalog.checkOllamaModelExists(rawModel, fn, opts);
 }
 
 function resolveLocalOllamaOrigin(baseUrl) {
@@ -920,6 +1243,7 @@ async function inspectLocalOllama(baseUrl) {
   const origin = resolveLocalOllamaOrigin(baseUrl);
   const platform = IS_MAC ? 'mac' : (IS_WIN ? 'win' : process.platform);
   const installCmd = IS_MAC ? OLLAMA_INSTALL_CMD_MAC : OLLAMA_INSTALL_CMD_WIN;
+  const installCmdOfficial = IS_MAC ? OLLAMA_INSTALL_CMD_MAC_OFFICIAL : OLLAMA_INSTALL_CMD_WIN_OFFICIAL;
   let bin = findOllamaBin();
   let tagInfo = await fetchLocalOllamaTags(origin, 2500);
   if (!tagInfo.reachable && bin) {
@@ -935,6 +1259,8 @@ async function inspectLocalOllama(baseUrl) {
   return {
     platform,
     installCmd,
+    installCmdCn: installCmd,
+    installCmdOfficial,
     installed: !!bin || tagInfo.reachable,
     running: tagInfo.reachable,
     binPath: bin || '',
@@ -947,14 +1273,21 @@ async function inspectLocalOllama(baseUrl) {
 function runCommandStreaming(cmd, args, onLine, timeoutMs = 15 * 60 * 1000) {
   return new Promise((resolve) => {
     let settled = false;
-    const done = (res) => { if (!settled) { settled = true; clearTimeout(timer); resolve(res); } };
+    let timer = null;
+    const done = (res) => {
+      if (!settled) {
+        settled = true;
+        if (timer) clearTimeout(timer);
+        resolve(res);
+      }
+    };
     let child;
     try {
-      child = spawn(cmd, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      child = require('child_process').spawn(cmd, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
       return done({ code: -1, error: String((e && e.message) || e) });
     }
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       try { child.kill(); } catch {}
       done({ code: -1, error: 'timeout' });
     }, timeoutMs);
@@ -1014,24 +1347,27 @@ ipcMain.handle('mmt-ollama:inspect', async (_e, { baseUrl } = {}) => {
   return inspectLocalOllama(baseUrl);
 });
 
-ipcMain.handle('mmt-ollama:check-model', async (_e, { model } = {}) => {
-  return checkOllamaModelExists(model);
+ipcMain.handle('mmt-ollama:check-model', async (_e, { model, useChinaMirror } = {}) => {
+  return checkOllamaModelExists(model, null, { useChinaMirror: useChinaMirror !== false });
 });
 
-ipcMain.handle('mmt-ollama:install-and-pull', async (e, { model, baseUrl } = {}) => {
+ipcMain.handle('mmt-ollama:install-and-pull', async (e, { model, baseUrl, useChinaMirror = true } = {}) => {
   const sender = e && e.sender;
   const emit = (stage, text) => {
     try { if (sender && !sender.isDestroyed()) sender.send('mmt-ollama:progress', { stage, text }); } catch {}
   };
-  const parsed = validateOllamaModelName(model);
-  if (!parsed.valid) {
+  const preferCn = useChinaMirror !== false;
+  const target = resolveOllamaMirrorTarget(model, preferCn);
+  if (!target.valid) {
     return { ok: false, notFound: true, invalid: true, model: String(model || '') };
   }
-  const targetModel = parsed.full;
+  const targetModel = target.requested;
   const origin = resolveLocalOllamaOrigin(baseUrl);
 
-  emit('check', `正在校验 Ollama 模型库：${targetModel}`);
-  const chk = await checkOllamaModelExists(targetModel);
+  emit('check', preferCn
+    ? `正在校验中国镜像（ModelScope）模型：${target.pullModel}`
+    : `正在校验 Ollama 模型库：${targetModel}`);
+  const chk = await checkOllamaModelExists(targetModel, null, { useChinaMirror: preferCn });
   if (chk.ok && !chk.exists) {
     return { ok: false, notFound: true, model: targetModel };
   }
@@ -1039,17 +1375,33 @@ ipcMain.handle('mmt-ollama:install-and-pull', async (e, { model, baseUrl } = {})
     return { ok: false, notFound: true, invalid: true, model: targetModel };
   }
 
+  let activePullModel = (chk.ok && chk.exists && chk.pullModel) ? chk.pullModel : target.pullModel;
+  let activeViaMirror = !!(chk.viaMirror || (target.viaMirror && activePullModel === target.pullModel));
+
   let bin = findOllamaBin();
   let tagInfo = await fetchLocalOllamaTags(origin, 2000);
 
   if (!bin && !tagInfo.reachable) {
-    const installCmd = IS_MAC ? OLLAMA_INSTALL_CMD_MAC : OLLAMA_INSTALL_CMD_WIN;
-    emit('install', `正在安装 Ollama（${installCmd}）…`);
-    const res = IS_WIN
-      ? await runCommandStreaming('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', OLLAMA_INSTALL_CMD_WIN], (ln) => emit('install', ln))
-      : await runCommandStreaming('/bin/sh', ['-c', OLLAMA_INSTALL_CMD_MAC], (ln) => emit('install', ln));
-    if (res.code !== 0) {
-      return { ok: false, stage: 'install', error: res.error || res.lastLine || ('退出码 ' + res.code) };
+    const candidates = preferCn
+      ? (IS_WIN
+        ? [...OLLAMA_CN_MIRROR_BASES.map((b) => buildOllamaWinInstallCmd(b)), OLLAMA_INSTALL_CMD_WIN_OFFICIAL]
+        : [...OLLAMA_CN_SH_MIRRORS.map((s, idx) => buildOllamaMacInstallCmd(s, OLLAMA_CN_MIRROR_BASES[idx] || OLLAMA_CN_MIRROR_BASES[1])), OLLAMA_INSTALL_CMD_MAC_OFFICIAL])
+      : [IS_MAC ? OLLAMA_INSTALL_CMD_MAC_OFFICIAL : OLLAMA_INSTALL_CMD_WIN_OFFICIAL];
+
+    let lastRes = { code: -1, error: 'unknown' };
+    for (let i = 0; i < candidates.length; i++) {
+      const cmdStr = candidates[i];
+      const tagLabel = (preferCn && i < candidates.length - 1)
+        ? `正在通过中国镜像 ${i + 1}/${candidates.length - 1} 安装 Ollama…`
+        : '正在通过官方源安装 Ollama…';
+      emit('install', tagLabel);
+      lastRes = IS_WIN
+        ? await runCommandStreaming('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', cmdStr], (ln) => emit('install', ln))
+        : await runCommandStreaming('/bin/sh', ['-c', cmdStr], (ln) => emit('install', ln));
+      if (lastRes.code === 0) break;
+    }
+    if (lastRes.code !== 0) {
+      return { ok: false, stage: 'install', error: lastRes.error || lastRes.lastLine || ('退出码 ' + lastRes.code) };
     }
     for (let i = 0; i < 10; i++) {
       bin = findOllamaBin();
@@ -1077,71 +1429,63 @@ ipcMain.handle('mmt-ollama:install-and-pull', async (e, { model, baseUrl } = {})
     return { ok: false, stage: 'serve', error: '本机 Ollama 服务未能启动，请手动打开 Ollama 后重试' };
   }
 
-  if (!tagInfo.models.includes(targetModel)) {
-    emit('pull', `正在拉取模型 ${targetModel}…`);
+  const runPull = async (pullName) => {
     try {
-      await pullOllamaModelViaApi(origin, targetModel, emit);
+      await pullOllamaModelViaApi(origin, pullName, emit);
+      return { ok: true };
     } catch (apiErr) {
       if (bin) {
-        const pullRes = await runCommandStreaming(bin, ['pull', targetModel], (ln) => emit('pull', ln), 30 * 60 * 1000);
-        if (pullRes.code !== 0) {
-          return { ok: false, stage: 'pull', error: pullRes.error || pullRes.lastLine || String((apiErr && apiErr.message) || apiErr) };
-        }
-      } else {
-        return { ok: false, stage: 'pull', error: String((apiErr && apiErr.message) || apiErr) };
+        const pullRes = await runCommandStreaming(bin, ['pull', pullName], (ln) => emit('pull', ln), 30 * 60 * 1000);
+        if (pullRes.code === 0) return { ok: true };
+        return { ok: false, error: pullRes.error || pullRes.lastLine || String((apiErr && apiErr.message) || apiErr) };
       }
+      return { ok: false, error: String((apiErr && apiErr.message) || apiErr) };
     }
+  };
+
+  if (!tagInfo.models.includes(targetModel) && !tagInfo.models.includes(activePullModel)) {
+    emit('pull', activeViaMirror
+      ? `正在通过中国镜像（ModelScope）拉取 ${activePullModel}…`
+      : `正在拉取模型 ${activePullModel}…`);
+    let pullOut = await runPull(activePullModel);
+    if (!pullOut.ok && activeViaMirror && activePullModel !== targetModel) {
+      emit('pull', `中国镜像拉取失败，正在回退官方源 ${targetModel}…`);
+      activePullModel = targetModel;
+      activeViaMirror = false;
+      pullOut = await runPull(targetModel);
+    }
+    if (!pullOut.ok) {
+      return { ok: false, stage: 'pull', error: pullOut.error };
+    }
+  }
+
+  if (activePullModel !== targetModel) {
+    try {
+      await net.fetch(origin + '/api/copy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source: activePullModel, destination: targetModel }),
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch {}
   }
 
   const finalTags = await fetchLocalOllamaTags(origin, 3000);
-  const models = finalTags.models.length ? finalTags.models : [targetModel];
+  const models = finalTags.models.length ? finalTags.models : [activePullModel];
   const resolvedModel = models.includes(targetModel)
     ? targetModel
-    : (models.find((m) => m === targetModel + ':latest' || m.startsWith(targetModel + ':')) || models[0] || targetModel);
+    : (models.includes(activePullModel)
+      ? activePullModel
+      : (models.find((m) => m === targetModel + ':latest' || m.startsWith(targetModel + ':')) || models[0] || activePullModel));
   emit('done', `已完成配置：${resolvedModel}`);
-  return { ok: true, model: resolvedModel, models, baseUrl: origin + '/v1' };
+  return { ok: true, model: resolvedModel, pullModel: activePullModel, viaMirror: activeViaMirror, models, baseUrl: origin + '/v1' };
 });
 
-function validateProxyRequest(rawUrl, opts = {}) {
-  let u;
-  try { u = new URL(String(rawUrl || '')); } catch { return 'invalid URL'; }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'blocked protocol: ' + u.protocol;
-  const host = (u.hostname || '').toLowerCase();
-  // 拦截云元数据地址与链路本地地址（SSRF 防护）
-  if (host === '169.254.169.254' || host.startsWith('169.254.') || host === 'metadata.google.internal' || host === '0.0.0.0' || host === '[fd00:ec2::254]') {
-    return 'blocked host: ' + host;
-  }
-  const method = String(opts.method || 'GET').toUpperCase();
-  if (!['GET', 'POST', 'PUT', 'DELETE', 'HEAD', 'OPTIONS'].includes(method)) {
-    return 'blocked method: ' + method;
-  }
-  return null;
-}
-
 ipcMain.handle('mmt-voice:request', async (_e, { url, opts = {} }) => {
-  const errMsg = validateProxyRequest(url, opts);
-  if (errMsg) return { status: 0, error: errMsg };
-  try {
-    const timeoutMs = Math.max(500, Math.min(300000, Number(opts.timeoutMs) || 30000));
-    const r = await net.fetch(url, {
-      method: String(opts.method || 'GET').toUpperCase(),
-      headers: opts.headers,
-      body: opts.body,
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    const mime = r.headers.get('content-type') || '';
-    const maxBytes = 32 * 1024 * 1024;
-    const lenHdr = Number(r.headers.get('content-length') || 0);
-    if (lenHdr > maxBytes) return { status: 0, error: 'response too large' };
-    const buf = Buffer.from(await r.arrayBuffer());
-    if (buf.length > maxBytes) return { status: 0, error: 'response too large' };
-    if (/audio|octet-stream/.test(mime)) {
-      return { status: r.status, mime, b64: buf.toString('base64') };
-    }
-    return { status: r.status, mime, text: buf.toString('utf8') };
-  } catch (e) {
-    return { status: 0, error: String(e.message || e) };
-  }
+  const out = await proxyCore.executeProxiedFetch(net.fetch.bind(net), url, opts);
+  if (out.error) return { status: 0, error: out.error };
+  if (out.b64) return { status: out.status, mime: out.mime, b64: out.b64 };
+  return { status: out.status, mime: out.mime, text: out.text };
 });
 
 app.setName('MomoTalk');
@@ -1288,14 +1632,36 @@ if (GOT_LOCK) {
       const iconPng = path.join(__dirname, 'build', 'icon_1024.png');
       if (fs.existsSync(iconPng)) app.dock.setIcon(iconPng);
     }
-    const port = await startStaticServer();
+    let port;
+    try {
+      port = await startStaticServer();
+    } catch (err) {
+      if (err && err.code === 'EADDRINUSE') {
+        const { response } = await dialog.showMessageBox({
+          type: 'warning',
+          buttons: ['退出应用（推荐）', '使用备用端口临时启动'],
+          defaultId: 0,
+          cancelId: 0,
+          title: 'MomoTalk 本地端口被占用',
+          message: '默认端口 43110 已被本机其它程序占用。',
+          detail: '本地聊天记录绑定在 127.0.0.1:43110 源下；若切换备用端口启动，原有本地记录在备用端口下将暂时不可见（不会被删除）。建议关闭占用 43110 端口的程序后重试。',
+        });
+        if (response !== 1) {
+          app.quit();
+          return;
+        }
+        port = await startStaticServer({ allowPortFallback: true });
+      } else {
+        throw err;
+      }
+    }
     const win = createWindow(`http://127.0.0.1:${port}${BASE}/index.html`);
     buildMenu(win);
     startUnreadBadge(win);
 
     if (SELF_TEST) {
       const fail = (msg) => { console.error('SELFTEST_FAIL ' + msg); app.exit(1); };
-      const timer = setTimeout(() => fail('timeout'), 25000);
+      const timer = setTimeout(() => fail('timeout'), 35000);
       win.webContents.on('did-fail-load', (_e, code, desc) => {
         clearTimeout(timer);
         fail(`did-fail-load ${code} ${desc}`);
@@ -1315,6 +1681,39 @@ if (GOT_LOCK) {
                 bodyText: document.body.innerText,
                 bodyChars: document.body.innerText.length,
               };
+            })()
+          `);
+          const cafeCheck = await win.webContents.executeJavaScript(`
+            (async () => {
+              const btn = document.getElementById('nav-cafe-btn');
+              if (!btn) return { cafeReady: false, cafeReason: 'no nav-cafe-btn' };
+              btn.click();
+              const deadline = Date.now() + 12000;
+              while (Date.now() < deadline) {
+                const fr = document.getElementById('mmt-cafe-frame');
+                if (fr && fr.contentDocument && fr.contentWindow) {
+                  const titleEl = fr.contentDocument.getElementById('cafe-title');
+                  const txt = (fr.contentDocument.body && fr.contentDocument.body.innerText) || '';
+                  if (txt.includes('无法读取配置文件')) {
+                    return { cafeReady: false, cafeReason: 'wrong index.html loaded into cafe iframe', bodyPreview: txt.slice(0, 160) };
+                  }
+                  const dbg = fr.contentWindow.__mmtCafeDebug;
+                  if (titleEl && dbg && dbg.getState && dbg.getState().initialized) {
+                    const snap = dbg.getSnapshot ? dbg.getSnapshot() : {};
+                    const backBtn = fr.contentDocument.getElementById('btn-close-cafe');
+                    if (backBtn) backBtn.click();
+                    return {
+                      cafeReady: true,
+                      cafeTitle: titleEl.textContent || '',
+                      cafePackState: snap.packState || '',
+                    };
+                  }
+                }
+                await new Promise((r) => setTimeout(r, 200));
+              }
+              const fr = document.getElementById('mmt-cafe-frame');
+              const txt = fr && fr.contentDocument && fr.contentDocument.body ? fr.contentDocument.body.innerText.slice(0, 160) : '';
+              return { cafeReady: false, cafeReason: 'timeout', bodyPreview: txt };
             })()
           `);
           const img = await win.webContents.capturePage();
@@ -1359,14 +1758,15 @@ if (GOT_LOCK) {
             && result.dropReady
             && result.voiceReady
             && result.aiReady
+            && cafeCheck.cafeReady
             && localeOk
             && menuOK
             && !result.bodyText.includes('无法读取学生资料')
             && !result.bodyText.includes('无法读取配置文件');
           if (!ok) {
-            fail('page not healthy ' + JSON.stringify({ ...result, menuItems }));
+            fail('page not healthy ' + JSON.stringify({ ...result, ...cafeCheck, menuItems }));
           } else {
-            console.log('SELFTEST_OK ' + JSON.stringify({ ...result, menuOK, menuCount: menuItems.length }));
+            console.log('SELFTEST_OK ' + JSON.stringify({ ...result, ...cafeCheck, menuOK, menuCount: menuItems.length }));
             app.exit(0);
           }
         } catch (err) {
@@ -1383,6 +1783,7 @@ if (GOT_LOCK) {
         } catch { tryFallback(); }
         async function tryFallback() {
           try {
+            if (!VOICE_STUDIO_DIR) return;
             const py = IS_WIN ? path.join(VOICE_STUDIO_DIR, '.venv', 'Scripts', 'python.exe')
                               : path.join(VOICE_STUDIO_DIR, '.venv', 'bin', 'python');
             if (!fs.existsSync(py)) return;
@@ -1422,7 +1823,11 @@ if (GOT_LOCK) {
           const ver = await net.fetch(ollamaOrigin + '/api/version', { signal: AbortSignal.timeout(2500) });
           if (!ver.ok) throw new Error('not ok');
           if (IS_WIN && bin) {
-            await healConsolelessWindowsOllama(bin, ollamaOrigin);
+            const healMarker = path.join(app.getPath('userData'), 'ollama-win-healed-v1');
+            if (!fs.existsSync(healMarker)) {
+              await healConsolelessWindowsOllama(bin, ollamaOrigin);
+              try { fs.writeFileSync(healMarker, '1', 'utf8'); } catch {}
+            }
           }
         } catch {
           if (bin && !(await isProcessRunning('ollama'))) {
@@ -1430,55 +1835,12 @@ if (GOT_LOCK) {
             console.log('[ollama] 服务不可达,已拉起 ollama serve');
           }
         }
-
-        // 等待 2.5s 后先查已安装模型列表，仅对本机真实存在的模型做轻量预热
-        setTimeout(async () => {
-          let installedList = [];
-          try {
-            const tagsRes = await net.fetch(ollamaOrigin + '/api/tags', { signal: AbortSignal.timeout(3000) });
-            if (tagsRes.ok) {
-              const td = await tagsRes.json();
-              installedList = (td && Array.isArray(td.models) ? td.models : []).map((m) => m.name || m.model).filter(Boolean);
-            }
-          } catch {}
-          if (!installedList.length) return;
-          const installed = new Set(installedList);
-          const isEmbed = (n) => /embed|bge-|nomic-embed|mxbai-embed|all-minilm|snowflake-arctic-embed/i.test(String(n || ''));
-          const isVis = (n) => /vl|vision|llava|bakllava|moondream|minicpm|internvl|cogvlm/i.test(String(n || ''));
-          if (needChatOllama) {
-            const chatModel = installed.has(aiCfg.model)
-              ? aiCfg.model
-              : (installedList.find((n) => !isEmbed(n) && !isVis(n)) || installedList.find((n) => !isEmbed(n)) || '');
-            if (chatModel) {
-              try {
-                const res = await net.fetch(ollamaOrigin + '/api/generate', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ model: chatModel, prompt: ' ', stream: false, keep_alive: '30m', options: { num_predict: 1 } }),
-                });
-                if (res.ok) console.log('[prewarm] local model ready: ' + chatModel);
-              } catch {}
-            }
-          }
-          if (needVisOllama) {
-            const visM = aiCfg.visModel || 'qwen2.5vl:3b';
-            if (installed.has(visM)) {
-              try {
-                const res = await net.fetch(ollamaOrigin + '/api/generate', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ model: visM, prompt: ' ', stream: false, keep_alive: '30m', options: { num_predict: 1 } }),
-                });
-                if (res.ok) console.log('[prewarm] vision model ready: ' + visM);
-              } catch {}
-            }
-          }
-        }, 2500);
       }, 1500);
     }
   });
 }
 
+app.on('before-quit', () => { stopStaticServer(); });
 app.on('window-all-closed', () => app.quit());
 
 module.exports = {
@@ -1487,6 +1849,19 @@ module.exports = {
   findOllamaBin,
   OLLAMA_INSTALL_CMD_MAC,
   OLLAMA_INSTALL_CMD_WIN,
+  OLLAMA_INSTALL_CMD_MAC_OFFICIAL,
+  OLLAMA_INSTALL_CMD_WIN_OFFICIAL,
+  OLLAMA_CN_MIRROR_BASES,
+  CHINA_OLLAMA_MIRROR_MAP,
+  resolveOllamaMirrorTarget,
   validateOllamaModelName,
   checkOllamaModelExists,
+  safeResolvePackFile,
+  prepareModelsDir,
+  isValidCafePackDir,
+  resolveCandidatePackRoot,
+  scanCafePack,
+  startStaticServer,
+  stopStaticServer,
+  BASE,
 };

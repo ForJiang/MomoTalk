@@ -1,0 +1,74 @@
+{
+  "timestamp": "2026-12-08T05:53:08.317Z",
+  "softwareGl": false,
+  "packDir": null,
+  "packHttp": {
+    "metaColdMs": 140.91,
+    "metaWarmMs": 96.45,
+    "scanColdMs": 95.68,
+    "scanWarmMs": 103.85
+  },
+  "shell": {
+    "dclMs": 39.5,
+    "loadMs": 76.2,
+    "fcpMs": 416,
+    "domNodes": 652,
+    "transferKB": 3343.5,
+    "jsHeapUsedMB": 7.3,
+    "idleTicks2s": 5
+  },
+  "chatCurve": {
+    "N=100": {
+      "appendSyncMs": 6.7,
+      "observersSettleMs": 7.1,
+      "appendTotalMs": 13.8,
+      "saveCallMs": 0.7,
+      "chatStateMs": 0.06,
+      "domNodes": 755
+    },
+    "N=300": {
+      "appendSyncMs": 19,
+      "observersSettleMs": 19.8,
+      "appendTotalMs": 38.8,
+      "saveCallMs": 2.3,
+      "chatStateMs": 0.19,
+      "domNodes": 2255
+    },
+    "N=1000": {
+      "appendSyncMs": 62.2,
+      "observersSettleMs": 69.2,
+      "appendTotalMs": 131.4,
+      "saveCallMs": 2.4,
+      "chatStateMs": 0.82,
+      "domNodes": 7505
+    },
+    "N=3000": {
+      "appendSyncMs": 195.1,
+      "observersSettleMs": 244.4,
+      "appendTotalMs": 439.5,
+      "saveCallMs": 5.1,
+      "chatStateMs": 3.87,
+      "domNodes": 22505
+    }
+  },
+  "cafe3d": {
+    "gpuRenderer": "hardware-webgl2",
+    "packMounted": true,
+    "initOk": true,
+    "spawnedStudents": 6,
+    "placedFurniture": 3,
+    "ttrMs": 1714,
+    "glbCount": 6,
+    "glbTransferMB": 26.65,
+    "frames3s": 720,
+    "scriptMsPerFrame": 1.618,
+    "taskMsPerFrame": 1.775,
+    "drawCallsPerFrame": 191.3,
+    "lipSyncTexUploads": 3984,
+    "pickMs": 6.547,
+    "furn8xBufferDelta": 0,
+    "furn8xTextureDelta": 0,
+    "iframeDestroyed": true,
+    "hiddenFrames1s": 0
+  }
+}
