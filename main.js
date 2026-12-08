@@ -1840,11 +1840,17 @@ if (GOT_LOCK) {
             && menuItems.filter(([m]) => m === L.lang).length >= 4;
           const i18nMarkers = { 'zh-CN': '导入', 'zh-TW': '匯入', en: 'Import', ja: 'インポート' };
           const localeOk = (result.importLabel || '') === (i18nMarkers[SHELL_LOCALE] || '导入');
+          // 无 GPU 的 CI 虚拟机（如 macOS runner）无法初始化 WebGL：仅在显式设置 MMT_SELFTEST_NO_WEBGL=1 时，
+          // 接受「咖啡厅页面已正确载入但 3D 场景因缺少 WebGL 未就绪」，其余健康检查保持不变
+          const cafeOk = cafeCheck.cafeReady
+            || (process.env.MMT_SELFTEST_NO_WEBGL === '1'
+              && cafeCheck.cafeReason === 'timeout'
+              && /3D/.test(String(cafeCheck.bodyPreview || '')));
           const ok = result.studentsStatus === 200
             && result.dropReady
             && result.voiceReady
             && result.aiReady
-            && cafeCheck.cafeReady
+            && cafeOk
             && localeOk
             && menuOK
             && !result.bodyText.includes('无法读取学生资料')

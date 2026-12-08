@@ -98,6 +98,8 @@ jobs:
       - name: Run macOS smoke test (--self-test)
         timeout-minutes: 5
         shell: bash
+        env:
+          MMT_SELFTEST_NO_WEBGL: '1'
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/mmt-userdata"
