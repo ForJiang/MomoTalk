@@ -3088,3 +3088,159 @@ test('v1.33.3: no theme button glow, web preboot anti-FOUC & legacy cleanup, dar
     assert.match(notes, /### 本次更新[\s\S]*### 在线体验（Web 版）[\s\S]*### 安装包说明/);
   }
 });
+
+test('wallpaper-extension.js: media classification, header button harmony, Wallpaper Engine config/slideshow math, drag guard, and host wiring', async () => {
+  const WALLPAPER_SRC = fs.readFileSync(path.join(ROOT, 'wallpaper-extension.js'), 'utf8');
+  const env = createDomSandbox('http://127.0.0.1:18100/tok/index.html');
+  const { windowObj, doc } = env;
+  windowObj.__MMT_LOCALE = 'zh-CN';
+
+  // Wire event dispatchers on doc & window for studio drag/escape/openChat integration
+  const docListeners = {};
+  const winListeners = {};
+  doc.addEventListener = (t, fn) => { (docListeners[t] = docListeners[t] || []).push(fn); };
+  windowObj.addEventListener = (t, fn) => { (winListeners[t] = winListeners[t] || []).push(fn); };
+  let resetDragCalled = false;
+  windowObj.__mmtResetDrag = () => { resetDragCalled = true; };
+  windowObj.__mmtChatState = () => ({ id: 'stu_10000_0', name: '白子' });
+
+  const chatPage = doc.createElement('div');
+  chatPage.id = 'chat-page';
+  const chatHeader = doc.createElement('div');
+  chatHeader.className = 'chat-header';
+  const tools = doc.createElement('div');
+  tools.className = 'chat-header-tools';
+  const playBtn = doc.createElement('button');
+  playBtn.id = 'btn-play';
+  playBtn.className = 'chat-tool-btn';
+  const shotBtn = doc.createElement('button');
+  shotBtn.id = 'btn-screenshot';
+  shotBtn.className = 'chat-tool-btn';
+  tools.append(playBtn, shotBtn);
+  chatHeader.appendChild(tools);
+  const chatContent = doc.createElement('div');
+  chatContent.id = 'chat-content';
+  chatContent.className = 'chat-content';
+  chatPage.append(chatHeader, chatContent);
+  doc.body.appendChild(chatPage);
+
+  vm.runInContext(WALLPAPER_SRC, env.ctx);
+  await new Promise((r) => setTimeout(r, 20));
+
+  // 1. #btn-wallpaper 挂载到 .chat-header-tools 的 #btn-play 左侧，风格完全统一，且未恢复废弃按钮
+  const wpBtn = doc.getElementById('btn-wallpaper');
+  assert.ok(wpBtn, '#btn-wallpaper must mount inside .chat-header-tools');
+  assert.equal(tools._children[0], wpBtn, '#btn-wallpaper should sit left of #btn-play');
+  assert.equal(tools._children[1], playBtn);
+  assert.equal(tools._children[2], shotBtn);
+  assert.equal(wpBtn.classList.contains('chat-tool-btn'), true);
+  assert.ok(wpBtn.querySelector('svg'));
+  assert.equal(doc.getElementById('mmt-clear-chat'), null);
+  assert.equal(doc.getElementById('mmt-persona-btn'), null);
+
+  // 2. 格式白名单校验（允许 PNG/JPG/JPEG/WebP/GIF/AVIF/MP4/WebM，含空 MIME 回退与 codecs；拒绝 SVG/HTML/MOV/EXE）
+  const { classifyMediaFile, clampConfig, pickNextIndex, pickPrevIndex, resolveEffectiveConfig } = windowObj.mmtWallpaper._util;
+  const allowed = [
+    { name: 'a.png', type: 'image/png', kind: 'image', badge: 'PNG' },
+    { name: 'b.JPG', type: 'image/jpeg', kind: 'image', badge: 'JPG' },
+    { name: 'c.jpeg', type: 'image/jpg', kind: 'image', badge: 'JPG' },
+    { name: 'd.webp', type: 'image/webp', kind: 'image', badge: 'WEBP' },
+    { name: 'e.gif', type: 'image/gif', kind: 'image', badge: 'GIF', isAnimated: true },
+    { name: 'f.avif', type: '', kind: 'image', badge: 'AVIF' },
+    { name: 'g.mp4', type: 'video/mp4', kind: 'video', badge: 'MP4' },
+    { name: 'h.webm', type: 'video/webm; codecs="vp9"', kind: 'video', badge: 'WEBM' },
+  ];
+  for (const tc of allowed) {
+    const res = classifyMediaFile({ name: tc.name, type: tc.type });
+    assert.ok(res, `Expected ${tc.name} (${tc.type}) to be allowed`);
+    assert.equal(res.kind, tc.kind);
+    assert.equal(res.badge, tc.badge);
+    if (tc.isAnimated) assert.equal(res.isAnimated, true);
+  }
+  for (const bad of [
+    { name: 'evil.svg', type: 'image/svg+xml' },
+    { name: 'page.html', type: 'text/html' },
+    { name: 'clip.mov', type: 'video/quicktime' },
+    { name: 'app.exe', type: 'application/x-msdownload' },
+    { name: 'fake.png', type: 'image/svg+xml' },
+  ]) {
+    assert.equal(classifyMediaFile(bad), null, `Expected ${bad.name} to be rejected`);
+  }
+
+  // 3. 参数钳制 & 轮播顺序/随机不连续重复 & 会话独立作用域
+  const clamped = clampConfig({
+    intervalSec: 1,
+    scale: 999,
+    dim: 95,
+    bubbleOpacity: 10,
+    playbackRate: 9,
+    transitionMs: 9999,
+    playlist: ['a', 'a', ' b '],
+  });
+  assert.equal(clamped.intervalSec, 3);
+  assert.equal(clamped.scale, 150);
+  assert.equal(clamped.dim, 80);
+  assert.equal(clamped.bubbleOpacity, 60);
+  assert.equal(clamped.playbackRate, 2);
+  assert.equal(clamped.transitionMs, 2000);
+  assert.deepEqual([...clamped.playlist], ['a', 'b']);
+
+  assert.equal(pickNextIndex(3, 2, 'sequential'), 0);
+  assert.equal(pickPrevIndex(3, 0), 2);
+  for (const r of [0, 0.25, 0.5, 0.99]) {
+    const nextIdx = pickNextIndex(4, 1, 'shuffle', () => r);
+    assert.notEqual(nextIdx, 1, 'shuffle must not repeat current index when playlist > 1');
+    assert.ok(nextIdx >= 0 && nextIdx < 4);
+  }
+
+  const fakeStore = {
+    version: 1,
+    global: clampConfig({ enabled: true, activeId: 'global_1' }),
+    byChat: {
+      stu_10000_0: { useGlobal: false, ...clampConfig({ enabled: true, activeId: 'stu_a_1', dim: 42 }) },
+      stu_10001_0: { useGlobal: true, ...clampConfig({}) },
+    },
+  };
+  assert.equal(resolveEffectiveConfig(fakeStore, 'stu_10000_0').config.activeId, 'stu_a_1');
+  assert.equal(resolveEffectiveConfig(fakeStore, 'stu_10000_0').config.dim, 42);
+  assert.equal(resolveEffectiveConfig(fakeStore, 'stu_10001_0').config.activeId, 'global_1');
+
+  // 4. Studio 弹窗打开、拖拽拦截 stopImmediatePropagation 与 Escape 关闭
+  await windowObj.mmtWallpaper.open();
+  const ov = doc.getElementById('mmt-wp-overlay');
+  assert.ok(ov && ov.classList.contains('open'), 'studio overlay must open');
+
+  let stopped = false;
+  let prevented = false;
+  for (const fn of (docListeners.drop || [])) {
+    fn({
+      preventDefault: () => { prevented = true; },
+      stopImmediatePropagation: () => { stopped = true; },
+      dataTransfer: { types: ['Files'], files: [] },
+    });
+  }
+  assert.equal(prevented, true);
+  assert.equal(stopped, true, 'studio drop handler must stopImmediatePropagation to prevent sending wallpaper into chat');
+  assert.equal(resetDragCalled, true);
+
+  for (const fn of (docListeners.keydown || [])) {
+    fn({ key: 'Escape', preventDefault: () => {} });
+  }
+  assert.equal(ov.classList.contains('open'), false, 'Escape must close studio overlay');
+
+  // 5. 宿主与打包清单接线核对
+  const manifest = require('../core/brand-manifest');
+  assert.equal(manifest.EXTENSION_FILES.includes('wallpaper-extension.js'), true);
+  assert.equal(manifest.MIME_TYPES['.avif'], 'image/avif');
+  assert.equal(PKG_JSON.build.files.includes('wallpaper-extension.js'), true);
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+  const buildPagesSrc = fs.readFileSync(path.join(ROOT, 'web', 'build-pages.js'), 'utf8');
+  const webPostSrc = fs.readFileSync(path.join(ROOT, 'web', 'web-post.js'), 'utf8');
+  const indexHtmlSrc = fs.readFileSync(path.join(ROOT, 'www', 'index.html'), 'utf8');
+  assert.match(mainSrc, /WALLPAPER_SRC[\s\S]*executeJavaScript\(WALLPAPER_SRC\)/);
+  assert.match(buildPagesSrc, /\.\/ext\/wallpaper-extension\.js/);
+  assert.match(webPostSrc, /mmt-wp-overlay/);
+  assert.match(webPostSrc, /mmt_wallpaper_cfg_v1/);
+  assert.match(FEATURES_SRC, /mmt_wallpaper_cfg_v1/);
+  assert.match(indexHtmlSrc, /mmt:chat-opened[\s\S]*mmt:chat-closed/);
+});

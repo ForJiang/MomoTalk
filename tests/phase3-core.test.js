@@ -15,7 +15,8 @@ const ollamaCatalog = require('../core/ollama-catalog');
 const brandManifest = require('../core/brand-manifest');
 
 test('Phase 3.1: pure core/ modules work with zero Electron stubs & memoize async/sync pack scans (>20x warm speedup)', async () => {
-  assert.equal(brandManifest.EXTENSION_FILES.length, 5);
+  assert.equal(brandManifest.EXTENSION_FILES.length, 6);
+  assert.equal(brandManifest.MIME_TYPES['.avif'], 'image/avif');
   assert.equal(brandManifest.MIME_TYPES['.glb'], 'model/gltf-binary');
   assert.equal(ollamaCatalog.resolveOllamaMirrorTarget('qwen2.5:7b', true).viaMirror, true);
   assert.match(String(proxyCore.validateProxyRequest('http://[::ffff:169.254.169.254]/')), /blocked host/);

@@ -41,7 +41,8 @@
       "build/forjiang-donate-wechat.jpg",
       "build/contributors/**/*",
       "mmt-features.js",
-      "cafe-extension.js"
+      "cafe-extension.js",
+      "wallpaper-extension.js"
     ],
     "mac": {
       "icon": "build/icon.icns",

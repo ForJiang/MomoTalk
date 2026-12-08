@@ -35,6 +35,9 @@ const FEATURES_SRC = (() => {
 const CAFE_SRC = (() => {
   try { return fs.readFileSync(path.join(__dirname, 'cafe-extension.js'), 'utf8'); } catch { return ''; }
 })();
+const WALLPAPER_SRC = (() => {
+  try { return fs.readFileSync(path.join(__dirname, 'wallpaper-extension.js'), 'utf8'); } catch { return ''; }
+})();
 const LOCALE_JS = (() => {
   try { return fs.readFileSync(path.join(__dirname, 'mmt-locale.js'), 'utf8'); } catch { return ''; }
 })();
@@ -603,6 +606,7 @@ function createWindow(url) {
     if (AI_SRC) await win.webContents.executeJavaScript(AI_SRC);
     if (FEATURES_SRC) await win.webContents.executeJavaScript(FEATURES_SRC);
     if (CAFE_SRC) await win.webContents.executeJavaScript(CAFE_SRC);
+    if (WALLPAPER_SRC) await win.webContents.executeJavaScript(WALLPAPER_SRC);
     // 拖入 .json 文件直接走页面自身的导入管线
     await win.webContents.executeJavaScript(`
       (() => {

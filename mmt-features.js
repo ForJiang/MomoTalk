@@ -759,6 +759,7 @@
     'mmt_cafe_state_v1',
     'mmt_cafe_model_bind_v1',
     'mmt_cafe_guide_dismissed_v1',
+    'mmt_wallpaper_cfg_v1',
   ];
 
   function patchDesktopImportData() {

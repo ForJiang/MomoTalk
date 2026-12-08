@@ -6,6 +6,7 @@ const EXTENSION_FILES = Object.freeze([
   'ai-extension.js',
   'mmt-features.js',
   'cafe-extension.js',
+  'wallpaper-extension.js',
 ]);
 
 const FJ_ASSETS = Object.freeze({
@@ -29,6 +30,7 @@ const MIME_TYPES = Object.freeze({
   '.jpeg': 'image/jpeg',
   '.gif': 'image/gif',
   '.webp': 'image/webp',
+  '.avif': 'image/avif',
   '.ico': 'image/x-icon',
   '.pdf': 'application/pdf',
   '.woff': 'font/woff',

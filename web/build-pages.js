@@ -81,7 +81,7 @@ const headSnippet =
   '<script src="./web/web-bridge.js"></script><script src="./ext/mmt-locale.js"></script>';
 
 const bodySnippet =
-  '<script src="./ext/voice-extension.js"></script><script src="./ext/ai-extension.js"></script><script src="./ext/mmt-features.js"></script><script src="./ext/cafe-extension.js"></script><script src="./web/web-post.js"></script>';
+  '<script src="./ext/voice-extension.js"></script><script src="./ext/ai-extension.js"></script><script src="./ext/mmt-features.js"></script><script src="./ext/cafe-extension.js"></script><script src="./ext/wallpaper-extension.js"></script><script src="./web/web-post.js"></script>';
 
 const outHtml = rawHtml
   .replace(headTarget, () => headTarget + '\n' + headSnippet)

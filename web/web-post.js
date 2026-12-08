@@ -39,7 +39,7 @@
         return;
       }
     }
-    const hideIds = ['mmt-deploy-overlay', 'mmt-donate-overlay'];
+    const hideIds = ['mmt-deploy-overlay', 'mmt-donate-overlay', 'mmt-wp-overlay'];
     for (const id of hideIds) {
       const el = document.getElementById(id);
       if (el && el.style.display !== 'none') {
@@ -86,6 +86,7 @@
     'mmt_cafe_model_bind_v1',
     'mmt_cafe_remote_url_v1',
     'mmt_cafe_guide_dismissed_v1',
+    'mmt_wallpaper_cfg_v1',
   ];
   function isSafeCafeRemoteUrl(raw) {
     const clean = String(raw || '').trim();
