@@ -290,9 +290,27 @@
     });
     chatBubbleWatcherActive = true;
     if (!window.__mmtChatRenderEvents) {
-      chatObserver = new MutationObserver(() => {
+      chatObserver = new MutationObserver((mutations) => {
         if (cafeMode === 'chat') return;
-        scanBoxesForNewBubbles(content.querySelectorAll('.msg-box.student'));
+        const added = new Set();
+        if (Array.isArray(mutations)) {
+          for (const m of mutations) {
+            if (m && m.addedNodes) {
+              for (const n of m.addedNodes) {
+                if (!n || n.nodeType !== 1) continue;
+                if (typeof n.matches === 'function' && n.matches('.msg-box.student')) added.add(n);
+                else if (typeof n.querySelectorAll === 'function') {
+                  n.querySelectorAll('.msg-box.student').forEach((b) => added.add(b));
+                }
+                const parentBox = typeof n.closest === 'function' ? n.closest('.msg-box.student') : null;
+                if (parentBox) added.add(parentBox);
+              }
+            }
+            const tBox = m && m.target && typeof m.target.closest === 'function' ? m.target.closest('.msg-box.student') : null;
+            if (tBox) added.add(tBox);
+          }
+        }
+        if (added.size) scanBoxesForNewBubbles([...added]);
       });
       chatObserver.observe(content, { childList: true, subtree: true });
     }
@@ -403,7 +421,9 @@
   // Handle messages from 3D Cafe iframe
   if (typeof window.addEventListener === 'function') {
     window.addEventListener('message', async (e) => {
-    if (cafeFrame && cafeFrame.contentWindow && e.source && e.source !== cafeFrame.contentWindow) return;
+    if (!cafeFrame || !cafeFrame.contentWindow || e.source !== cafeFrame.contentWindow) return;
+    const expectedOrigin = (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '';
+    if (expectedOrigin && e.origin !== expectedOrigin) return;
     const msg = e.data;
     if (!msg || typeof msg !== 'object') return;
 

@@ -5,7 +5,17 @@ const fsp = fs.promises;
 const path = require('path');
 
 const CAFE_PACK_EXTS = new Set(['.glb', '.gltf', '.bin', '.json', '.png', '.jpg', '.jpeg', '.webp']);
+const MAX_PACK_SCAN_CACHE = 8;
 const packScanCache = new Map();
+
+function setPackScanCache(key, val) {
+  if (packScanCache.has(key)) packScanCache.delete(key);
+  packScanCache.set(key, val);
+  while (packScanCache.size > MAX_PACK_SCAN_CACHE) {
+    const oldest = packScanCache.keys().next().value;
+    packScanCache.delete(oldest);
+  }
+}
 
 function invalidateCafePackCache(packDir) {
   if (!packDir) {
@@ -449,7 +459,7 @@ function scanCafePack(packDir, opts = {}) {
     packJson, studentMap, man, customMeta, cat, interactionsIdx,
     discoveredAllAnim, discoveredStudents, discoveredCafe, discoveredFurn, discoveredLoose,
   });
-  packScanCache.set(resolvedRoot, { fp, result });
+  setPackScanCache(resolvedRoot, { fp, result });
   return result;
 }
 
@@ -497,7 +507,7 @@ async function scanCafePackAsync(packDir, opts = {}) {
     packJson, studentMap, man, customMeta, cat, interactionsIdx,
     discoveredAllAnim, discoveredStudents, discoveredCafe, discoveredFurn, discoveredLoose,
   });
-  packScanCache.set(resolvedRoot, { fp, result });
+  setPackScanCache(resolvedRoot, { fp, result });
   return result;
 }
 

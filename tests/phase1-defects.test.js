@@ -583,3 +583,205 @@ test('Phase 1.4: frontend & desktop hygiene (voice play() rejection cleanup, jso
   const replayed = postedToFrame.filter((m) => m && m.type === 'mmt-cafe:chat-bubble');
   assert.equal(replayed.length, 0, `historical chat bubbles must not replay on mutation, got ${JSON.stringify(replayed)}`);
 });
+
+test('Phase 1.5: main.js static server emits CSP/nosniff, returns 400 on bad URI, blocks /u/ symlink escape, and uses random image token', async (t) => {
+  const Module = require('module');
+  const origLoad = Module._load;
+  const tmpUserData = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt_p1_srv_'));
+  const handlers = new Map();
+  const fakeWin = {
+    webContents: {
+      executeJavaScript: async () => JSON.stringify({
+        momotalk_my_students_v7: '[{"id":"10000","studentId":10000}]',
+        momotalk_custom_students_v1: '[]',
+        momotalk_chats_v8: '{}',
+        mmt_ai_persona_v1: '{"10000":"custom"}',
+      }),
+    },
+  };
+  Module._load = function (request) {
+    if (request === 'electron') {
+      return {
+        app: {
+          setName: () => {},
+          setAppUserModelId: () => {},
+          setAboutPanelOptions: () => {},
+          getVersion: () => PKG_JSON.version,
+          getLocale: () => 'zh-CN',
+          getPath: () => tmpUserData,
+          requestSingleInstanceLock: () => false,
+          quit: () => {},
+          on: () => {},
+          whenReady: () => new Promise(() => {}),
+          isPackaged: false,
+        },
+        BrowserWindow: Object.assign(function () {}, { fromWebContents: () => fakeWin }),
+        Menu: { buildFromTemplate: () => ({}), setApplicationMenu: () => {} },
+        shell: { openExternal: async () => {}, openPath: async () => '' },
+        dialog: {
+          showMessageBox: async () => ({ response: 1 }),
+          showSaveDialog: async () => ({ canceled: false, filePath: path.join(tmpUserData, 'out-backup.json') }),
+          showOpenDialog: async () => ({ canceled: true }),
+        },
+        ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), on: () => {} },
+        net: { fetch: (u, init) => fetch(u, init) },
+        safeStorage: { isEncryptionAvailable: () => false },
+        nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+
+  delete require.cache[require.resolve(MAIN_PATH)];
+  const mainMod = require(MAIN_PATH);
+  const port = await mainMod.startStaticServer({ allowPortFallback: true });
+  t.after(async () => {
+    await mainMod.stopStaticServer();
+    Module._load = origLoad;
+    delete require.cache[require.resolve(MAIN_PATH)];
+    fs.rmSync(tmpUserData, { recursive: true, force: true });
+  });
+
+  // 1. Malformed URI returns 400 (not 500) with nosniff
+  const badUri = await rawHttpRequest({ port, reqPath: '/%E0%A4%A' });
+  assert.equal(badUri.status, 400);
+  assert.equal(badUri.headers['x-content-type-options'], 'nosniff');
+
+  // 2. HTML response carries CSP + nosniff
+  const idxRes = await rawHttpRequest({ port, reqPath: `${mainMod.BASE}/index.html` });
+  assert.equal(idxRes.status, 200);
+  assert.match(String(idxRes.headers['content-security-policy'] || ''), /default-src 'self'/);
+  assert.equal(idxRes.headers['x-content-type-options'], 'nosniff');
+
+  // 3. Symlink escape inside /u/ blocked with 403
+  const imgDir = path.join(tmpUserData, 'images');
+  const outsideFile = path.join(tmpUserData, 'secret.png');
+  fs.mkdirSync(imgDir, { recursive: true });
+  fs.writeFileSync(outsideFile, 'secret-bytes');
+  const linkPath = path.join(imgDir, 'escape.png');
+  let symlinkCreated = false;
+  try {
+    fs.symlinkSync(outsideFile, linkPath);
+    symlinkCreated = true;
+  } catch {}
+  if (symlinkCreated) {
+    const escRes = await rawHttpRequest({ port, reqPath: '/u/escape.png' });
+    assert.equal(escRes.status, 403);
+  }
+
+  // 4. mmt-images:save produces 24-hex crypto random segment
+  const saveImg = handlers.get('mmt-images:save');
+  const tinyPngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const imgUrl = await saveImg({}, `data:image/png;base64,${tinyPngB64}`);
+  assert.match(String(imgUrl || ''), /\/u\/img-\d+-[0-9a-f]{24}\.png$/);
+
+  // 5. preload exposes setUnread
+  const preloadSrc = fs.readFileSync(path.join(ROOT, 'preload.js'), 'utf8');
+  assert.match(preloadSrc, /setUnread:\s*\(count\)\s*=>\s*ipcRenderer\.send\('mmt-shell:unread'/);
+
+  // 6. backup handler emits v5 structured JSON with mmtWebStorage
+  const backupFn = handlers.get('mmt-data:backup');
+  assert.equal(await backupFn({ sender: {} }), true);
+  const backupJson = JSON.parse(fs.readFileSync(path.join(tmpUserData, 'out-backup.json'), 'utf8'));
+  assert.equal(backupJson.version, 5);
+  assert.equal(backupJson.myStudents[0].studentId, 10000);
+  assert.equal(backupJson.mmtWebStorage.mmt_ai_persona_v1, '{"10000":"custom"}');
+});
+
+test('Phase 1.6: cafe-extension enforces origin/source on postMessage and web-post validates remoteUrl & orders FileReader restore', async () => {
+  const cafeExtSrc = fs.readFileSync(path.join(ROOT, 'cafe-extension.js'), 'utf8');
+  let onMessage = null;
+  const winObj = {
+    __MMT_LOCALE: 'zh-CN',
+    location: { origin: 'http://127.0.0.1:43110', href: 'http://127.0.0.1:43110/index.html' },
+    navigator: { userAgent: 'Mozilla/5.0' },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    document: {
+      readyState: 'loading',
+      documentElement: { classList: { toggle() {}, add() {}, remove() {} } },
+      head: { appendChild() {} },
+      body: { appendChild() {} },
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+    },
+    MutationObserver: function () { this.observe = () => {}; this.disconnect = () => {}; },
+    addEventListener(ev, fn) { if (ev === 'message') onMessage = fn; },
+    setInterval: () => 1,
+    clearInterval: () => {},
+  };
+  winObj.window = winObj;
+  vm.runInNewContext(cafeExtSrc, winObj);
+  assert.equal(typeof onMessage, 'function');
+
+  let savedStateWritten = false;
+  winObj.localStorage.setItem = () => { savedStateWritten = true; };
+  // Spoofed origin / source must be ignored without writing localStorage
+  await onMessage({ source: { spoof: true }, origin: 'https://evil.example', data: { type: 'mmt-cafe:save-state', data: { x: 1 } } });
+  await onMessage({ source: null, origin: 'http://127.0.0.1:43110', data: { type: 'mmt-cafe:save-state', data: { x: 1 } } });
+  assert.equal(savedStateWritten, false);
+
+  // Verify web-bridge PATCH & 100.100.100.200 SSRF parity and web-post URL filtering + sequential importData
+  const webBridgeSrc = fs.readFileSync(path.join(ROOT, 'web', 'web-bridge.js'), 'utf8');
+  const webPostSrc = fs.readFileSync(path.join(ROOT, 'web', 'web-post.js'), 'utf8');
+  const lsMap = new Map();
+  const webWin = {
+    location: { origin: 'https://example.test', href: 'https://example.test/' },
+    navigator: { language: 'zh-CN' },
+    localStorage: {
+      get length() { return lsMap.size; },
+      key: (i) => [...lsMap.keys()][i] ?? null,
+      getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+      setItem: (k, v) => lsMap.set(k, String(v)),
+      removeItem: (k) => lsMap.delete(k),
+      clear: () => lsMap.clear(),
+    },
+    document: {
+      readyState: 'complete',
+      head: { appendChild: () => {} },
+      body: { appendChild: () => {} },
+      createElement: () => ({ style: {}, textContent: '', setAttribute: () => {}, appendChild: () => {}, remove: () => {} }),
+      addEventListener: () => {},
+      getElementById: () => null,
+    },
+    addEventListener: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    URL,
+    Blob: class {},
+  };
+  let origCalledWithFile = null;
+  let personaAtOrigTime = null;
+  webWin.importData = (ev) => {
+    origCalledWithFile = ev && ev.target && ev.target.files && ev.target.files[0];
+    personaAtOrigTime = lsMap.get('mmt_ai_persona_v1') || null;
+  };
+  webWin.FileReader = function () {
+    this.readAsText = () => {
+      const payload = JSON.stringify({
+        version: 5,
+        mmtWebStorage: {
+          mmt_ai_persona_v1: '{"10000":"persona-restored"}',
+          mmt_cafe_remote_url_v1: 'http://100.100.100.200/evil',
+        },
+      });
+      this.onload && this.onload({ target: { result: payload } });
+    };
+  };
+  webWin.window = webWin;
+  vm.runInNewContext(webBridgeSrc, webWin);
+  vm.runInNewContext(webPostSrc, webWin);
+
+  const patchStatus = await webWin.mmtVoiceBridge.request('https://100.100.100.200/api', { method: 'PATCH' });
+  assert.equal(patchStatus.status, 0);
+  assert.match(String(patchStatus.error || ''), /blocked host/i);
+  const validPatchErr = webWin.__mmtValidateTargetUrl('https://api.example.com/v1/item', 'PATCH');
+  assert.equal(validPatchErr, '');
+
+  const fakeInput = { files: [{ name: 'backup.json' }], value: 'C:\\fakepath\\backup.json' };
+  webWin.importData({ target: fakeInput });
+  assert.equal(origCalledWithFile.name, 'backup.json');
+  assert.equal(personaAtOrigTime, '{"10000":"persona-restored"}', 'mmtWebStorage must be restored BEFORE orig importData runs');
+  assert.equal(lsMap.has('mmt_cafe_remote_url_v1'), false, 'unsafe SSRF remoteUrl must not be persisted during restore');
+});

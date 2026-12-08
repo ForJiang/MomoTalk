@@ -87,10 +87,25 @@
     'mmt_cafe_remote_url_v1',
     'mmt_cafe_guide_dismissed_v1',
   ];
+  function isSafeCafeRemoteUrl(raw) {
+    const clean = String(raw || '').trim();
+    if (!clean) return true;
+    if (typeof window.__mmtValidateTargetUrl === 'function') {
+      return !window.__mmtValidateTargetUrl(clean, 'GET');
+    }
+    try {
+      const u = new URL(clean);
+      return u.protocol === 'http:' || u.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }
+
   function restoreMmtStorageSnapshot(snap) {
     if (!snap || typeof snap !== 'object') return;
     for (const key of RESTORE_ALLOW_PREFIX) {
       if (Object.prototype.hasOwnProperty.call(snap, key) && typeof snap[key] === 'string') {
+        if (key === 'mmt_cafe_remote_url_v1' && !isSafeCafeRemoteUrl(snap[key])) continue;
         try { localStorage.setItem(key, snap[key]); } catch {}
       }
     }
@@ -102,20 +117,29 @@
     if (window.importData.__mmtWebWrap) return true;
     const orig = window.importData;
     window.importData = function (event) {
+      const self = this;
+      const args = arguments;
       const file = event && event.target && event.target.files && event.target.files[0];
-      if (file) {
-        try {
-          const reader = new FileReader();
-          reader.onload = function (ev) {
-            try {
-              const parsed = JSON.parse(String((ev && ev.target && ev.target.result) || '{}'));
-              if (parsed && parsed.mmtWebStorage) restoreMmtStorageSnapshot(parsed.mmtWebStorage);
-            } catch {}
-          };
-          reader.readAsText(file);
-        } catch {}
+      if (!file) return orig.apply(self, args);
+      if (event && event.target) {
+        try { event.target.value = ''; } catch {}
       }
-      return orig.apply(this, arguments);
+      try {
+        const reader = new FileReader();
+        reader.onload = function (ev) {
+          try {
+            const parsed = JSON.parse(String((ev && ev.target && ev.target.result) || '{}'));
+            if (parsed && parsed.mmtWebStorage) restoreMmtStorageSnapshot(parsed.mmtWebStorage);
+          } catch {}
+          orig.call(self, { target: { files: [file], value: '' } });
+        };
+        reader.onerror = function () {
+          orig.call(self, { target: { files: [file], value: '' } });
+        };
+        reader.readAsText(file);
+        return;
+      } catch {}
+      return orig.call(self, { target: { files: [file], value: '' } });
     };
     window.importData.__mmtWebWrap = true;
     return true;

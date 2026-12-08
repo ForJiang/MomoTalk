@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { CafeAssetManager, disposeObject3D, pickCafeClips, handleFsFileResponse, repairStaticEyeMouth, retargetSharedCafeClips } from './cafe-assets.js';
 import {
   GRID_W, GRID_D, CELL_SIZE, HALF_W, HALF_D,
@@ -235,6 +234,10 @@ const state = {
 function t(key) {
   const dict = I18N[state.locale] || I18N['zh-CN'];
   return dict[key] || I18N['zh-CN'][key] || key;
+}
+
+function escHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 function postParent(payload) {
@@ -1606,16 +1609,16 @@ function renderActionBars() {
     card.className = 'action-pill-card';
     card.innerHTML = `
       <div class="ap-head">
-        <strong>${st.displayName}</strong>
-        <span class="ap-sub">♥ ${st.affection} · ${stateLabel}</span>
+        <strong>${escHtml(st.displayName)}</strong>
+        <span class="ap-sub">♥ ${Number(st.affection) || 0} · ${escHtml(stateLabel)}</span>
       </div>
       <div class="ap-btns">
-        <button type="button" class="ap-btn primary" data-act="pat">${t('patBtn')}</button>
-        <button type="button" class="ap-btn" data-act="interact">${t('interactBtn')}</button>
-        ${isExclusive ? `<button type="button" class="ap-btn active" data-act="stop-ex">${t('stopExclusiveBtn')}</button>` : ''}
-        <button type="button" class="ap-btn" data-act="chat">${t('chatBtn')}</button>
-        <button type="button" class="ap-btn" data-act="inspect">${t('inspectBtn')}</button>
-        <button type="button" class="ap-btn ${state.followStudentId === st.modelId ? 'active' : ''}" data-act="follow">${t('followBtn')}</button>
+        <button type="button" class="ap-btn primary" data-act="pat">${escHtml(t('patBtn'))}</button>
+        <button type="button" class="ap-btn" data-act="interact">${escHtml(t('interactBtn'))}</button>
+        ${isExclusive ? `<button type="button" class="ap-btn active" data-act="stop-ex">${escHtml(t('stopExclusiveBtn'))}</button>` : ''}
+        <button type="button" class="ap-btn" data-act="chat">${escHtml(t('chatBtn'))}</button>
+        <button type="button" class="ap-btn" data-act="inspect">${escHtml(t('inspectBtn'))}</button>
+        <button type="button" class="ap-btn ${state.followStudentId === st.modelId ? 'active' : ''}" data-act="follow">${escHtml(t('followBtn'))}</button>
       </div>
     `;
     card.querySelector('[data-act="pat"]').onclick = () => {
@@ -1669,22 +1672,22 @@ function renderActionBars() {
     const exButtonsHtml = exList.map((pair, idx) => {
       const sMeta = assetMgr.getStudentMeta(pair.studentId);
       const stuLabel = sMeta ? resolveDisplayName(sMeta) : pair.studentId;
-      return `<button type="button" class="ap-btn exclusive-btn" data-ex-idx="${idx}">${t('exclusivePrefix')}${stuLabel}</button>`;
+      return `<button type="button" class="ap-btn exclusive-btn" data-ex-idx="${idx}">${escHtml(t('exclusivePrefix'))}${escHtml(stuLabel)}</button>`;
     }).join('');
 
     const card = document.createElement('div');
     card.className = 'action-pill-card';
     card.innerHTML = `
       <div class="ap-head">
-        <strong>${f.meta.name || f.furnId}</strong>
+        <strong>${escHtml(f.meta.name || f.furnId)}</strong>
         <span class="ap-sub">槽位 ${occ}/${f.slots.length}${f.exclusiveOccupiedBy ? ' · ✨ 专属联动中' : ''}</span>
       </div>
       <div class="ap-btns">
         ${exButtonsHtml}
-        ${f.exclusiveOccupiedBy ? `<button type="button" class="ap-btn active" data-act="stop-ex">${t('stopExclusiveBtn')}</button>` : ''}
-        ${free > 0 && inRoom.length > 0 ? `<button type="button" class="ap-btn primary" data-act="invite">${t('inviteBtn')}</button>` : ''}
-        ${state.mode === 'edit' ? `<button type="button" class="ap-btn" data-act="rot">${t('rotateBtn')}</button>` : ''}
-        ${state.mode === 'edit' ? `<button type="button" class="ap-btn danger" data-act="del">${t('deleteBtn')}</button>` : ''}
+        ${f.exclusiveOccupiedBy ? `<button type="button" class="ap-btn active" data-act="stop-ex">${escHtml(t('stopExclusiveBtn'))}</button>` : ''}
+        ${free > 0 && inRoom.length > 0 ? `<button type="button" class="ap-btn primary" data-act="invite">${escHtml(t('inviteBtn'))}</button>` : ''}
+        ${state.mode === 'edit' ? `<button type="button" class="ap-btn" data-act="rot">${escHtml(t('rotateBtn'))}</button>` : ''}
+        ${state.mode === 'edit' ? `<button type="button" class="ap-btn danger" data-act="del">${escHtml(t('deleteBtn'))}</button>` : ''}
       </div>
     `;
     card.querySelectorAll('[data-ex-idx]').forEach((btn) => {
@@ -1898,15 +1901,16 @@ function renderDecorDrawer() {
   const listWrap = body.querySelector('#decor-list-container');
   listWrap.innerHTML = filtered.slice(0, 100).map((f) => {
     const exNames = getExclusiveStudentNames(f);
+    const fidEsc = escHtml(f.id);
     return `
-      <div class="furn-card ${state.placingFurnId === f.id ? 'active' : ''}" data-fid="${f.id}">
+      <div class="furn-card ${state.placingFurnId === f.id ? 'active' : ''}" data-fid="${fidEsc}">
         <div class="fc-main">
-          <div class="fc-name">${f.name || f.id}</div>
-          <div class="fc-meta">${f.gridW}×${f.gridD}格 · 槽位 ${(f.interactSlots || []).length} ${f.isAnimated ? '· 动态' : ''} ${f.isStarter ? '· 内置' : ''}</div>
-          ${exNames.length ? `<div class="fc-exclusive">✨ 联动：${exNames.join(' / ')}</div>` : ''}
+          <div class="fc-name">${escHtml(f.name || f.id)}</div>
+          <div class="fc-meta">${Number(f.gridW) || 1}×${Number(f.gridD) || 1}格 · 槽位 ${(f.interactSlots || []).length} ${f.isAnimated ? '· 动态' : ''} ${f.isStarter ? '· 内置' : ''}</div>
+          ${exNames.length ? `<div class="fc-exclusive">✨ 联动：${escHtml(exNames.join(' / '))}</div>` : ''}
         </div>
         <div class="fc-row-actions">
-          <button type="button" class="mini-btn primary" data-quick-place="${f.id}">${t('quickPlaceBtn')}</button>
+          <button type="button" class="mini-btn primary" data-quick-place="${fidEsc}">${escHtml(t('quickPlaceBtn'))}</button>
         </div>
       </div>
     `;
@@ -1977,13 +1981,14 @@ function renderRosterDrawer() {
   listWrap.innerHTML = filtered.slice(0, 90).map((s) => {
     const active = state.students.has(s.modelId);
     const sel = active && state.selectedStudentId === s.modelId;
+    const midEsc = escHtml(s.modelId);
     return `
       <div class="stu-row ${active ? 'in-room' : ''} ${sel ? 'selected' : ''}">
-        <div class="sr-info" style="cursor:pointer" data-select-stu="${s.modelId}" title="${active ? '点击选中并在场景聚焦' : '点击邀请并选中'}">
-          <div class="sr-name">${resolveDisplayName(s)}</div>
-          <div class="sr-meta">${s.modelId} · 动作 ${s.animationsCount || 0} ${s.isStarter ? '· 内置试用' : ''}</div>
+        <div class="sr-info" style="cursor:pointer" data-select-stu="${midEsc}" title="${active ? '点击选中并在场景聚焦' : '点击邀请并选中'}">
+          <div class="sr-name">${escHtml(resolveDisplayName(s))}</div>
+          <div class="sr-meta">${midEsc} · 动作 ${Number(s.animationsCount) || 0} ${s.isStarter ? '· 内置试用' : ''}</div>
         </div>
-        <button type="button" class="mini-btn ${active ? 'danger' : 'primary'}" data-toggle-stu="${s.modelId}">
+        <button type="button" class="mini-btn ${active ? 'danger' : 'primary'}" data-toggle-stu="${midEsc}">
           ${active ? '请离' : '邀请'}
         </button>
       </div>
@@ -2042,8 +2047,8 @@ function renderRosterDrawer() {
       row.className = 'mmt-link-row';
       const inRoom = resolved && state.students.has(resolved.modelId);
       row.innerHTML = `
-        <span class="ml-name">${ms.name || ms.nameCn}</span>
-        <span class="ml-model">${resolved ? resolved.modelId : '未匹配'}</span>
+        <span class="ml-name">${escHtml(ms.name || ms.nameCn)}</span>
+        <span class="ml-model">${resolved ? escHtml(resolved.modelId) : '未匹配'}</span>
         <button type="button" class="mini-btn ${inRoom ? 'danger' : 'primary'}">${resolved ? (inRoom ? '请离' : '上场') : '绑定'}</button>
       `;
       row.querySelector('button').onclick = async () => {
@@ -2083,8 +2088,8 @@ function renderInspectorDrawer() {
   const clipNames = st.clips.names || [];
   body.innerHTML = `
     <div class="insp-head">
-      <strong>${st.displayName}</strong>
-      <button type="button" class="mini-btn" id="btn-resume-ai">${t('resumeAi')}</button>
+      <strong>${escHtml(st.displayName)}</strong>
+      <button type="button" class="mini-btn" id="btn-resume-ai">${escHtml(t('resumeAi'))}</button>
     </div>
     ${(st.repairedMouth || st.usingFallbackClips) ? '<div class="insp-repair-note">⚡ 静态模型已自动修复嘴型并套用通用动作；如需角色专属动画，请导入 <code>all-animation/</code> 下的活体 .glb</div>' : ''}
     <div class="sec-label">嘴型控制模式</div>
@@ -2093,7 +2098,7 @@ function renderInspectorDrawer() {
       <button type="button" class="mini-btn ${st.mouthMode === 'manual' ? 'active' : ''}" data-mm="manual">手动固定</button>
       <button type="button" class="mini-btn ${st.mouthMode === 'lipsync' ? 'active' : ''}" data-mm="lipsync">8Hz说话</button>
     </div>
-    <div class="sec-label">64格嘴型图集 (当前 ${st.currentTile})</div>
+    <div class="sec-label">64格嘴型图集 (当前 ${Number(st.currentTile) || 0})</div>
     <div class="mouth-quick-row">
       ${[[401, '默认'], [706, '大笑'], [604, '元气'], [506, '波浪'], [502, '惊呼'], [300, '微笑']].map(([tl, nm]) =>
         `<button type="button" class="mini-btn ${st.currentTile === tl ? 'active' : ''}" data-tile="${tl}">${tl} ${nm}</button>`
@@ -2101,7 +2106,7 @@ function renderInspectorDrawer() {
     </div>
     <div class="sec-label">全部动画 (${clipNames.length})</div>
     <div class="clip-list">
-      ${clipNames.length ? clipNames.map((cn) => `<button type="button" class="clip-btn ${st.activeClipName === cn ? 'active' : ''}" data-clip="${cn}">${cn}</button>`).join('') : `<div class="empty-note">${t('noAnimClips')}</div>`}
+      ${clipNames.length ? clipNames.map((cn) => `<button type="button" class="clip-btn ${st.activeClipName === cn ? 'active' : ''}" data-clip="${escHtml(cn)}">${escHtml(cn)}</button>`).join('') : `<div class="empty-note">${escHtml(t('noAnimClips'))}</div>`}
     </div>
   `;
   body.querySelector('#btn-resume-ai').onclick = () => { st.resumeAutoAI(); renderInspectorDrawer(); };
@@ -2141,18 +2146,18 @@ function renderOnboardingModal(forceOpen = false) {
   const hasExt = st.state === 'external-ready' || !!st.justPreparedDir;
   extraBox.style.display = 'flex';
   extraBox.innerHTML = `
-    ${hasExt && dirShown ? `<div class="pgm-path-box">${t('guidePreparedTip')} <code>${dirShown}</code></div>` : ''}
+    ${hasExt && dirShown ? `<div class="pgm-path-box">${escHtml(t('guidePreparedTip'))} <code>${escHtml(dirShown)}</code></div>` : ''}
     <div class="pgm-row-btns">
-      <button type="button" class="pgm-btn" id="pgm-imp-stu">${t('guideBtnImportStu')}</button>
-      <button type="button" class="pgm-btn" id="pgm-imp-furn">${t('guideBtnImportFurn')}</button>
-      ${hasExt && state.isDesktop ? `<button type="button" class="pgm-btn" id="pgm-open-dir">${t('guideBtnOpenDir')}</button>` : ''}
-      ${hasExt ? `<button type="button" class="pgm-btn" id="pgm-clear-pack">${t('guideBtnClearPack')}</button>` : ''}
+      <button type="button" class="pgm-btn" id="pgm-imp-stu">${escHtml(t('guideBtnImportStu'))}</button>
+      <button type="button" class="pgm-btn" id="pgm-imp-furn">${escHtml(t('guideBtnImportFurn'))}</button>
+      ${hasExt && state.isDesktop ? `<button type="button" class="pgm-btn" id="pgm-open-dir">${escHtml(t('guideBtnOpenDir'))}</button>` : ''}
+      ${hasExt ? `<button type="button" class="pgm-btn" id="pgm-clear-pack">${escHtml(t('guideBtnClearPack'))}</button>` : ''}
     </div>
     ${!state.isDesktop ? `
       <div class="pgm-web-row">
         <div class="pgm-remote-wrap">
-          <input type="text" id="pgm-remote-url" placeholder="${t('guideRemotePh')}" value="${st.remoteUrl || ''}" />
-          <button type="button" class="pgm-btn" id="pgm-remote-go">${t('guideSaveRemote')}</button>
+          <input type="text" id="pgm-remote-url" placeholder="${escHtml(t('guideRemotePh'))}" value="${escHtml(st.remoteUrl || '')}" />
+          <button type="button" class="pgm-btn" id="pgm-remote-go">${escHtml(t('guideSaveRemote'))}</button>
         </div>
       </div>
     ` : ''}
@@ -2266,6 +2271,9 @@ async function handleParentInit(msg) {
 }
 
 window.addEventListener('message', async (e) => {
+  if (e.source !== window.parent) return;
+  const expectedOrigin = (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '';
+  if (expectedOrigin && e.origin !== expectedOrigin) return;
   const msg = e.data;
   if (!msg || typeof msg !== 'object') return;
   if (msg.type === 'mmt-cafe:fs-file-response' || msg.type === 'mmt-cafe:fs-list-response') {
@@ -2325,19 +2333,48 @@ window.addEventListener('message', async (e) => {
 const ACTIVE_FRAME_MS = 1000 / 60;
 const MODAL_FRAME_MS = 1000 / 30;
 const guideModalEl = document.getElementById('pack-guide-modal');
+const _followTargetVec = new THREE.Vector3();
 let lastTime = performance.now();
 let nextFrameDue = 0;
+let rafId = null;
+
+function scheduleAnimate() {
+  if (rafId === null && !document.hidden) {
+    rafId = requestAnimationFrame(animate);
+  }
+}
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) {
+  if (document.hidden) {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  } else {
     lastTime = performance.now();
     nextFrameDue = 0;
+    scheduleAnimate();
   }
 });
 
+const cleanupCafePage = () => {
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+  assetMgr.revokeAllLocalBlobs();
+};
+window.addEventListener('pagehide', cleanupCafePage);
+window.addEventListener('beforeunload', cleanupCafePage);
+
 function animate(now) {
-  requestAnimationFrame(animate);
-  if (document.hidden || !state.initialized) {
+  rafId = null;
+  if (document.hidden) {
+    lastTime = now;
+    return;
+  }
+  scheduleAnimate();
+  if (!state.initialized) {
     lastTime = now;
     return;
   }
@@ -2359,7 +2396,7 @@ function animate(now) {
 
   if (state.followStudentId && state.students.has(state.followStudentId)) {
     const pos = state.students.get(state.followStudentId).container.position;
-    controls.target.lerp(new THREE.Vector3(pos.x, 0.55, pos.z), 0.08);
+    controls.target.lerp(_followTargetVec.set(pos.x, 0.55, pos.z), 0.08);
   }
 
   controls.update();
@@ -2459,7 +2496,7 @@ window.__mmtCafeDebug = {
   }),
 };
 
-requestAnimationFrame(animate);
+scheduleAnimate();
 
 // Notify parent host we are mounted & ready; also self-init standalone if opened directly for testing
 postParent({ type: 'mmt-cafe:ready' });

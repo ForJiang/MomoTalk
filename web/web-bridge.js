@@ -15,7 +15,7 @@
   } catch {}
 
   const SUPPORTED_LOCALES = { 'zh-CN': 1, 'zh-TW': 1, en: 1, ja: 1 };
-  const ALLOWED_METHODS = { GET: 1, POST: 1, PUT: 1, DELETE: 1, HEAD: 1, OPTIONS: 1 };
+  const ALLOWED_METHODS = { GET: 1, POST: 1, PUT: 1, PATCH: 1, DELETE: 1, HEAD: 1, OPTIONS: 1 };
   const WEB_IMAGES_KEY = 'mmt_web_images_v1';
   const DATA_IMG_RE = /^data:image\/(png|jpeg|jpg|gif|webp);base64,(.+)$/i;
 
@@ -46,31 +46,100 @@
     return out;
   }
 
+  function parseIpv4Octets(ip) {
+    const parts = String(ip || '').split('.');
+    if (parts.length !== 4) return null;
+    const nums = [];
+    for (let i = 0; i < 4; i++) {
+      if (!/^\d{1,3}$/.test(parts[i])) return null;
+      const n = Number(parts[i]);
+      if (n < 0 || n > 255) return null;
+      nums.push(n);
+    }
+    return nums;
+  }
+
+  function isBlockedIpv4(ip) {
+    const oct = parseIpv4Octets(ip);
+    if (!oct) return false;
+    const [a, b, c, d] = oct;
+    if (a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 100 && b === 100 && c === 100 && d === 200) return true;
+    if (a === 192 && b === 0 && c === 0 && d === 192) return true;
+    return false;
+  }
+
+  function parseIpv6Groups(raw) {
+    let addr = String(raw || '').toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+    if (!addr || addr.indexOf(':') === -1) return null;
+    if (addr.indexOf('.') !== -1) {
+      const lastColon = addr.lastIndexOf(':');
+      const oct = parseIpv4Octets(addr.slice(lastColon + 1));
+      if (!oct) return null;
+      addr = addr.slice(0, lastColon + 1) + (((oct[0] << 8) | oct[1]).toString(16)) + ':' + (((oct[2] << 8) | oct[3]).toString(16));
+    }
+    const dbl = addr.indexOf('::');
+    let groups = [];
+    if (dbl >= 0) {
+      if (addr.indexOf('::', dbl + 2) >= 0) return null;
+      const left = addr.slice(0, dbl) ? addr.slice(0, dbl).split(':') : [];
+      const right = addr.slice(dbl + 2) ? addr.slice(dbl + 2).split(':') : [];
+      const missing = 8 - (left.length + right.length);
+      if (missing < 1) return null;
+      groups = left.concat(new Array(missing).fill('0'), right);
+    } else {
+      groups = addr.split(':');
+      if (groups.length !== 8) return null;
+    }
+    const out = [];
+    for (let i = 0; i < groups.length; i++) {
+      if (!/^[0-9a-f]{1,4}$/.test(groups[i])) return null;
+      out.push(parseInt(groups[i], 16));
+    }
+    return out.length === 8 ? out : null;
+  }
+
+  function isBlockedSsrfHostWeb(rawHost) {
+    const h = String(rawHost || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '').split('%')[0];
+    if (!h) return true;
+    if (
+      h === 'metadata.google.internal' ||
+      h === 'metadata.goog' ||
+      h === 'metadata.azure.internal' ||
+      h.endsWith('.metadata.google.internal')
+    ) {
+      return true;
+    }
+    if (isBlockedIpv4(h)) return true;
+    const g = parseIpv6Groups(h);
+    if (g) {
+      if (g.every((v) => v === 0)) return true;
+      if ((g[0] & 0xffc0) === 0xfe80) return true;
+      if (g[0] === 0xfd00 && g[1] === 0x0ec2 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0 && g[6] === 0 && g[7] === 0x0254) return true;
+      const isMapped = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff;
+      const isTranslated = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0xffff && g[5] === 0;
+      const isCompat = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0 && !(g[6] === 0 && g[7] === 1);
+      if (isMapped || isTranslated || isCompat) {
+        const v4 = `${(g[6] >> 8) & 0xff}.${g[6] & 0xff}.${(g[7] >> 8) & 0xff}.${g[7] & 0xff}`;
+        if (isBlockedIpv4(v4)) return true;
+      }
+    }
+    return false;
+  }
+
   function validateTargetUrl(rawUrl, method) {
     let u;
     try { u = new URL(String(rawUrl || '').trim()); } catch { return 'invalid URL'; }
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'blocked protocol: ' + u.protocol;
-    const h = (u.hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
-    if (
-      !h ||
-      h === '169.254.169.254' ||
-      h.indexOf('169.254.') === 0 ||
-      h === 'metadata.google.internal' ||
-      h === 'metadata.goog' ||
-      h.endsWith('.metadata.google.internal') ||
-      h === '0.0.0.0' ||
-      h === '::' ||
-      h === '0:0:0:0:0:0:0:0' ||
-      h === 'fd00:ec2::254' ||
-      /^fe[89ab][0-9a-f]:/.test(h) ||
-      (h.indexOf('::ffff:') === 0 && (h.slice(7) === '0.0.0.0' || h.slice(7) === '0:0' || h.slice(7).indexOf('169.254.') === 0 || h.slice(7).indexOf('a9fe:') === 0))
-    ) {
-      return 'blocked host: ' + h;
+    if (isBlockedSsrfHostWeb(u.hostname)) {
+      return 'blocked host: ' + String(u.hostname || '').toLowerCase();
     }
     const m = String(method || 'GET').toUpperCase();
     if (!ALLOWED_METHODS[m]) return 'blocked method: ' + m;
     return '';
   }
+  window.__mmtValidateTargetUrl = validateTargetUrl;
 
   function formatStamp(d) {
     const p = (n) => String(n).padStart(2, '0');
@@ -234,8 +303,23 @@
       }
     },
     clearAll: function () {
-      const doClear = () => {
+      const doClear = async () => {
         try { localStorage.clear(); } catch {}
+        try {
+          if (safeDbPromise) {
+            const db = await safeDbPromise;
+            db.close();
+            safeDbPromise = null;
+            cachedAesKeyPromise = null;
+          }
+        } catch {}
+        try {
+          if (cafeDbPromise) {
+            const cdb = await cafeDbPromise;
+            cdb.close();
+            cafeDbPromise = null;
+          }
+        } catch {}
         try { if (window.indexedDB) window.indexedDB.deleteDatabase('mmt_web_safe_v1'); } catch {}
         location.reload();
       };
@@ -317,54 +401,12 @@
   };
 
   // ── 5. 安全密钥持久化桥：使用 WebCrypto AES-GCM 与 IndexedDB 密钥 ─
-  let cachedAesKeyPromise = null;
-  function getDbKey() {
-    if (cachedAesKeyPromise) return cachedAesKeyPromise;
-    cachedAesKeyPromise = new Promise((resolve, reject) => {
-      if (!window.indexedDB || !window.crypto || !window.crypto.subtle) {
-        cachedAesKeyPromise = null;
-        reject(new Error('WebCrypto unavailable'));
-        return;
-      }
-      const req = window.indexedDB.open('mmt_web_safe_v1', 1);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains('keys')) db.createObjectStore('keys');
-      };
-      req.onerror = () => { cachedAesKeyPromise = null; reject(req.error || new Error('idb open error')); };
-      req.onsuccess = async () => {
-        const db = req.result;
-        try {
-          const tx = db.transaction('keys', 'readonly');
-          const getReq = tx.objectStore('keys').get('api_aes_v1');
-          getReq.onsuccess = async () => {
-            if (getReq.result) { db.close(); resolve(getReq.result); return; }
-            try {
-              const key = await window.crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-              const wtx = db.transaction('keys', 'readwrite');
-              wtx.objectStore('keys').put(key, 'api_aes_v1');
-              wtx.oncomplete = () => { db.close(); resolve(key); };
-              wtx.onerror = () => { cachedAesKeyPromise = null; db.close(); reject(wtx.error || new Error('idb key persist error')); };
-            } catch (err) {
-              cachedAesKeyPromise = null;
-              db.close();
-              reject(err);
-            }
-          };
-          getReq.onerror = () => { cachedAesKeyPromise = null; db.close(); reject(getReq.error || new Error('idb get error')); };
-        } catch (err) {
-          cachedAesKeyPromise = null;
-          db.close();
-          reject(err);
-        }
-      };
-    });
-    return cachedAesKeyPromise;
-  }
-
-  function idbKeyOp(mode, fn) {
-    return new Promise((resolve, reject) => {
+  let safeDbPromise = null;
+  function getSafeDb() {
+    if (safeDbPromise) return safeDbPromise;
+    safeDbPromise = new Promise((resolve, reject) => {
       if (!window.indexedDB) {
+        safeDbPromise = null;
         reject(new Error('IndexedDB unavailable'));
         return;
       }
@@ -373,20 +415,61 @@
         const db = req.result;
         if (!db.objectStoreNames.contains('keys')) db.createObjectStore('keys');
       };
-      req.onerror = () => reject(req.error || new Error('idb open error'));
+      req.onerror = () => { safeDbPromise = null; reject(req.error || new Error('idb open error')); };
       req.onsuccess = () => {
         const db = req.result;
-        try {
-          const tx = db.transaction('keys', mode);
-          const store = tx.objectStore('keys');
-          const r = fn(store);
-          r.onsuccess = () => { db.close(); resolve(r.result); };
-          r.onerror = () => { db.close(); reject(r.error || new Error('idb op error')); };
-        } catch (err) {
-          db.close();
-          reject(err);
-        }
+        db.onclose = () => { safeDbPromise = null; cachedAesKeyPromise = null; };
+        db.onversionchange = () => { db.close(); safeDbPromise = null; cachedAesKeyPromise = null; };
+        resolve(db);
       };
+    });
+    return safeDbPromise;
+  }
+
+  let cachedAesKeyPromise = null;
+  function getDbKey() {
+    if (cachedAesKeyPromise) return cachedAesKeyPromise;
+    cachedAesKeyPromise = (async () => {
+      if (!window.indexedDB || !window.crypto || !window.crypto.subtle) {
+        throw new Error('WebCrypto unavailable');
+      }
+      const db = await getSafeDb();
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('keys', 'readonly');
+        const getReq = tx.objectStore('keys').get('api_aes_v1');
+        getReq.onsuccess = async () => {
+          if (getReq.result) { resolve(getReq.result); return; }
+          try {
+            const key = await window.crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+            const wtx = db.transaction('keys', 'readwrite');
+            wtx.objectStore('keys').put(key, 'api_aes_v1');
+            wtx.oncomplete = () => resolve(key);
+            wtx.onerror = () => reject(wtx.error || new Error('idb key persist error'));
+          } catch (err) {
+            reject(err);
+          }
+        };
+        getReq.onerror = () => reject(getReq.error || new Error('idb get error'));
+      });
+    })().catch((err) => {
+      cachedAesKeyPromise = null;
+      throw err;
+    });
+    return cachedAesKeyPromise;
+  }
+
+  async function idbKeyOp(mode, fn) {
+    const db = await getSafeDb();
+    return await new Promise((resolve, reject) => {
+      try {
+        const tx = db.transaction('keys', mode);
+        const store = tx.objectStore('keys');
+        const r = fn(store);
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error || new Error('idb op error'));
+      } catch (err) {
+        reject(err);
+      }
     });
   }
 
@@ -443,24 +526,36 @@
   const CAFE_GUIDE_KEY = 'mmt_cafe_guide_dismissed_v1';
   const CAFE_REMOTE_KEY = 'mmt_cafe_remote_url_v1';
 
-  function cafeIdbOp(mode, fn) {
-    return new Promise((resolve, reject) => {
-      if (!window.indexedDB) { reject(new Error('IndexedDB unavailable')); return; }
+  let cafeDbPromise = null;
+  function getCafeDb() {
+    if (cafeDbPromise) return cafeDbPromise;
+    cafeDbPromise = new Promise((resolve, reject) => {
+      if (!window.indexedDB) { cafeDbPromise = null; reject(new Error('IndexedDB unavailable')); return; }
       const req = window.indexedDB.open('mmt_web_cafe_v1', 1);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains('handles')) db.createObjectStore('handles');
       };
-      req.onerror = () => reject(req.error || new Error('idb error'));
+      req.onerror = () => { cafeDbPromise = null; reject(req.error || new Error('idb error')); };
       req.onsuccess = () => {
         const db = req.result;
-        try {
-          const tx = db.transaction('handles', mode);
-          const r = fn(tx.objectStore('handles'));
-          r.onsuccess = () => { db.close(); resolve(r.result); };
-          r.onerror = () => { db.close(); reject(r.error || new Error('idb op error')); };
-        } catch (err) { db.close(); reject(err); }
+        db.onclose = () => { cafeDbPromise = null; };
+        db.onversionchange = () => { db.close(); cafeDbPromise = null; };
+        resolve(db);
       };
+    });
+    return cafeDbPromise;
+  }
+
+  async function cafeIdbOp(mode, fn) {
+    const db = await getCafeDb();
+    return await new Promise((resolve, reject) => {
+      try {
+        const tx = db.transaction('handles', mode);
+        const r = fn(tx.objectStore('handles'));
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error || new Error('idb op error'));
+      } catch (err) { reject(err); }
     });
   }
 
@@ -498,8 +593,11 @@
     }
     try {
       const ba = await dirHandle.getDirectoryHandle('BA');
-      const models = await ba.getDirectoryHandle('models');
-      return models;
+      for (const subName of ['models-v2', 'models']) {
+        try {
+          return await ba.getDirectoryHandle(subName);
+        } catch {}
+      }
     } catch {}
     try {
       const models = await dirHandle.getDirectoryHandle('models');

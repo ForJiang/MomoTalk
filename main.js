@@ -11,6 +11,7 @@ const http = require('http');
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
+const crypto = require('crypto');
 
 const brandManifest = require('./core/brand-manifest');
 const cafePack = require('./core/cafe-pack');
@@ -268,6 +269,51 @@ const FRAME_CSS = `
   .header, .chat-header, .more-header { padding-left: 80px !important; }
 `);
 
+const SECURITY_HEADERS = Object.freeze({
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'SAMEORIGIN',
+});
+const HTML_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://127.0.0.1:* https: http:; media-src 'self' data: blob: http://127.0.0.1:*; connect-src 'self' data: blob: http://127.0.0.1:* http://localhost:* https: http:; frame-src 'self'; frame-ancestors 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'";
+
+async function safeRealFileInside(rootDir, targetPath) {
+  let rootReal;
+  try {
+    rootReal = await fsp.realpath(rootDir);
+  } catch {
+    return { ok: false, reason: 'not_found' };
+  }
+  const rootPrefix = rootReal.endsWith(path.sep) ? rootReal : (rootReal + path.sep);
+  let candReal;
+  try {
+    candReal = await fsp.realpath(targetPath);
+  } catch (e) {
+    return { ok: false, reason: e && e.code === 'ENOENT' ? 'not_found' : 'forbidden' };
+  }
+  if (!candReal.startsWith(rootPrefix)) {
+    return { ok: false, reason: 'symlink_escape' };
+  }
+  try {
+    const st = await fsp.stat(candReal);
+    if (!st.isFile()) return { ok: false, reason: 'not_file' };
+    return { ok: true, filePath: candReal, size: st.size };
+  } catch {
+    return { ok: false, reason: 'not_found' };
+  }
+}
+
+function streamFileResponse(res, filePath, size, contentType, extraHeaders = {}) {
+  res.writeHead(200, {
+    ...SECURITY_HEADERS,
+    'Content-Type': contentType || 'application/octet-stream',
+    'Content-Length': String(size),
+    ...extraHeaders,
+  });
+  const s = fs.createReadStream(filePath);
+  s.on('error', () => { try { res.end(); } catch {} });
+  s.pipe(res);
+}
+
 function startStaticServer() {
   let cachedHtmlMtime = 0;
   let cachedHtmlRaw = null;
@@ -276,26 +322,34 @@ function startStaticServer() {
   return new Promise((resolve, reject) => {
     const server = http.createServer(async (req, res) => {
       try {
-        const rawPath = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
-        // 用户发送的图片：/u/<文件名>（URL 需跨重启稳定；严格校验 basename 防路径穿越）
+        let rawPath = '';
+        try {
+          rawPath = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
+        } catch {
+          res.writeHead(400, SECURITY_HEADERS);
+          res.end('Bad Request');
+          return;
+        }
+        // 用户发送的图片：/u/<文件名>（URL 需跨重启稳定；严格校验 basename 与 realpath 防路径/符号链接穿越）
         if (rawPath.startsWith('/u/')) {
           const safeName = rawPath.slice(3);
-          if (!userImgRe.test(safeName)) { res.writeHead(403); res.end('Forbidden'); return; }
+          if (!userImgRe.test(safeName)) { res.writeHead(403, SECURITY_HEADERS); res.end('Forbidden'); return; }
           const imgDir = path.join(app.getPath('userData'), 'images');
           const imgPath = path.join(imgDir, safeName);
-          try {
-            const data = await fsp.readFile(imgPath);
-            const ext = path.extname(safeName).toLowerCase();
-            const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
-            res.writeHead(200, { 'Content-Type': types[ext] || 'application/octet-stream' });
-            res.end(data);
-          } catch {
-            res.writeHead(404); res.end('Not Found');
+          const resolved = await safeRealFileInside(imgDir, imgPath);
+          if (!resolved.ok) {
+            const isNotFound = resolved.reason === 'not_found' || resolved.reason === 'not_file';
+            res.writeHead(isNotFound ? 404 : 403, SECURITY_HEADERS);
+            res.end(isNotFound ? 'Not Found' : 'Forbidden');
+            return;
           }
+          const ext = path.extname(safeName).toLowerCase();
+          const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
+          streamFileResponse(res, resolved.filePath, resolved.size, types[ext] || 'application/octet-stream');
           return;
         }
         if (!rawPath.startsWith(BASE + '/')) {
-          res.writeHead(403);
+          res.writeHead(403, SECURITY_HEADERS);
           res.end('Forbidden');
           return;
         }
@@ -307,15 +361,12 @@ function startStaticServer() {
             try {
               const st = await fsp.stat(fp);
               if (st.isFile()) {
-                res.writeHead(200, { 'Content-Type': 'application/pdf' });
-                const s = fs.createReadStream(fp);
-                s.on('error', () => { try { res.end(); } catch {} });
-                s.pipe(res);
+                streamFileResponse(res, fp, st.size, 'application/pdf');
                 return;
               }
             } catch {}
           }
-          res.writeHead(404); res.end('Not Found'); return;
+          res.writeHead(404, SECURITY_HEADERS); res.end('Not Found'); return;
         }
         if (urlPath === '/voice/trump.pth') {
           const p = path.join(process.resourcesPath || path.join(__dirname, 'build', 'voice'), 'voice', 'trump.pth');
@@ -324,20 +375,17 @@ function startStaticServer() {
             try {
               const st = await fsp.stat(fp);
               if (st.isFile()) {
-                res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
-                const s = fs.createReadStream(fp);
-                s.on('error', () => { try { res.end(); } catch {} });
-                s.pipe(res);
+                streamFileResponse(res, fp, st.size, 'application/octet-stream');
                 return;
               }
             } catch {}
           }
-          res.writeHead(404); res.end('Not Found'); return;
+          res.writeHead(404, SECURITY_HEADERS); res.end('Not Found'); return;
         }
         if (urlPath.startsWith('/ba-pack/')) {
           const act = resolveActiveCafePack();
           if (!act.packDir) {
-            res.writeHead(404); res.end('External Cafe Pack Not Mounted'); return;
+            res.writeHead(404, SECURITY_HEADERS); res.end('External Cafe Pack Not Mounted'); return;
           }
           const relPackPath = urlPath.slice('/ba-pack/'.length);
           if (relPackPath === '__scan.json') {
@@ -353,46 +401,39 @@ function startStaticServer() {
               byNameCn: (scan.studentMap && scan.studentMap.byNameCn) || {},
               interactions: scan.interactions || null,
             }), 'utf8');
-            res.writeHead(200, { 'Content-Type': MIME['.json'], 'Content-Length': String(buf.length), 'Cache-Control': 'no-store' });
+            res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': MIME['.json'], 'Content-Length': String(buf.length), 'Cache-Control': 'no-store' });
             res.end(buf);
             return;
           }
           const resolved = safeResolvePackFile(act.packDir, relPackPath);
           if (!resolved.ok) {
-            res.writeHead(resolved.reason === 'not_found' ? 404 : 403);
+            res.writeHead(resolved.reason === 'not_found' ? 404 : 403, SECURITY_HEADERS);
             res.end(resolved.reason === 'not_found' ? 'Not Found' : 'Forbidden');
             return;
           }
           try {
             const st = await fsp.stat(resolved.filePath);
-            res.writeHead(200, {
-              'Content-Type': MIME[resolved.ext] || 'application/octet-stream',
-              'Content-Length': String(st.size),
-              'Cache-Control': 'public, max-age=3600',
-            });
-            const s = fs.createReadStream(resolved.filePath);
-            s.on('error', () => { try { res.end(); } catch {} });
-            s.pipe(res);
+            streamFileResponse(res, resolved.filePath, st.size, MIME[resolved.ext] || 'application/octet-stream', { 'Cache-Control': 'public, max-age=3600' });
           } catch {
-            res.writeHead(404); res.end('Not Found');
+            res.writeHead(404, SECURITY_HEADERS); res.end('Not Found');
           }
           return;
         }
         if (urlPath.startsWith('/__fj/')) {
           const hit = Object.prototype.hasOwnProperty.call(FJ_ASSETS, urlPath) ? FJ_ASSETS[urlPath] : null;
-          if (!hit) { res.writeHead(404); res.end('Not Found'); return; }
-          try {
-            const data = await fsp.readFile(path.join(__dirname, ...hit.rel));
-            res.writeHead(200, { 'Content-Type': hit.mime });
-            res.end(data);
-          } catch {
-            res.writeHead(404); res.end('Not Found');
+          if (!hit) { res.writeHead(404, SECURITY_HEADERS); res.end('Not Found'); return; }
+          const resolved = await safeRealFileInside(__dirname, path.join(__dirname, ...hit.rel));
+          if (!resolved.ok) {
+            res.writeHead(resolved.reason === 'not_found' ? 404 : 403, SECURITY_HEADERS);
+            res.end(resolved.reason === 'not_found' ? 'Not Found' : 'Forbidden');
+            return;
           }
+          streamFileResponse(res, resolved.filePath, resolved.size, hit.mime);
           return;
         }
         let filePath = path.normalize(path.join(WWW_ROOT, urlPath));
         if (!filePath.startsWith(WWW_ROOT + path.sep) && filePath !== WWW_ROOT) {
-          res.writeHead(403);
+          res.writeHead(403, SECURITY_HEADERS);
           res.end('Forbidden');
           return;
         }
@@ -400,11 +441,18 @@ function startStaticServer() {
           const st = await fsp.stat(filePath);
           if (st.isDirectory()) filePath = path.join(filePath, 'index.html');
         } catch {}
+        const resolvedWww = await safeRealFileInside(WWW_ROOT, filePath);
+        if (!resolvedWww.ok) {
+          const isNotFound = resolvedWww.reason === 'not_found' || resolvedWww.reason === 'not_file';
+          res.writeHead(isNotFound ? 404 : 403, SECURITY_HEADERS);
+          res.end(isNotFound ? 'Not Found' : 'Forbidden');
+          return;
+        }
         if (filePath === rootIndexHtml) {
           try {
-            const st = await fsp.stat(filePath);
+            const st = await fsp.stat(resolvedWww.filePath);
             if (!cachedHtmlRaw || st.mtimeMs !== cachedHtmlMtime) {
-              cachedHtmlRaw = await fsp.readFile(filePath, 'utf8');
+              cachedHtmlRaw = await fsp.readFile(resolvedWww.filePath, 'utf8');
               cachedHtmlMtime = st.mtimeMs;
             }
             // 用函数替换避免 LOCALE_JS 中若含 $& / $' 触发正则反向引用破坏脚本；同时彻底移除弃用的底部 + 按钮避免闪烁
@@ -412,22 +460,17 @@ function startStaticServer() {
             const html = cachedHtmlRaw
               .replace('<meta charset="UTF-8">', () => inject)
               .replace(/<div\s+class="nav-add"[\s\S]*?<\/div>\s*/i, '');
-            res.writeHead(200, { 'Content-Type': MIME['.html'] });
+            res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Security-Policy': HTML_CSP, 'Content-Type': MIME['.html'] });
             res.end(html);
             return;
           } catch {}
         }
-        try {
-          const data = await fsp.readFile(filePath);
-          const type = MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
-          res.writeHead(200, { 'Content-Type': type });
-          res.end(data);
-        } catch {
-          res.writeHead(404);
-          res.end('Not Found');
-        }
+        const ext = path.extname(resolvedWww.filePath).toLowerCase();
+        const type = MIME[ext] || 'application/octet-stream';
+        const extra = ext === '.html' ? { 'Content-Security-Policy': HTML_CSP } : {};
+        streamFileResponse(res, resolvedWww.filePath, resolvedWww.size, type, extra);
       } catch {
-        res.writeHead(500);
+        res.writeHead(500, SECURITY_HEADERS);
         res.end('Internal Error');
       }
     });
@@ -510,7 +553,6 @@ function createWindow(url) {
     ...(fs.existsSync(winIcon) ? { icon: winIcon } : {}),
     titleBarStyle: IS_MAC ? 'hiddenInset' : 'hidden',
     ...(IS_WIN ? { autoHideMenuBar: true, titleBarOverlay: { color: '#e56d84', symbolColor: '#ffffff', height: 36 } } : {}),
-    // 页面触发的下载（导出学生数据等）弹系统保存框，让用户选位置
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -680,7 +722,18 @@ async function exportChatImage(win) {
 
 async function backupAllData(win) {
   try {
-    const data = await win.webContents.executeJavaScript('JSON.stringify(localStorage)');
+    const rawJson = await win.webContents.executeJavaScript('JSON.stringify(localStorage)');
+    const snapshot = JSON.parse(rawJson || '{}');
+    let baseExport = { version: 5, exportedAt: new Date().toISOString() };
+    try {
+      baseExport = Object.assign(baseExport, {
+        myStudents: JSON.parse(snapshot.momotalk_my_students_v7 || '[]'),
+        customStudents: JSON.parse(snapshot.momotalk_custom_students_v1 || '[]'),
+        chats: JSON.parse(snapshot.momotalk_chats_v8 || '{}'),
+      });
+    } catch {}
+    baseExport.mmtWebStorage = snapshot;
+    const data = JSON.stringify(baseExport, null, 2);
     const dir = app.getPath('desktop');
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
     const { canceled, filePath } = await dialog.showSaveDialog(win, {
@@ -890,7 +943,6 @@ if (typeof ipcMain.on === 'function') {
   });
 }
 
-// 语音桥：主进程代理对本机 VoiceStudio 的请求（渲染进程 sandbox 无跨域限制地使用）
 // 发送图片：渲染进程传 dataURL，解码存入 userData/images，返回稳定 URL
 ipcMain.handle('mmt-images:save', async (_e, dataUrl) => {
   try {
@@ -901,7 +953,7 @@ ipcMain.handle('mmt-images:save', async (_e, dataUrl) => {
     const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
     const dir = path.join(app.getPath('userData'), 'images');
     await fsp.mkdir(dir, { recursive: true });
-    const name = 'img-' + Date.now() + '-' + Math.floor(Math.random() * 1e6) + '.' + ext;
+    const name = 'img-' + Date.now() + '-' + crypto.randomBytes(12).toString('hex') + '.' + ext;
     await fsp.writeFile(path.join(dir, name), rawBuf);
     return 'http://127.0.0.1:' + servingPort + '/u/' + name;
   } catch { return null; }
@@ -957,7 +1009,7 @@ ipcMain.handle('mmt-shell:set-always-on-top', (e, flag) => {
   if (w) { w.setAlwaysOnTop(!!flag, IS_MAC ? 'floating' : 'normal'); buildMenu(w); }
   return !!flag;
 });
-ipcMain.handle('mmt-data:backup', (e) => { backupAllData(BrowserWindow.fromWebContents(e.sender)); return true; });
+ipcMain.handle('mmt-data:backup', async (e) => { await backupAllData(BrowserWindow.fromWebContents(e.sender)); return true; });
 ipcMain.handle('mmt-cafe:get-status', () => getCafeStatusPayloadAsync());
 ipcMain.handle('mmt-cafe:select-pack-dir', async (e) => {
   const w = BrowserWindow.fromWebContents(e.sender) || BrowserWindow.getAllWindows()[0];
@@ -1014,7 +1066,13 @@ ipcMain.handle('mmt-cafe:import-model-files', async (e, { kind } = {}) => {
     if (dirPick.canceled || !dirPick.filePaths || !dirPick.filePaths[0]) {
       return { canceled: true, ...(await getCafeStatusPayloadAsync()) };
     }
-    packDir = resolveCandidatePackRoot(dirPick.filePaths[0]) || path.resolve(dirPick.filePaths[0]);
+    const pickedDir = dirPick.filePaths[0];
+    const cand = resolveCandidatePackRoot(pickedDir);
+    if (cand && cafePack.isValidCafePackDir(cand)) {
+      packDir = cand;
+    } else {
+      packDir = prepareModelsDir(pickedDir, true).packDir;
+    }
     saveCafeConfig({ packDir });
   }
   const { canceled, filePaths } = await dialog.showOpenDialog(w, {
@@ -1024,11 +1082,11 @@ ipcMain.handle('mmt-cafe:import-model-files', async (e, { kind } = {}) => {
   });
   if (canceled || !filePaths || !filePaths.length) return { canceled: true, ...(await getCafeStatusPayloadAsync()) };
   const subRoot = path.join(packDir, targetKind === 'furniture' ? 'cafe' : 'all-animation');
-  fs.mkdirSync(subRoot, { recursive: true });
+  await fsp.mkdir(subRoot, { recursive: true });
   const customFile = path.join(packDir, 'custom-models.json');
   let customMeta = { students: [], furniture: [] };
   try {
-    const parsed = JSON.parse(fs.readFileSync(customFile, 'utf8'));
+    const parsed = JSON.parse(await fsp.readFile(customFile, 'utf8'));
     if (parsed && typeof parsed === 'object') {
       customMeta = {
         students: Array.isArray(parsed.students) ? parsed.students : [],
@@ -1042,12 +1100,12 @@ ipcMain.handle('mmt-cafe:import-model-files', async (e, { kind } = {}) => {
       const rawStem = path.basename(srcFile, path.extname(srcFile));
       const stem = makeSafeModelSlug(rawStem);
       const dstDir = path.join(subRoot, stem);
-      fs.mkdirSync(dstDir, { recursive: true });
+      await fsp.mkdir(dstDir, { recursive: true });
       const dstFile = path.join(dstDir, stem + '.glb');
       if (path.resolve(srcFile).toLowerCase() !== path.resolve(dstFile).toLowerCase()) {
         await fsp.copyFile(srcFile, dstFile);
       }
-      const bytes = fs.statSync(dstFile).size;
+      const bytes = (await fsp.stat(dstFile)).size;
       const displayLabel = rawStem.replace(/_/g, ' ');
       if (targetKind === 'furniture') {
         const entry = {
@@ -1087,7 +1145,7 @@ ipcMain.handle('mmt-cafe:import-model-files', async (e, { kind } = {}) => {
     } catch {}
   }
   if (imported.length) {
-    try { fs.writeFileSync(customFile, JSON.stringify(customMeta, null, 2), 'utf8'); } catch {}
+    try { await fsp.writeFile(customFile, JSON.stringify(customMeta, null, 2), 'utf8'); } catch {}
     invalidateCafePackCache(packDir);
     saveCafeConfig({ packDir });
   }
@@ -1517,7 +1575,7 @@ function spawnHiddenBackground(cmd, args, extraOpts = {}) {
 function findOllamaBin() {
   const home = require('os').homedir();
   const candidates = IS_WIN ? [...new Set([
-    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Ollama', 'ollama.exe'),
+    ...(process.env.LOCALAPPDATA ? [path.join(process.env.LOCALAPPDATA, 'Programs', 'Ollama', 'ollama.exe')] : []),
     path.join(home, 'AppData', 'Local', 'Programs', 'Ollama', 'ollama.exe'),
     'C:\\Program Files\\Ollama\\ollama.exe',
     ...(process.env.PATH || '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, 'ollama.exe')),
@@ -1798,7 +1856,7 @@ if (GOT_LOCK) {
         }
       }, 2500);
 
-      // Ollama 兜底 & 按需条件预热：先检查用户 AI 配置，仅在使用本地 Ollama 时拉起并按需预热实际选用的模型
+      // Ollama 服务自检：先检查用户 AI 配置，仅在使用本地 Ollama 且服务未就绪时拉起 ollama serve
       setTimeout(async () => {
         let aiCfg = { enabled: true, baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b', visOn: true, visModel: 'qwen2.5vl:3b', visBaseUrl: '' };
         try {

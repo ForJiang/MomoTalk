@@ -459,6 +459,8 @@
    * ================================================================ */
 
   var IMAGE_CACHE = Object.create(null);
+  var IMAGE_CACHE_KEYS = [];
+  var MAX_IMAGE_CACHE = 64;
 
   /** 单次图片加载超时（ms）：直连与代理各自计时 */
   var IMAGE_TIMEOUT = 15000;
@@ -584,6 +586,10 @@
       });
     });
 
+    if (IMAGE_CACHE_KEYS.length >= MAX_IMAGE_CACHE) {
+      delete IMAGE_CACHE[IMAGE_CACHE_KEYS.shift()];
+    }
+    IMAGE_CACHE_KEYS.push(cacheKey);
     IMAGE_CACHE[cacheKey] = promise;
     return promise;
   }

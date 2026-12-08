@@ -1,12 +1,12 @@
 /*!
  * ForJiang · MomoTalk 桌面版
- * 渲染进程安全桥：主进程代理请求与 safeStorage 加密
+ * 渲染进程安全桥：proxy / shell / images / TTS / safeStorage / Ollama / 3D Cafe IPC
  *
  * Author: ForJiang <https://forjiang.github.io>
  * Copyright (c) 2026 ForJiang. Released under the GPL-3.0-or-later.
  */
 
-// 语音桥：渲染进程（sandbox）→ 主进程 net.fetch，绕过 CORS 访问本机 VoiceStudio 服务
+// 预加载安全桥：在沙箱渲染进程中暴露受控的 IPC 能力
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('mmtVoiceBridge', {
@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('mmtShell', {
   backupAll: () => ipcRenderer.invoke('mmt-data:backup'),
   clearAll: () => ipcRenderer.invoke('mmt-data:clear-all'),
   openDeployGuide: () => ipcRenderer.invoke('mmt-shell:deploy-guide'),
+  setUnread: (count) => ipcRenderer.send('mmt-shell:unread', count),
 });
 
 contextBridge.exposeInMainWorld('mmtImages', {

@@ -73,17 +73,24 @@
   // 旧令牌绝对 URL 清洗:令牌持久化之前的启动会话随机生成前缀,
   // 历史消息里的表情/图片链接(/<旧token>/resources/…)重启后 404;
   // 统一改写为当前前缀(localStorage 与已载入内存的 chats 各修一份,v8 items 结构)
+  const LAST_ASSET_BASE_KEY = 'mmt_last_asset_base_v1';
   function fixEmojiUrls() {
     try {
       const cur = location.origin + location.pathname.replace(/\/[^/]*$/, '/');
       const re = /https?:\/\/127\.0\.0\.1:\d+\/[A-Za-z0-9_-]+\/(resources\/(?:emoji\/\d+\.png|[^"'\s)]*\.(?:png|jpe?g|gif|webp)))/g;
-      for (let i = localStorage.length - 1; i >= 0; i--) {
-        const k = localStorage.key(i);
-        const v = localStorage.getItem(k);
-        if (v && v.indexOf('127.0.0.1:') !== -1 && v.indexOf('/resources/') !== -1) {
-          const nv = v.replace(re, cur + '$1');
-          if (nv !== v) { try { localStorage.setItem(k, nv); } catch {} }
+      let prevBase = '';
+      try { prevBase = localStorage.getItem(LAST_ASSET_BASE_KEY) || ''; } catch {}
+      if (prevBase !== cur) {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (!k || k === LAST_ASSET_BASE_KEY) continue;
+          const v = localStorage.getItem(k);
+          if (v && v.indexOf('127.0.0.1:') !== -1 && v.indexOf('/resources/') !== -1) {
+            const nv = v.replace(re, cur + '$1');
+            if (nv !== v) { try { localStorage.setItem(k, nv); } catch {} }
+          }
         }
+        try { localStorage.setItem(LAST_ASSET_BASE_KEY, cur); } catch {}
       }
       if (typeof chats !== 'undefined' && chats && typeof chats === 'object') {
         Object.values(chats).forEach((arr) => {
@@ -738,6 +745,63 @@
   }
   window.mmtFeatures = { showDeployGuide: () => showDeployGuide(), setDemoMode: (on, opts) => setDemoMode(on, opts), demoStudentId: () => demoStudentId(), changeMyAvatar: () => openMyAvatarModal(), setMyAvatarShow: (v) => setMyAvatarShow(v), myAvatarShow: () => myAvatarShow(), showDonateModal: () => showDonateModal(), isDemoOn: () => { try { return localStorage.getItem(DEMO_LS) === '1'; } catch { return false; } } };
 
+  const DESKTOP_RESTORE_KEYS = [
+    'mmt_ai_persona_v1',
+    'mmt_ai_persona_extra_v1',
+    'mmt_ai_memory_v1',
+    'mmt_voice_map_v1',
+    'mmt_gptsovits_map_v1',
+    'mmt_voice_settings_v1',
+    'mmt_sensei_avatar_v1',
+    'mmt_sensei_avatar_show_v1',
+    'mmt_demo_mode_v1',
+    'mmt_theme_v1',
+    'mmt_cafe_state_v1',
+    'mmt_cafe_model_bind_v1',
+    'mmt_cafe_guide_dismissed_v1',
+  ];
+
+  function patchDesktopImportData() {
+    if (window.__MMT_WEB) return true;
+    if (typeof window.importData !== 'function') return false;
+    if (window.importData.__mmtWebWrap || window.importData.__mmtDesktopWrap) return true;
+    const orig = window.importData;
+    window.importData = function (event) {
+      const self = this;
+      const args = arguments;
+      const file = event && event.target && event.target.files && event.target.files[0];
+      if (!file) return orig.apply(self, args);
+      if (event && event.target) {
+        try { event.target.value = ''; } catch {}
+      }
+      try {
+        const reader = new FileReader();
+        reader.onload = function (ev) {
+          try {
+            const parsed = JSON.parse(String((ev && ev.target && ev.target.result) || '{}'));
+            const snap = parsed && parsed.mmtWebStorage;
+            if (snap && typeof snap === 'object') {
+              for (const k of DESKTOP_RESTORE_KEYS) {
+                if (Object.prototype.hasOwnProperty.call(snap, k) && typeof snap[k] === 'string') {
+                  try { localStorage.setItem(k, snap[k]); } catch {}
+                }
+              }
+            }
+          } catch {}
+          orig.call(self, { target: { files: [file], value: '' } });
+        };
+        reader.onerror = function () {
+          orig.call(self, { target: { files: [file], value: '' } });
+        };
+        reader.readAsText(file);
+        return;
+      } catch {}
+      return orig.call(self, { target: { files: [file], value: '' } });
+    };
+    window.importData.__mmtDesktopWrap = true;
+    return true;
+  }
+
   // 启动时:Demo 模式若处于开启状态(上次会话),恢复身份徽章显示;并追加瓷贴
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootstrap);
   else bootstrap();
@@ -751,7 +815,9 @@
     const tick = () => {
       const tiles = document.getElementById('more-tiles');
       buildArrowMoreBtn();
-      if (tiles) { buildFeatureTiles(); return true; }
+      const impOk = patchDesktopImportData();
+      if (tiles && impOk) { buildFeatureTiles(); return true; }
+      if (tiles) buildFeatureTiles();
       return false;
     };
     if (tick()) return;

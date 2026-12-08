@@ -140,7 +140,7 @@
       randomPaceNormal: '適中（1–3 分鐘）',
       randomPaceLively: '活躍（35–75 秒）',
       randomWarnTitle: '開啟「像真人一樣隨機發訊息」',
-      randomWarnBody: '開啟後，已新增的學生會在背景結合人設與聊天上下文隨機主動發來訊息。請注意：此功能會自動呼叫模型生成對話，可能会造成额外的token消耗（可能會造成額外的 token 消耗）。確定要開啟嗎？',
+      randomWarnBody: '開啟後，已新增的學生會在背景結合人設與聊天上下文隨機主動發來訊息。請注意：此功能會自動呼叫模型生成對話，可能會造成額外的 token 消耗。確定要開啟嗎？',
       randomWarnCancel: '取消',
       randomWarnConfirm: '確定開啟',
       randomIncoming: '💬 {name}：{text}',
@@ -174,7 +174,7 @@
       randomPaceNormal: 'Balanced (1–3 min)',
       randomPaceLively: 'Lively (35–75 sec)',
       randomWarnTitle: 'Enable Realistic Random Messages',
-      randomWarnBody: 'Students will proactively send in-character messages based on your chat context. Note: background model calls may cause extra token usage (可能会造成额外的token消耗). Enable anyway?',
+      randomWarnBody: 'Students will proactively send in-character messages based on your chat context. Note: background model calls may incur extra token usage. Enable anyway?',
       randomWarnCancel: 'Cancel',
       randomWarnConfirm: 'Enable',
       randomIncoming: '💬 {name}: {text}',
@@ -208,7 +208,7 @@
       randomPaceNormal: '標準（1〜3分）',
       randomPaceLively: '活発（35〜75秒）',
       randomWarnTitle: 'ランダムメッセージの有効化',
-      randomWarnBody: '追加済みの生徒がキャラ設定と会話履歴に沿って自発的にメッセージを送信します。注意：バックグラウンドでモデルを呼び出すため、追加のトークン消費が発生する可能性があります（可能会造成额外的token消耗）。有効にしますか？',
+      randomWarnBody: '追加済みの生徒がキャラ設定と会話履歴に沿って自発的にメッセージを送信します。注意：バックグラウンドでモデルを呼び出すため、追加のトークン消費が発生する可能性があります。有効にしますか？',
       randomWarnCancel: 'キャンセル',
       randomWarnConfirm: '有効にする',
       randomIncoming: '💬 {name}：{text}',
@@ -226,11 +226,25 @@
   const VIS_KEY = 'mmt_ai_visdesc_v1';
   const MAX_VIS_CACHE = 100;
   const MAX_MEM_CHARS = 1200;
+  const _jsonMapCache = Object.create(null);
+  function readCachedJsonMap(key) {
+    try {
+      const raw = localStorage.getItem(key) || '{}';
+      const slot = _jsonMapCache[key];
+      if (slot && slot.raw === raw) return { ...slot.val };
+      const parsed = JSON.parse(raw);
+      const val = (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+      _jsonMapCache[key] = { raw, val };
+      return { ...val };
+    } catch {
+      return {};
+    }
+  }
   function loadMemories() {
-    try { return JSON.parse(localStorage.getItem(MEM_KEY) || '{}'); } catch { return {}; }
+    return readCachedJsonMap(MEM_KEY);
   }
   function loadVisDescs() {
-    try { return JSON.parse(localStorage.getItem(VIS_KEY) || '{}'); } catch { return {}; }
+    return readCachedJsonMap(VIS_KEY);
   }
   function saveVisDesc(rawUrl, desc) {
     try {
@@ -404,16 +418,24 @@
   const PERSONA_KEY = 'mmt_ai_persona_v1';
   const PERSONA_EXTRA_KEY = 'mmt_ai_persona_extra_v1';
   function loadPersonas() {
-    try { return JSON.parse(localStorage.getItem(PERSONA_KEY) || '{}'); } catch { return {}; }
+    return readCachedJsonMap(PERSONA_KEY);
   }
   function savePersonas(map) {
-    try { localStorage.setItem(PERSONA_KEY, JSON.stringify(map)); } catch {}
+    try {
+      const raw = JSON.stringify(map);
+      localStorage.setItem(PERSONA_KEY, raw);
+      _jsonMapCache[PERSONA_KEY] = { raw, val: { ...map } };
+    } catch {}
   }
   function loadPersonaExtras() {
-    try { return JSON.parse(localStorage.getItem(PERSONA_EXTRA_KEY) || '{}'); } catch { return {}; }
+    return readCachedJsonMap(PERSONA_EXTRA_KEY);
   }
   function savePersonaExtras(map) {
-    try { localStorage.setItem(PERSONA_EXTRA_KEY, JSON.stringify(map)); } catch {}
+    try {
+      const raw = JSON.stringify(map);
+      localStorage.setItem(PERSONA_EXTRA_KEY, raw);
+      _jsonMapCache[PERSONA_EXTRA_KEY] = { raw, val: { ...map } };
+    } catch {}
   }
   function resolvePersonaExtra(state) {
     if (!state || state.id == null) return '';
@@ -978,20 +1000,6 @@
     else if (++hookTries > 20) clearInterval(hookTimer);
   }, 300);
 
-  function syncPersonaBtnState() {
-    const btn = document.getElementById('mmt-persona-btn');
-    if (!btn) return;
-    const st = window.__mmtChatState && window.__mmtChatState();
-    if (!st || st.id == null) {
-      btn.classList.remove('has-custom');
-      return;
-    }
-    const personas = loadPersonas();
-    const hasCustomBase = !!(personas[st.id] || (st.studentId != null && personas[st.studentId]));
-    const hasExtra = !!resolvePersonaExtra(st);
-    btn.classList.toggle('has-custom', hasCustomBase || hasExtra);
-  }
-
   function openPersonaModal() {
     const st = window.__mmtChatState && window.__mmtChatState();
     if (!st || st.id == null) {
@@ -1112,7 +1120,6 @@
       else delete extras[cur.id];
       savePersonaExtras(extras);
 
-      syncPersonaBtnState();
       closeModal();
       toast(a('personaSaved', '已保存人设与补充设定，后续对话立即生效'), true);
     };
@@ -1130,7 +1137,6 @@
         savePersonaExtras(extras);
       }
       fillModal();
-      syncPersonaBtnState();
       toast(a('personaResetToast', '已恢复默认人设'), true);
     };
 
@@ -1140,16 +1146,7 @@
   function buildChatPersonaEntry() {
     // 聊天页顶栏精简为仅保留播放与截图两个按钮，学生人设入口统一收口于输入框下方展开栏(#mmt-tile-persona)
     document.getElementById('mmt-persona-btn')?.remove();
-    if (typeof window.openChat === 'function' && !window.openChat.__mmtPersonaHook) {
-      const origOpen = window.openChat;
-      window.openChat = function () {
-        const res = origOpen.apply(this, arguments);
-        try { syncPersonaBtnState(); } catch {}
-        return res;
-      };
-      window.openChat.__mmtPersonaHook = true;
-    }
-    return !!(window.openChat && window.openChat.__mmtPersonaHook);
+    return true;
   }
 
   // ── Ollama 本地模型检测、中国镜像加速、存在性校验与一键拉取配置弹窗 ──────────────────
@@ -1769,11 +1766,6 @@
       #mmt-persona-overlay .mmt-pfoot{display:flex;gap:10px;padding:10px 16px 14px;border-top:1px solid #f0e3e8;background:#fdf8fa;}
       #mmt-persona-overlay .mmt-psave-primary{background:#e56d84 !important;border-color:#e56d84 !important;color:#fff !important;}
       #mmt-persona-overlay .mmta-src-tag{margin-left:0;background:rgba(255,255,255,.92);color:#d95472;}
-      #mmt-persona-btn{position:relative;}
-      #mmt-persona-btn .mmt-persona-dot{position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;
-        background:#ffe169;box-shadow:0 0 0 1.5px rgba(229,109,132,.9);opacity:0;transform:scale(.5);
-        transition:opacity .15s,transform .15s;pointer-events:none;display:block;}
-      #mmt-persona-btn.has-custom .mmt-persona-dot{opacity:1;transform:scale(1);}
       @media (max-width:480px){
         .chat-header-tools{gap:4px !important;}
         .chat-tool-btn{width:32px !important;}

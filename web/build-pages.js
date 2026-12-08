@@ -71,7 +71,11 @@ if (!rawHtml.includes(headTarget) || !rawHtml.includes(bodyTarget)) {
 }
 
 const fjWebBrand = createFjBrand('.', `ForJiang · v${version} Web`);
+const webSecurityMeta =
+  '<meta name="referrer" content="no-referrer">' +
+  '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\' \'wasm-unsafe-eval\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data: blob: https: http:; media-src \'self\' data: blob:; connect-src \'self\' data: blob: https: http:; frame-src \'self\'; worker-src \'self\' blob:; object-src \'none\'; base-uri \'self\'">';
 const headSnippet =
+  webSecurityMeta +
   `<script>(function(){var S={'zh-CN':1,'zh-TW':1,en:1,ja:1},loc='';try{loc=localStorage.getItem('mmt_locale')||'';}catch(e){}if(!S[loc]){var l=String(navigator.language||'zh-CN').replace('_','-').toLowerCase();if(l.indexOf('zh-tw')===0||l.indexOf('zh-hk')===0||l.indexOf('zh-mo')===0||l.indexOf('hant')>=0)loc='zh-TW';else if(l.indexOf('zh')===0)loc='zh-CN';else if(l.indexOf('ja')===0)loc='ja';else if(l.indexOf('en')===0)loc='en';else loc='zh-CN';}window.__MMT_WEB=true;window.__MMT_LOCALE=loc;window.__MMT_FJ=${JSON.stringify(fjWebBrand)};})();</script>` +
   '<script src="./web/web-bridge.js"></script><script src="./ext/mmt-locale.js"></script>';
 

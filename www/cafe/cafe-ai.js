@@ -8,6 +8,9 @@ export const HALF_D = (GRID_D * CELL_SIZE) / 2; // 3.0m -> [-3, +3]
 
 export const LIPSYNC_SEQ = [401, 502, 706, 500, 700, 300, 706, 502];
 
+const _groundTmp = new THREE.Vector3();
+const _headPosOut = new THREE.Vector3();
+
 export function gridToWorld(gx, gz, spanW, spanD) {
   return {
     x: -HALF_W + (gx + spanW / 2) * CELL_SIZE,
@@ -228,6 +231,7 @@ export class CafeStudentAgent {
     this.mouthMap = null;
     this.mouthPrimMesh = null;
     this.eyeMouthMesh = null;
+    this._headBone = null;
     this.bodyMeshes = [];
     this.weaponObjects = [];
     this.tubeObjects = [];
@@ -418,7 +422,6 @@ export class CafeStudentAgent {
     this.container.updateMatrixWorld(true);
 
     let minWorldY = Infinity;
-    const tmp = new THREE.Vector3();
     for (const mesh of this.bodyMeshes) {
       if (!mesh.visible || !mesh.isSkinnedMesh || !mesh.skeleton) continue;
       mesh.skeleton.update();
@@ -426,10 +429,10 @@ export class CafeStudentAgent {
       if (!posAttr) continue;
       const step = Math.max(1, Math.floor(posAttr.count / 80));
       for (let i = 0; i < posAttr.count; i += step) {
-        tmp.set(0, 0, 0);
-        mesh.getVertexPosition(i, tmp);
-        tmp.applyMatrix4(mesh.matrixWorld);
-        if (Number.isFinite(tmp.y) && tmp.y < minWorldY) minWorldY = tmp.y;
+        _groundTmp.set(0, 0, 0);
+        mesh.getVertexPosition(i, _groundTmp);
+        _groundTmp.applyMatrix4(mesh.matrixWorld);
+        if (Number.isFinite(_groundTmp.y) && _groundTmp.y < minWorldY) minWorldY = _groundTmp.y;
       }
     }
     if (Number.isFinite(minWorldY)) {
@@ -477,11 +480,18 @@ export class CafeStudentAgent {
     this.container.updateMatrixWorld(true);
     const mesh = this.eyeMouthMesh || this.mouthPrimMesh;
     if (mesh && mesh.isSkinnedMesh && mesh.skeleton) {
-      mesh.skeleton.update();
-      const headBone = mesh.skeleton.bones.find((b) => b.name === 'Bip001 Head' || b.name.endsWith('Head'));
-      if (headBone) return headBone.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.24, 0));
+      if (!this._headBone) {
+        this._headBone = mesh.skeleton.bones.find((b) => b.name === 'Bip001 Head' || b.name.endsWith('Head')) || null;
+      }
+      if (this._headBone) {
+        this._headBone.getWorldPosition(_headPosOut);
+        _headPosOut.y += 0.24;
+        return _headPosOut;
+      }
     }
-    return this.container.position.clone().add(new THREE.Vector3(0, 0.88, 0));
+    _headPosOut.copy(this.container.position);
+    _headPosOut.y += 0.88;
+    return _headPosOut;
   }
 
   showBubble(text, durationSec = 4.2) {

@@ -34,7 +34,8 @@ function requestParentFsFile(relPath, asText = false) {
       reject(new Error('File read timeout: ' + relPath));
     }, 30000);
     pendingFsRequests.set(reqId, { resolve, reject, timer });
-    window.parent.postMessage({ type: 'mmt-cafe:fs-file-request', reqId, relPath, asText }, window.location.origin);
+    const targetOrigin = (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
+    window.parent.postMessage({ type: 'mmt-cafe:fs-file-request', reqId, relPath, asText }, targetOrigin);
   });
 }
 
@@ -46,7 +47,8 @@ function requestParentFsList() {
       resolve({ files: [] });
     }, 20000);
     pendingFsRequests.set(reqId, { resolve, reject: () => resolve({ files: [] }), timer });
-    window.parent.postMessage({ type: 'mmt-cafe:fs-list-request', reqId }, window.location.origin);
+    const targetOrigin = (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
+    window.parent.postMessage({ type: 'mmt-cafe:fs-list-request', reqId }, targetOrigin);
   });
 }
 
@@ -91,6 +93,7 @@ export class CafeAssetManager {
     this.pendingFurnitureLoads = new Map();
     this._liveRigCache = null;
     this._procMouthTex = null;
+    this._lastExternalKey = '';
   }
 
   async getSharedCafeRigFallback() {
@@ -124,6 +127,20 @@ export class CafeAssetManager {
 
   async syncPackStatus(status) {
     this.packStatus = status || { state: 'starter-only', packBaseUrl: '', counts: { students: 0, furniture: 0 } };
+    const nextExternalKey = `${this.packStatus.state}|${this.packStatus.transport || ''}|${this.packStatus.packBaseUrl || ''}|${this.packStatus.packDir || ''}`;
+    if (nextExternalKey !== this._lastExternalKey) {
+      this._lastExternalKey = nextExternalKey;
+      for (const [tid, tpl] of [...this.furnitureTemplates.entries()]) {
+        if (tpl?.meta?.source === 'external') {
+          disposeObject3D(tpl.wrapper);
+          this.furnitureTemplates.delete(tid);
+        }
+      }
+      for (const sidecar of this.sidecarCache.values()) {
+        if (sidecar && sidecar.clipsByName) sidecar.clipsByName.clear();
+      }
+      this.sidecarCache.clear();
+    }
     this.externalStudents.clear();
     this.externalFurniture.clear();
     this.studentMapByMmtId = {};
@@ -361,6 +378,10 @@ export class CafeAssetManager {
       if (prev && prev.file && prev.file.startsWith('blob:')) {
         try { URL.revokeObjectURL(prev.file); } catch {}
       }
+      const prevTpl = this.furnitureTemplates.get(id);
+      if (prevTpl && prevTpl.wrapper) {
+        disposeObject3D(prevTpl.wrapper);
+      }
       this.furnitureTemplates.delete(id);
       const entry = {
         id,
@@ -397,6 +418,19 @@ export class CafeAssetManager {
     };
     this.localBlobStudents.set(id, entry);
     return entry;
+  }
+
+  revokeAllLocalBlobs() {
+    for (const f of this.localBlobFurniture.values()) {
+      if (f && f.file && f.file.startsWith('blob:')) {
+        try { URL.revokeObjectURL(f.file); } catch {}
+      }
+    }
+    for (const s of this.localBlobStudents.values()) {
+      if (s && s.glb && s.glb.startsWith('blob:')) {
+        try { URL.revokeObjectURL(s.glb); } catch {}
+      }
+    }
   }
 
   getAllStudents() {
@@ -791,6 +825,9 @@ export function repairStaticEyeMouth(targetRoot, sharedMouthTexture, defaultTile
     mouthGeom.clearGroups();
 
     const mouthUvArr = new Float32Array(uvAttr.array);
+    if (eyeMesh.geometry !== geom) {
+      geom.dispose();
+    }
     const row0 = Math.floor(defaultTile / 100);
     const col0 = defaultTile % 100;
     const offX = col0 / 8;
