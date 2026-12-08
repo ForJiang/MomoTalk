@@ -1521,12 +1521,14 @@ function findOllamaBin() {
     path.join(home, 'AppData', 'Local', 'Programs', 'Ollama', 'ollama.exe'),
     'C:\\Program Files\\Ollama\\ollama.exe',
     ...(process.env.PATH || '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, 'ollama.exe')),
-  ])] : [
+  ])] : [...new Set([
     path.join(home, '.local', 'opt', 'ollama', 'ollama'),
     '/opt/homebrew/bin/ollama',
     '/usr/local/bin/ollama',
+    '/usr/bin/ollama',
     '/Applications/Ollama.app/Contents/Resources/ollama',
-  ];
+    ...(process.env.PATH || '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, 'ollama')),
+  ])];
   return candidates.find((p) => { try { return fs.existsSync(p); } catch { return false; } }) || '';
 }
 
