@@ -106,11 +106,21 @@ jobs:
           if [ "$HOST_ARCH" = "arm64" ]; then
             "dist/mac-arm64/MomoTalk.app/Contents/MacOS/MomoTalk" \
               --self-test \
+              --use-gl=angle \
+              --use-angle=swiftshader \
+              --enable-webgl \
+              --enable-unsafe-swiftshader \
+              --ignore-gpu-blocklist \
               --locale=zh-CN \
               --user-data-dir="$RUNNER_TEMP/mmt-userdata" 2>&1 | tee "$RUNNER_TEMP/selftest.log"
           else
             npx electron . \
               --self-test \
+              --use-gl=angle \
+              --use-angle=swiftshader \
+              --enable-webgl \
+              --enable-unsafe-swiftshader \
+              --ignore-gpu-blocklist \
               --locale=zh-CN \
               --user-data-dir="$RUNNER_TEMP/mmt-userdata" 2>&1 | tee "$RUNNER_TEMP/selftest.log"
           fi

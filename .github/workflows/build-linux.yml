@@ -77,6 +77,11 @@ jobs:
             --self-test \
             --ozone-platform=x11 \
             --no-sandbox \
+            --use-gl=angle \
+            --use-angle=swiftshader \
+            --enable-webgl \
+            --enable-unsafe-swiftshader \
+            --ignore-gpu-blocklist \
             --locale=zh-CN \
             --user-data-dir="$RUNNER_TEMP/mmt-userdata" 2>&1 | tee "$RUNNER_TEMP/selftest.log"
           grep -q "SELFTEST_OK" "$RUNNER_TEMP/selftest.log"
