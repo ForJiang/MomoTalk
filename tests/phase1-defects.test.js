@@ -785,3 +785,67 @@ test('Phase 1.6: cafe-extension enforces origin/source on postMessage and web-po
   assert.equal(personaAtOrigTime, '{"10000":"persona-restored"}', 'mmtWebStorage must be restored BEFORE orig importData runs');
   assert.equal(lsMap.has('mmt_cafe_remote_url_v1'), false, 'unsafe SSRF remoteUrl must not be persisted during restore');
 });
+
+test('Phase 1.7: main.js Linux Ollama inspect selects install.sh instead of PowerShell irm', async (t) => {
+  if (process.platform !== 'linux') {
+    t.skip('Linux-specific inspectLocalOllama check');
+    return;
+  }
+  const Module = require('module');
+  const origLoad = Module._load;
+  const tmpUserData = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt_p1_linux_'));
+  const handlers = new Map();
+
+  Module._load = function (request) {
+    if (request === 'electron') {
+      return {
+        app: {
+          setName: () => {},
+          setAppUserModelId: () => {},
+          setAboutPanelOptions: () => {},
+          getVersion: () => PKG_JSON.version,
+          getLocale: () => 'zh-CN',
+          getPath: () => tmpUserData,
+          requestSingleInstanceLock: () => false,
+          quit: () => {},
+          on: () => {},
+          whenReady: () => new Promise(() => {}),
+          isPackaged: false,
+        },
+        BrowserWindow: function () {},
+        Menu: { buildFromTemplate: () => ({}), setApplicationMenu: () => {} },
+        shell: { openExternal: async () => {}, openPath: async () => '' },
+        dialog: { showMessageBox: async () => ({ response: 1 }), showSaveDialog: async () => ({ canceled: true }), showOpenDialog: async () => ({ canceled: true }) },
+        ipcMain: { handle: (ch, fn) => handlers.set(ch, fn), on: () => {} },
+        net: {
+          fetch: async () => ({
+            ok: true,
+            status: 200,
+            json: async () => ({ models: [] }),
+          }),
+        },
+        safeStorage: { isEncryptionAvailable: () => false },
+        nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+
+  t.after(() => {
+    Module._load = origLoad;
+    delete require.cache[require.resolve(MAIN_PATH)];
+    fs.rmSync(tmpUserData, { recursive: true, force: true });
+  });
+
+  delete require.cache[require.resolve(MAIN_PATH)];
+  require(MAIN_PATH);
+
+  const inspectHandler = handlers.get('mmt-ollama:inspect');
+  assert.equal(typeof inspectHandler, 'function', 'mmt-ollama:inspect registered');
+  const res = await inspectHandler({}, 'http://127.0.0.1:11434/v1');
+  assert.equal(res.platform, 'linux');
+  assert.match(String(res.installCmd || ''), /install\.sh/);
+  assert.match(String(res.installCmdOfficial || ''), /install\.sh/);
+  assert.doesNotMatch(String(res.installCmd || ''), /irm\s|install\.ps1/i);
+  assert.doesNotMatch(String(res.installCmdOfficial || ''), /irm\s|install\.ps1/i);
+});

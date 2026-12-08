@@ -6,7 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <link rel="icon" id="favicon" type="image/png" href="./resources/MomoTalk_favicon.png">
 <link rel="shortcut icon" id="favicon-shortcut" type="image/png" href="./resources/MomoTalk_favicon.png">
-<link rel="apple-touch-icon" id="apple-touch-icon">
+<link rel="apple-touch-icon" id="apple-touch-icon" href="./resources/MomoTalk_favicon.png">
 <meta name="theme-color" content="#f08a9c">
 <title>MomoTalk - 自定义聊天</title>
 <link rel="stylesheet" href="./resources/momotalk.css">
@@ -182,13 +182,6 @@
             <!-- 关于页 -->
             <div id="more-about" class="more-panel">
                 <div class="about-card">
-                    <div class="about-section-title" id="appinfo-title"></div>
-                    <div class="about-row">
-                        <span class="about-label" id="version-label"></span>
-                        <span class="about-value" id="about-version"></span>
-                    </div>
-                </div>
-                <div class="about-card">
                     <div class="about-section-title" id="contact-title"></div>
                     <div class="about-row">
                         <span class="about-label" id="qq-label"></span>
@@ -206,6 +199,13 @@
                 <div class="about-card" id="credits-card">
                     <div class="about-section-title" id="credits-title"></div>
                     <div id="credits-list"></div>
+                </div>
+                <div class="about-card" id="appinfo-card">
+                    <div class="about-section-title" id="appinfo-title"></div>
+                    <div class="about-row">
+                        <span class="about-label" id="version-label"></span>
+                        <span class="about-value" id="about-version"></span>
+                    </div>
                 </div>
                 <div class="privacy-note" id="privacy-note"></div>
             </div>
@@ -2236,6 +2236,16 @@ function itemHtml(it) {
     if (it.type === 'narration1' || it.type === 'narration2') {
         return `<div class="narration ${it.type === 'narration2' ? 'narration2' : 'narration1'}">${escapeHtml(it.text || '')}</div>`;
     }
+    const thinkStr = typeof it.thinking === 'string' ? it.thinking.trim() : '';
+    if (thinkStr) {
+        return `<div class="msg-bubble has-thinking">
+            <details class="mmt-think-box">
+                <summary class="mmt-think-summary"><span class="mmt-think-arrow">›</span><span>${escapeHtml(T('thinkingLabel', null, '思考过程'))}</span></summary>
+                <div class="mmt-think-body">${escapeHtml(thinkStr)}</div>
+            </details>
+            <div class="mmt-msg-text">${escapeHtml(it.text)}</div>
+        </div>`;
+    }
     return `<div class="msg-bubble">${escapeHtml(it.text)}</div>`;
 }
 
@@ -2251,7 +2261,8 @@ function computeBoxSig(box, stu) {
     for (let i = 0; i < items.length; i++) {
         const it = items[i];
         const opts = it.type === 'reply' ? getReplyOptions(it).join('\x1d') : '';
-        out += `\x1e${it.id}\x1c${it.type}\x1c${it.text || ''}\x1c${it.src || ''}\x1c${opts}`;
+        const think = it.thinking ? String(it.thinking) : '';
+        out += `\x1e${it.id}\x1c${it.type}\x1c${it.text || ''}\x1c${it.src || ''}\x1c${opts}\x1c${think}`;
     }
     return out;
 }
@@ -3744,6 +3755,7 @@ function initChatInteractions() {
         if (playback) return;
         if (e.button !== undefined && e.button !== 0) return;
         if (morePanelOpen) { closeMorePanel(); return; }
+        if (e.target.closest('.mmt-think-box')) return;
         const boxEl = e.target.closest('.msg-box[data-box-id]');
         if (!boxEl) return;
         clearPress();
@@ -3772,6 +3784,7 @@ function initChatInteractions() {
 
     container.addEventListener('click', e => {
         if (longPressFired) { longPressFired = false; return; }
+        if (e.target.closest('.mmt-think-box')) return;
         const optionBtn = e.target.closest('.reply-option');
         if (optionBtn) {
             chooseReplyOption(optionBtn);

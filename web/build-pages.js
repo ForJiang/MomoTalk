@@ -29,7 +29,7 @@ function copyFile(srcRel, dstRel) {
 }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const version = String(pkg.version || '1.33.0').trim();
+const version = String(pkg.version || '1.33.1').trim();
 
 if (!PRESERVE_EXISTING) {
   fs.rmSync(OUT, { recursive: true, force: true });
@@ -70,7 +70,7 @@ if (!rawHtml.includes(headTarget) || !rawHtml.includes(bodyTarget)) {
   throw new Error('Unexpected www/index.html structure');
 }
 
-const fjWebBrand = createFjBrand('.', `ForJiang · v${version} Web`);
+const fjWebBrand = createFjBrand('.', `v${version} Web`);
 const webSecurityMeta =
   '<meta name="referrer" content="no-referrer">' +
   '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\' \'wasm-unsafe-eval\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data: blob: https: http:; media-src \'self\' data: blob:; connect-src \'self\' data: blob: https: http:; frame-src \'self\'; worker-src \'self\' blob:; object-src \'none\'; base-uri \'self\'">';

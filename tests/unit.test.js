@@ -2716,3 +2716,223 @@ test('v1.33.0: realistic random proactive messaging in General Settings (eligibi
   randomChk.onchange();
   assert.equal(windowObj.mmtAi.settings.randomMsgEnabled, false);
 });
+
+test('v1.33.1: collapsible model thinking (Gemma4 reasoning), exit-safe per-chat AI queue + typing-dot animation, About layout/version, and unified peach favicon', async () => {
+  // 1. 验证网页与静态资产配置中的版本号、About 排版顺序、及标题栏图标统一为图1圆角桃子图标
+  assert.equal(PKG_JSON.version, '1.33.1');
+  const htmlSrc = fs.readFileSync(path.join(ROOT, 'www', 'index.html'), 'utf8');
+  const cafeHtmlSrc = fs.readFileSync(path.join(ROOT, 'www', 'cafe', 'index.html'), 'utf8');
+  assert.match(cafeHtmlSrc, /rel="icon"[^>]+href="\.\.\/resources\/MomoTalk_favicon\.png"/);
+  assert.equal(RUNNING_DATAS.app.favicon, './resources/MomoTalk_favicon.png');
+  assert.equal(RUNNING_DATAS.app.appleTouchIcon, './resources/MomoTalk_favicon.png');
+  const favBuf = fs.readFileSync(path.join(ROOT, 'www', 'resources', 'MomoTalk_favicon.png'));
+  assert.equal(favBuf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'MomoTalk_favicon.png must be a valid PNG');
+
+  // About 页面中，联系我们卡片与致谢卡片应在 #appinfo-card 之前，且 #appinfo-card 在 #privacy-note 之前
+  const aboutStart = htmlSrc.indexOf('<div id="more-about"');
+  const aboutEnd = htmlSrc.indexOf('<div id="more-general"', aboutStart);
+  const aboutBlock = htmlSrc.slice(aboutStart, aboutEnd);
+  assert.ok(aboutBlock.indexOf('id="contact-title"') < aboutBlock.indexOf('id="appinfo-card"'), '#appinfo-card must be below contact/developer info');
+  assert.ok(aboutBlock.indexOf('id="appinfo-card"') < aboutBlock.indexOf('id="privacy-note"'), '#appinfo-card must precede privacy-note');
+
+  // 验证 itemHtml 含 thinking 时输出折叠 details + .mmt-msg-text，并检查 main.js / build-pages.js 无 ForJiang · 版本前缀
+  assert.match(htmlSrc, /details class="mmt-think-box"/);
+  assert.match(htmlSrc, /<div class="mmt-msg-text">\$\{escapeHtml\(it\.text\)\}<\/div>/);
+  const mainSrc = fs.readFileSync(MAIN_PATH, 'utf8');
+  assert.doesNotMatch(mainSrc, /createFjBrand\([^)]*'ForJiang · /);
+  const buildPagesSrc = fs.readFileSync(path.join(ROOT, 'web', 'build-pages.js'), 'utf8');
+  assert.doesNotMatch(buildPagesSrc, /createFjBrand\([^)]*ForJiang · /);
+
+  // 2. 运行态沙箱验证：Gemma4 message.reasoning 折叠字段透传 + 退出 A 后不阻塞 B + 重进 A 恢复三点轮流动画 + 完成后强刷落盘
+  const env = createDomSandbox('http://127.0.0.1:18095/tok/index.html');
+  const { windowObj, doc, localStorage } = env;
+  const winListeners = new Map();
+  windowObj.addEventListener = (ev, fn) => {
+    const arr = winListeners.get(ev) || [];
+    arr.push(fn);
+    winListeners.set(ev, arr);
+  };
+  windowObj.dispatchEvent = (ev) => {
+    const arr = winListeners.get(ev && ev.type) || [];
+    for (const fn of arr) fn(ev);
+    return true;
+  };
+  windowObj.__MMT_LOCALE = 'zh-CN';
+  windowObj.__MMT_FJ = {
+    name: 'ForJiang',
+    avatar: './__fj/avatar.jpg',
+    url: 'https://forjiang.github.io',
+    version: 'ForJiang · v1.33.1',
+    contact: { email: 'test@example.com', site: 'https://forjiang.github.io', bilibili: 'https://b23.tv/edD6tm9' },
+    contributors: [{ id: 'shiroya', name: '星野白夜', avatar: './__fj/shiroya-avatar.jpg', contact: {} }],
+  };
+
+  // About DOM 验证 mmt-locale applyBrand() 去前缀及顺序保障
+  const moreAbout = doc.createElement('div');
+  moreAbout.id = 'more-about';
+  const appInfoCard = doc.createElement('div');
+  appInfoCard.className = 'about-card';
+  appInfoCard.id = 'appinfo-card';
+  const appInfoTitle = doc.createElement('div');
+  appInfoTitle.id = 'appinfo-title';
+  const aboutVer = doc.createElement('span');
+  aboutVer.id = 'about-version';
+  appInfoCard.append(appInfoTitle, aboutVer);
+  const devCard = doc.createElement('div');
+  devCard.className = 'more-dev-card';
+  const devAv = doc.createElement('img');
+  devAv.id = 'developer-avatar';
+  const devName = doc.createElement('div');
+  devName.id = 'developer-name';
+  devCard.append(devAv, devName);
+  const creditsCard = doc.createElement('div');
+  creditsCard.id = 'credits-card';
+  const privacyNote = doc.createElement('div');
+  privacyNote.id = 'privacy-note';
+  moreAbout.append(appInfoCard, creditsCard, privacyNote);
+  doc.body.append(devCard, moreAbout);
+
+  // Chat DOM + settings
+  const chatContent = doc.createElement('div');
+  chatContent.id = 'chat-content';
+  const headerName = doc.createElement('div');
+  headerName.id = 'chat-header-name';
+  const headerAv = doc.createElement('img');
+  headerAv.id = 'chat-header-avatar';
+  const moreGen = doc.createElement('div');
+  moreGen.id = 'more-general';
+  doc.body.append(headerAv, headerName, chatContent, moreGen);
+
+  localStorage.setItem('momotalk_settings_v1', JSON.stringify({ animationTime: 1350 }));
+  localStorage.setItem('mmt_ai_settings_v1', JSON.stringify({
+    enabled: true,
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    model: 'gemma4:12b',
+    visOn: false,
+  }));
+
+  vm.runInContext(LOCALE_SRC, env.ctx);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(aboutVer.textContent, 'v1.33.1', 'ForJiang · prefix must be stripped from About version');
+  assert.equal(devName.textContent, 'ForJiang', 'Developer name must still show ForJiang');
+  const aboutChildren = moreAbout._children;
+  assert.ok(aboutChildren.indexOf(devCard) < aboutChildren.indexOf(appInfoCard), 'Developer card precedes App Info');
+  assert.ok(aboutChildren.indexOf(appInfoCard) < aboutChildren.indexOf(privacyNote), 'App Info precedes Privacy Note');
+
+  let resolveChatA = null;
+  let flushedCount = 0;
+  windowObj.flushSaveChats = (force) => { if (force) flushedCount++; };
+  windowObj.mmtSafe = { encrypt: async (s) => s, decrypt: async (s) => s };
+  windowObj.mmtImages = { list: async () => [] };
+  windowObj.mmtVoiceBridge = {
+    request: async (url, opts) => {
+      if (url.endsWith('/models')) return { status: 200, text: JSON.stringify({ data: [{ id: 'gemma4:12b' }] }) };
+      if (url.endsWith('/chat/completions')) {
+        const body = JSON.parse(opts.body);
+        const content = body.messages.map((m) => m.content).join('\n');
+        if (content.includes('给星野的问候')) {
+          return await new Promise((res) => { resolveChatA = res; });
+        }
+        return {
+          status: 200,
+          text: JSON.stringify({
+            choices: [{
+              message: {
+                content: '白子也收到老师的早安了！',
+                reasoning: '先礼貌回应老师，再保持平静可靠的口吻。',
+              },
+            }],
+          }),
+        };
+      }
+      return { status: 404, text: '' };
+    },
+  };
+
+  let currentId = 'chatA';
+  const chatsMap = {
+    chatA: {
+      id: 'chatA',
+      name: '小鸟游 星野',
+      nameCn: '小鸟游星野',
+      history: [{ role: 'sensei', text: '给星野的问候' }],
+      get count() { return this.history.length; },
+      pushStudent(text, _tid, meta) {
+        this.history.push(Object.assign({ role: 'student', text }, meta && meta.thinking ? { thinking: meta.thinking } : {}));
+      },
+    },
+    chatB: {
+      id: 'chatB',
+      name: '砂狼 白子',
+      nameCn: '砂狼白子',
+      history: [{ role: 'sensei', text: '早安白子' }],
+      get count() { return this.history.length; },
+      pushStudent(text, _tid, meta) {
+        this.history.push(Object.assign({ role: 'student', text }, meta && meta.thinking ? { thinking: meta.thinking } : {}));
+      },
+    },
+  };
+  windowObj.__mmtChatState = (overrideId) => {
+    const id = overrideId != null ? overrideId : currentId;
+    return id ? (chatsMap[id] || null) : null;
+  };
+
+  vm.runInContext(AI_SRC, env.ctx);
+  await new Promise((r) => setTimeout(r, 20));
+
+  // A 启动请求后未返回：此时正在输入气泡必须使用系统三点轮流变化动画（.typing-box / .typing-bubble / .typing-dot + 1350ms）
+  headerName.textContent = '小鸟游 星野';
+  const genAPromise = windowObj.mmtAi.generate();
+  await new Promise((r) => setTimeout(r, 30));
+  const typingRowA = doc.querySelector('.typing-box');
+  assert.ok(typingRowA, 'AI typing indicator should use .typing-box');
+  assert.equal(typingRowA.style['--typing-dur'], '1350ms', 'AI typing speed must match animationTime setting');
+  assert.equal(typingRowA.querySelectorAll('.typing-dot').length, 3, 'AI typing indicator must render 3 .typing-dot elements');
+
+  // 用户在 A 未回完时退出对话（currentId = null），再切到 B 对话：必须立即成功，绝不被 A 锁死！
+  currentId = null;
+  chatContent.innerHTML = '';
+  windowObj.dispatchEvent({ type: 'mmt:chat-rendered', detail: { chatId: null } });
+  assert.equal(doc.querySelector('.typing-box'), null);
+
+  currentId = 'chatB';
+  headerName.textContent = '砂狼 白子';
+  await windowObj.mmtAi.generate();
+  const lastB = chatsMap.chatB.history[chatsMap.chatB.history.length - 1];
+  assert.equal(lastB.role, 'student');
+  assert.equal(lastB.text, '白子也收到老师的早安了！');
+  assert.equal(lastB.thinking, '先礼貌回应老师，再保持平静可靠的口吻。');
+
+  // 切回仍在等待中的 A：应立即恢复 .typing-box 三点动画！
+  currentId = 'chatA';
+  headerName.textContent = '小鸟游 星野';
+  chatContent.innerHTML = '';
+  windowObj.dispatchEvent({ type: 'mmt:chat-rendered', detail: { chatId: 'chatA' } });
+  assert.ok(doc.querySelector('.typing-box'), 'Re-entering in-flight chat A must restore 3-dot typing indicator');
+
+  // 再切回列表（退出 A），随后 A 的后端模型终于返回 Gemma4 reasoning + content：A 消息必须落盘而不丢失
+  currentId = null;
+  chatContent.innerHTML = '';
+  assert.equal(typeof resolveChatA, 'function');
+  resolveChatA({
+    status: 200,
+    text: JSON.stringify({
+      choices: [{
+        message: {
+          content: '唔嘿～老师终于来找大叔聊天了呀。',
+          reasoning: '1. 保持慵懒大叔口吻。\n2. 自然回应老师的问候。',
+        },
+      }],
+    }),
+  });
+  await genAPromise;
+  const lastA = chatsMap.chatA.history[chatsMap.chatA.history.length - 1];
+  assert.equal(lastA.role, 'student');
+  assert.equal(lastA.text, '唔嘿～老师终于来找大叔聊天了呀。');
+  assert.equal(lastA.thinking, '1. 保持慵懒大叔口吻。\n2. 自然回应老师的问候。');
+  assert.ok(flushedCount >= 2, 'flushSaveChats(true) must persist off-screen completed replies immediately');
+
+  // 3. 验证 voice-extension.js 提取气泡正文时跳过折叠思考过程，只朗读 .mmt-msg-text
+  const voiceSrc = fs.readFileSync(path.join(ROOT, 'voice-extension.js'), 'utf8');
+  assert.match(voiceSrc, /querySelector\(['"]\.mmt-msg-text['"]\)/, 'voice-extension must read .mmt-msg-text instead of collapsed reasoning');
+});

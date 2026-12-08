@@ -628,7 +628,8 @@
       const item = items[itemIdx];
       const bubble = item.querySelector(':scope > .msg-bubble');
       if (!bubble) continue;
-      const text = bubble.textContent;
+      const textEl = typeof bubble.querySelector === 'function' ? bubble.querySelector('.mmt-msg-text') : null;
+      const text = (textEl || bubble).textContent;
       if (!text || !text.trim()) continue;
       if (!item.querySelector('.mmt-say')) {
         const btn = document.createElement('button');

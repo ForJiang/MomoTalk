@@ -21,6 +21,7 @@ const proxyCore = require('./core/proxy');
 const WWW_ROOT = path.join(__dirname, 'www');
 const IS_MAC = process.platform === 'darwin';
 const IS_WIN = process.platform === 'win32';
+const IS_LINUX = process.platform === 'linux';
 const VOICE_STUDIO_DIR = process.env.MMT_VOICE_STUDIO_DIR || '';
 const VOICE_SRC = (() => {
   try { return fs.readFileSync(path.join(__dirname, 'voice-extension.js'), 'utf8'); } catch { return ''; }
@@ -142,7 +143,7 @@ const SHELL = {
 };
 const LANG_NAMES = { 'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English', ja: '日本語' };
 
-const FJ_BRAND = brandManifest.createFjBrand(BASE, 'ForJiang · v' + app.getVersion());
+const FJ_BRAND = brandManifest.createFjBrand(BASE, 'v' + app.getVersion());
 const FJ_ASSETS = brandManifest.FJ_ASSETS;
 const MIME = brandManifest.MIME_TYPES;
 
@@ -254,7 +255,7 @@ async function getCafeStatusPayloadAsync() {
   };
 }
 
-// 页面顶栏拖拽移动窗口 + 给 macOS 红绿灯让位
+// 页面顶栏拖拽移动窗口 + 各平台标题栏留白
 const FRAME_CSS = `
   .header, .chat-header, .more-header { -webkit-app-region: drag; }
   .header a, .header button, .chat-header .back-btn,
@@ -265,9 +266,11 @@ const FRAME_CSS = `
   .header, .chat-header, .more-header { padding-right: 140px !important; padding-left: 12px !important; }
   .chat-header-tools { gap: 4px !important; }
   .chat-tool-btn { width: 32px !important; }
-` : `
+` : (IS_MAC ? `
   .header, .chat-header, .more-header { padding-left: 80px !important; }
-`);
+` : `
+  .header, .chat-header, .more-header { padding-left: 12px !important; padding-right: 12px !important; }
+`));
 
 const SECURITY_HEADERS = Object.freeze({
   'X-Content-Type-Options': 'nosniff',
@@ -551,8 +554,9 @@ function createWindow(url) {
     title: 'MomoTalk',
     backgroundColor: '#fdf3f5',
     ...(fs.existsSync(winIcon) ? { icon: winIcon } : {}),
-    titleBarStyle: IS_MAC ? 'hiddenInset' : 'hidden',
+    titleBarStyle: IS_MAC ? 'hiddenInset' : (IS_WIN ? 'hidden' : 'default'),
     ...(IS_WIN ? { autoHideMenuBar: true, titleBarOverlay: { color: '#e56d84', symbolColor: '#ffffff', height: 36 } } : {}),
+    ...(IS_LINUX ? { autoHideMenuBar: true } : {}),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -1175,7 +1179,7 @@ ipcMain.handle('mmt-data:clear-all', async (e) => {
   return true;
 });
 
-// 基础 TTS：macOS say+afconvert / Windows PowerShell System.Speech 转 WAV（经环境变量传参防注入，全程本地）
+// 基础 TTS：macOS say+afconvert / Windows PowerShell System.Speech / Linux espeak-ng|espeak 转 WAV（全程本地）
 ipcMain.handle('mmt-tts:base', async (_e, { text, rate }) => {
   const { execFile } = require('child_process');
   const run = (cmd, args, opts) => new Promise((res, rej) => execFile(cmd, args, opts || {}, (e) => (e ? rej(e) : res())));
@@ -1204,6 +1208,20 @@ ipcMain.handle('mmt-tts:base', async (_e, { text, rate }) => {
         windowsHide: true,
         env: { ...process.env, MMT_TTS_TEXT: cleanText, MMT_TTS_WAV: wav, MMT_TTS_RATE: String(winRate) },
       });
+      const buf = await fsp.readFile(wav);
+      return { b64: buf.toString('base64'), mime: 'audio/wav' };
+    }
+    if (IS_LINUX) {
+      const rateArg = String(Math.max(80, Math.min(360, wpm)));
+      let synthesized = false;
+      for (const bin of ['espeak-ng', 'espeak']) {
+        try {
+          await run(bin, ['-w', wav, '-v', 'zh', '-s', rateArg, '--', cleanText], { timeout: 30000 });
+          synthesized = true;
+          break;
+        } catch {}
+      }
+      if (!synthesized) return null;
       const buf = await fsp.readFile(wav);
       return { b64: buf.toString('base64'), mime: 'audio/wav' };
     }
@@ -1300,8 +1318,8 @@ async function fetchLocalOllamaTags(origin, timeoutMs = 2500) {
 async function inspectLocalOllama(baseUrl) {
   const origin = resolveLocalOllamaOrigin(baseUrl);
   const platform = IS_MAC ? 'mac' : (IS_WIN ? 'win' : process.platform);
-  const installCmd = IS_MAC ? OLLAMA_INSTALL_CMD_MAC : OLLAMA_INSTALL_CMD_WIN;
-  const installCmdOfficial = IS_MAC ? OLLAMA_INSTALL_CMD_MAC_OFFICIAL : OLLAMA_INSTALL_CMD_WIN_OFFICIAL;
+  const installCmd = IS_WIN ? OLLAMA_INSTALL_CMD_WIN : OLLAMA_INSTALL_CMD_MAC;
+  const installCmdOfficial = IS_WIN ? OLLAMA_INSTALL_CMD_WIN_OFFICIAL : OLLAMA_INSTALL_CMD_MAC_OFFICIAL;
   let bin = findOllamaBin();
   let tagInfo = await fetchLocalOllamaTags(origin, 2500);
   if (!tagInfo.reachable && bin) {
@@ -1444,7 +1462,7 @@ ipcMain.handle('mmt-ollama:install-and-pull', async (e, { model, baseUrl, useChi
       ? (IS_WIN
         ? [...OLLAMA_CN_MIRROR_BASES.map((b) => buildOllamaWinInstallCmd(b)), OLLAMA_INSTALL_CMD_WIN_OFFICIAL]
         : [...OLLAMA_CN_SH_MIRRORS.map((s, idx) => buildOllamaMacInstallCmd(s, OLLAMA_CN_MIRROR_BASES[idx] || OLLAMA_CN_MIRROR_BASES[1])), OLLAMA_INSTALL_CMD_MAC_OFFICIAL])
-      : [IS_MAC ? OLLAMA_INSTALL_CMD_MAC_OFFICIAL : OLLAMA_INSTALL_CMD_WIN_OFFICIAL];
+      : [IS_WIN ? OLLAMA_INSTALL_CMD_WIN_OFFICIAL : OLLAMA_INSTALL_CMD_MAC_OFFICIAL];
 
     let lastRes = { code: -1, error: 'unknown' };
     for (let i = 0; i < candidates.length; i++) {
@@ -1549,6 +1567,14 @@ ipcMain.handle('mmt-voice:request', async (_e, { url, opts = {} }) => {
 app.setName('MomoTalk');
 if (IS_WIN && typeof app.setAppUserModelId === 'function') {
   app.setAppUserModelId('io.github.zakosensei.momotalk');
+}
+if (IS_LINUX && app.commandLine && typeof app.commandLine.appendSwitch === 'function') {
+  const hasExplicitOzone = process.argv.some((a) => String(a).startsWith('--ozone-platform'));
+  if (process.env.WAYLAND_DISPLAY && !hasExplicitOzone) {
+    app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+    app.commandLine.appendSwitch('enable-wayland-ime');
+    app.commandLine.appendSwitch('wayland-text-input-version', '3');
+  }
 }
 app.setAboutPanelOptions({
   applicationName: 'MomoTalk',

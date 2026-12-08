@@ -1,0 +1,111 @@
+name: Build Windows (x64)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '可选：填写已有 Release 标签（如 v1.33.1）自动上传安装包；留空则仅生成 Artifact'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-win-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-win-x64:
+    runs-on: windows-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Resolve version & artifact names
+        shell: bash
+        run: |
+          APP_VERSION=$(node -p "require('./package.json').version")
+          EXE_NAME="MomoTalk-Setup-${APP_VERSION}-x64.exe"
+          EXE_PATH="dist/${EXE_NAME}"
+          {
+            echo "APP_VERSION=${APP_VERSION}"
+            echo "EXE_NAME=${EXE_NAME}"
+            echo "EXE_PATH=${EXE_PATH}"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Windows x64 NSIS installer
+        shell: bash
+        run: npm run dist:win -- --publish never
+
+      - name: Verify Windows installer & bundled docs
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -la dist/
+          test -s "$EXE_PATH"
+          sha256sum "$EXE_PATH" | tee "${EXE_PATH}.sha256"
+          test -f "dist/win-unpacked/resources/docs/MomoTalk-部署指南.pdf"
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomoTalk-${{ env.APP_VERSION }}-windows-x64
+          path: |
+            ${{ env.EXE_PATH }}
+            ${{ env.EXE_PATH }}.sha256
+          retention-days: 14
+
+      - name: Upload installer to GitHub Release (tag push or manual release_tag)
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET_TAG="$INPUT_RELEASE_TAG"
+          else
+            TARGET_TAG="$GITHUB_REF_NAME"
+          fi
+          echo "Target Release tag: $TARGET_TAG"
+          set +e
+          if ! gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+            if [ "${{ github.event_name }}" = "push" ]; then
+              if gh release create "$TARGET_TAG" "$EXE_PATH" --title "$TARGET_TAG" --generate-notes; then
+                exit 0
+              fi
+            else
+              echo "Error: Release '$TARGET_TAG' does not exist for workflow_dispatch upload." >&2
+              exit 1
+            fi
+          fi
+          set -e
+          for i in 1 2 3 4 5; do
+            if gh release upload "$TARGET_TAG" "$EXE_PATH" --clobber; then
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1

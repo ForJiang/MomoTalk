@@ -218,7 +218,11 @@
   const a = (key, fallback) => AL[key] || fallback;
   const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  let generating = false;
+  const activeChatReqs = new Map();
+  const pendingChatReqs = new Set();
+  const autoTimerByChat = new Map();
+  let reqSeq = 0;
+  const isAnyGenerating = () => activeChatReqs.size > 0;
   let typingEl = null;
 
   // ── LLM 调用（经主进程代理）──────────────────────────────
@@ -311,7 +315,7 @@
     return true;
   }
 
-  async function chatCompletion(messages, temperature) {
+  async function chatCompletionRich(messages, temperature) {
     const base = normalizeBaseUrl(S.baseUrl);
     const url = /\/chat\/completions$/i.test(base) ? base : (base + '/chat/completions');
     const isOllama = isOllamaEndpoint(base);
@@ -365,18 +369,46 @@
           throw new Error('HTTP ' + r.status + (detail ? ' ' + detail : ''));
         }
         const data = JSON.parse(r.text);
-        let text = data && data.choices && data.choices[0] && data.choices[0].message
-          ? String(data.choices[0].message.content || '').trim() : '';
-        const stripped = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-        if (stripped) text = stripped;
+        const msg = data && data.choices && data.choices[0] && data.choices[0].message;
+        const rawText = msg
+          ? String(msg.content || '').trim()
+          : String((data && data.message && data.message.content) || '').trim();
+        const extraParts = [];
+        const addThink = (v) => {
+          const s = String(v == null ? '' : v).trim();
+          if (s && !extraParts.includes(s)) extraParts.push(s);
+        };
+        if (msg) {
+          addThink(msg.reasoning);
+          addThink(msg.reasoning_content);
+          addThink(msg.thinking);
+        }
+        if (data && data.message && data.message !== msg) {
+          addThink(data.message.reasoning);
+          addThink(data.message.reasoning_content);
+          addThink(data.message.thinking);
+        }
+        const stripped = rawText.replace(/<(think|thought)>([\s\S]*?)<\/\1>/gi, (_m, _tag, inner) => {
+          addThink(inner);
+          return '';
+        }).trim();
+        const text = stripped || rawText;
+        const thinking = stripped
+          ? extraParts.join('\n\n').trim()
+          : extraParts.filter((x) => !rawText.includes(x)).join('\n\n').trim();
         if (!text) throw new Error('empty response');
-        return text;
+        return { text, thinking };
       } catch (e) {
         lastErr = e;
         if (/HTTP 40[0134]|HTTP 422/.test(String(lastErr))) break;
       }
     }
     throw lastErr;
+  }
+
+  async function chatCompletion(messages, temperature) {
+    const res = await chatCompletionRich(messages, temperature);
+    return res.text;
   }
 
   async function listModels() {
@@ -547,19 +579,40 @@
     return msgs;
   }
 
-  function showTyping() {
+  function getTypingDurMs() {
+    try {
+      const raw = localStorage.getItem('momotalk_settings_v1');
+      if (raw) {
+        const cfg = JSON.parse(raw);
+        const t = Number(cfg && cfg.animationTime);
+        if (Number.isFinite(t) && t >= 300 && t <= 5000) return t;
+      }
+    } catch {}
+    return 1000;
+  }
+
+  function showTyping(forChatId) {
     removeTyping();
+    const cur = window.__mmtChatState && window.__mmtChatState();
+    const cid = forChatId != null ? String(forChatId) : (cur && cur.id != null ? String(cur.id) : '');
+    if (forChatId != null && (!cur || cur.id == null || String(cur.id) !== cid)) return;
     const container = document.getElementById('chat-content');
     if (!container) return;
     const av = document.getElementById('chat-header-avatar');
+    const nameEl = document.getElementById('chat-header-name');
+    const stuName = (nameEl && nameEl.textContent) || (cur && cur.name) || '';
+    const dur = getTypingDurMs();
     const row = document.createElement('div');
-    row.className = 'msg-box student mmt-typing-row';
+    row.className = 'msg-box student typing-box mmt-typing-row';
+    if (cid) row.dataset.mmtTypingChat = cid;
+    row.style.setProperty('--typing-dur', dur + 'ms');
     row.innerHTML = `
       <img class="box-avatar" src="${av && av.src ? escHtml(av.src) : ''}" alt="">
       <div class="box-body">
+        ${stuName ? `<div class="box-name">${escHtml(stuName)}</div>` : ''}
         <div class="box-items"><div class="msg-item">
-          <div class="msg-bubble mmt-typing" title="${escHtml(a('typing', '正在输入…'))}">
-            <span class="mmt-dot"></span><span class="mmt-dot"></span><span class="mmt-dot"></span>
+          <div class="msg-bubble typing-bubble mmt-typing" title="${escHtml(a('typing', '正在输入…'))}">
+            <span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>
           </div>
         </div></div>
       </div>`;
@@ -568,8 +621,23 @@
     typingEl = row;
   }
 
-  function removeTyping() {
-    if (typingEl) { typingEl.remove(); typingEl = null; }
+  function removeTyping(forChatId) {
+    if (!typingEl) return;
+    if (forChatId != null && typingEl.dataset && typingEl.dataset.mmtTypingChat && typingEl.dataset.mmtTypingChat !== String(forChatId)) {
+      return;
+    }
+    typingEl.remove();
+    typingEl = null;
+  }
+
+  function syncActiveTypingIndicator() {
+    try {
+      const cur = window.__mmtChatState && window.__mmtChatState();
+      if (!cur || cur.id == null) { removeTyping(); return; }
+      const cid = String(cur.id);
+      if (activeChatReqs.has(cid)) showTyping(cid);
+      else removeTyping(cid);
+    } catch {}
   }
 
   function toast(msg, ok) {
@@ -615,16 +683,25 @@
     finally { summarizing = false; }
   }
 
-  async function generate() {
-    const state = window.__mmtChatState && window.__mmtChatState();
-    if (!state || !state.id || generating) return;
-    const targetChatId = state.id;
+  async function generate(explicitChatId) {
+    const initState = explicitChatId != null
+      ? (window.__mmtChatState && window.__mmtChatState(explicitChatId))
+      : (window.__mmtChatState && window.__mmtChatState());
+    if (!initState || initState.id == null) return;
+    const targetChatId = initState.id;
+    const cid = String(targetChatId);
+    if (activeChatReqs.has(cid)) {
+      pendingChatReqs.add(cid);
+      return;
+    }
     if (!S.baseUrl || !S.model) { toast(a('fail', 'AI 回复失败：') + 'API URL / model', false); return; }
-    generating = true;
-    showTyping();
+    const reqToken = ++reqSeq;
+    activeChatReqs.set(cid, { token: reqToken, chatId: targetChatId, startedAt: Date.now() });
+    showTyping(cid);
     try {
       // 视觉识别：最后一条是图片消息 → 先由视觉模型“看图”，描述注入上下文后再回复
-      const last0 = state.history.length ? state.history[state.history.length - 1] : null;
+      const liveState0 = (window.__mmtChatState && window.__mmtChatState(targetChatId)) || initState;
+      const last0 = liveState0.history.length ? liveState0.history[liveState0.history.length - 1] : null;
       const visDescs0 = loadVisDescs();
       if (S.visOn !== false && last0 && last0.role === 'sensei' && last0.rawUrl && !visDescs0[last0.rawUrl]) {
         toast(a('visDoing', '正在识别图片内容…（首次需加载视觉模型，请稍候）'), true);
@@ -637,12 +714,18 @@
       }
       let imageList = [];
       try { imageList = (await window.mmtImages.list()) || []; } catch {}
-      const msgs = buildMessages(state, imageList);
-      const text = await chatCompletion(msgs, S.temperature);
-      removeTyping();
+      const latestBeforeCall = (window.__mmtChatState && window.__mmtChatState(targetChatId)) || liveState0;
+      const msgs = buildMessages(latestBeforeCall, imageList);
+      const reply = await chatCompletionRich(msgs, S.temperature);
+
+      const curOpen = window.__mmtChatState && window.__mmtChatState();
+      const isStillOpen = Boolean(curOpen && curOpen.id != null && String(curOpen.id) === cid);
+      if (isStillOpen) removeTyping(cid);
+
       // 解析图片引用：只用图源里真实存在的图片，编造的地址整段干净移除
       const imgUrls = [];
-      let clean = String(text);
+      let clean = String(reply.text || '');
+      const thinkingText = String(reply.thinking || '').trim();
       // 1) markdown 图片 ![alt](url)：url 在图源里 → 转成 [图:N]；编造 → 整段删除
       clean = clean.replace(/!\[[^\]]*\]\(([^)\s]+)\)/gi, (m, url) => {
         const hit = imageList.find((im) => im.url === url);
@@ -663,8 +746,29 @@
       });
       // 4) 清理残留的孤儿括号/空白
       clean = clean.replace(/\n{3,}/g, '\n\n').replace(/[\[(]{1,2}\s*$/, '').trim();
-      if (clean) state.pushStudent(clean, targetChatId);
-      for (const u of imgUrls.slice(0, 3)) state.pushStudent(u, targetChatId);
+
+      const targetState = window.__mmtChatState && window.__mmtChatState(targetChatId);
+      if (targetState && targetState.id != null) {
+        let thoughtAttached = false;
+        if (clean) {
+          targetState.pushStudent(clean, targetChatId, thinkingText ? { thinking: thinkingText } : undefined);
+          thoughtAttached = true;
+        }
+        for (const u of imgUrls.slice(0, 3)) {
+          targetState.pushStudent(u, targetChatId, (!thoughtAttached && thinkingText) ? { thinking: thinkingText } : undefined);
+          thoughtAttached = true;
+        }
+        if (typeof window.flushSaveChats === 'function') {
+          try { window.flushSaveChats(true); } catch {}
+        }
+        if (!isStillOpen && clean) {
+          const preview = clean.length > 26 ? (clean.slice(0, 26) + '…') : clean;
+          const note = a('randomIncoming', '💬 {name}：{text}')
+            .replace('{name}', targetState.name || targetState.nameCn || '')
+            .replace('{text}', preview);
+          toast(note, true);
+        }
+      }
       // 视觉识别：仅当最新图片尚未缓存时后台“看图”
       if (S.visOn !== false && imgUrls.length && !loadVisDescs()[String(imgUrls[0])]) {
         (async () => {
@@ -674,28 +778,29 @@
           } catch {}
         })();
       }
-      maybeSummarize(targetChatId, state.name); // 后台长期记忆摘要，不阻塞
+      maybeSummarize(targetChatId, (targetState && targetState.name) || initState.name); // 后台长期记忆摘要，不阻塞
     } catch (e) {
-      removeTyping();
+      const curOpen = window.__mmtChatState && window.__mmtChatState();
+      if (curOpen && curOpen.id != null && String(curOpen.id) === cid) removeTyping(cid);
       toast(a('fail', 'AI 回复失败：') + (e.message || e), false);
     } finally {
-      generating = false;
-      if (pendingGenerate) {
-        pendingGenerate = false;
+      const rec = activeChatReqs.get(cid);
+      if (rec && rec.token === reqToken) activeChatReqs.delete(cid);
+      syncActiveTypingIndicator();
+      if (pendingChatReqs.has(cid)) {
+        pendingChatReqs.delete(cid);
         try {
-          const stNow = window.__mmtChatState && window.__mmtChatState();
+          const stNow = window.__mmtChatState && window.__mmtChatState(targetChatId);
           const lastNow = stNow && stNow.history[stNow.history.length - 1];
-          if (S.enabled && localStorage.getItem('mmt_demo_mode_v1') !== '1' && stNow && stNow.id && lastNow && lastNow.role === 'sensei') {
-            setTimeout(generate, 200);
+          if (S.enabled && localStorage.getItem('mmt_demo_mode_v1') !== '1' && stNow && stNow.id != null && lastNow && lastNow.role === 'sensei') {
+            setTimeout(() => generate(targetChatId), 200);
           }
         } catch {}
       }
     }
   }
 
-  // ── 老师发信后自动回复（空发不触发、Demo 模式不触发、连发合并追问）──────────
-  let autoTimer = null;
-  let pendingGenerate = false;
+  // ── 老师发信后自动回复（空发不触发、Demo 模式不触发、连发合并追问、按会话隔离不锁死）──────────
   let lastUserTypingAt = 0;
   let lastUserSendAt = 0;
   const unansweredProactiveByChat = new Map();
@@ -790,7 +895,7 @@
   }
 
   async function triggerRandomMessage(explicitChatId) {
-    if (generating) return false;
+    if (isAnyGenerating()) return false;
     if (!isRandomMsgEligible()) return false;
     try { if (localStorage.getItem('mmt_demo_mode_v1') === '1') return false; } catch {}
 
@@ -806,20 +911,26 @@
     }
     if (!targetState || targetState.id == null) return false;
 
-    const activeState = window.__mmtChatState && window.__mmtChatState();
-    const isCurrentOpen = Boolean(activeState && String(activeState.id) === String(targetChatId));
+    const cidKey = String(targetChatId);
+    if (activeChatReqs.has(cidKey)) return false;
+    const reqToken = ++reqSeq;
+    activeChatReqs.set(cidKey, { token: reqToken, chatId: targetChatId, startedAt: Date.now() });
 
-    generating = true;
-    if (isCurrentOpen) showTyping();
+    const activeState0 = window.__mmtChatState && window.__mmtChatState();
+    const isCurrentOpen0 = Boolean(activeState0 && String(activeState0.id) === cidKey);
+    if (isCurrentOpen0) showTyping(cidKey);
     try {
       let imageList = [];
       try { imageList = (await window.mmtImages.list()) || []; } catch {}
       const msgs = buildProactiveMessages(targetState, imageList);
-      const text = await chatCompletion(msgs, Math.min(1.1, Math.max(0.65, Number(S.temperature) || 0.85)));
-      if (isCurrentOpen) removeTyping();
+      const reply = await chatCompletionRich(msgs, Math.min(1.1, Math.max(0.65, Number(S.temperature) || 0.85)));
+      const activeState1 = window.__mmtChatState && window.__mmtChatState();
+      const isCurrentOpen = Boolean(activeState1 && String(activeState1.id) === cidKey);
+      if (isCurrentOpen) removeTyping(cidKey);
 
       const imgUrls = [];
-      let clean = String(text || '');
+      let clean = String((reply && reply.text) || '');
+      const thinkingText = String((reply && reply.thinking) || '').trim();
       clean = clean.replace(/!\[[^\]]*\]\(([^)\s]+)\)/gi, (_m, u) => {
         const hit = imageList.find((im) => im.url === u);
         if (hit) { imgUrls.push(hit.url); return '\n'; }
@@ -841,30 +952,36 @@
       const lines = clean
         ? clean.split(/\n+/).map((l) => l.trim()).filter(Boolean).slice(0, 3)
         : [];
-      for (const line of lines) {
-        targetState.pushStudent(line, targetChatId);
+      const latestState = (window.__mmtChatState && window.__mmtChatState(targetChatId)) || targetState;
+      for (let idx = 0; idx < lines.length; idx++) {
+        latestState.pushStudent(lines[idx], targetChatId, (idx === 0 && thinkingText) ? { thinking: thinkingText } : undefined);
       }
-      for (const u of imgUrls.slice(0, 2)) {
-        targetState.pushStudent(u, targetChatId);
+      for (let idx = 0; idx < imgUrls.slice(0, 2).length; idx++) {
+        latestState.pushStudent(imgUrls[idx], targetChatId, (!lines.length && idx === 0 && thinkingText) ? { thinking: thinkingText } : undefined);
+      }
+      if (typeof window.flushSaveChats === 'function') {
+        try { window.flushSaveChats(true); } catch {}
       }
 
-      const cidKey = String(targetChatId);
       unansweredProactiveByChat.set(cidKey, (unansweredProactiveByChat.get(cidKey) || 0) + 1);
 
       if (!isCurrentOpen && lines.length) {
         const preview = lines[0].length > 26 ? (lines[0].slice(0, 26) + '…') : lines[0];
         const msg = a('randomIncoming', '💬 {name}：{text}')
-          .replace('{name}', targetState.name || targetState.nameCn || '')
+          .replace('{name}', latestState.name || latestState.nameCn || '')
           .replace('{text}', preview);
         toast(msg, true);
       }
-      maybeSummarize(targetChatId, targetState.name);
+      maybeSummarize(targetChatId, latestState.name);
       return true;
     } catch {
-      if (isCurrentOpen) removeTyping();
+      const curNow = window.__mmtChatState && window.__mmtChatState();
+      if (curNow && String(curNow.id) === cidKey) removeTyping(cidKey);
       return false;
     } finally {
-      generating = false;
+      const rec = activeChatReqs.get(cidKey);
+      if (rec && rec.token === reqToken) activeChatReqs.delete(cidKey);
+      syncActiveTypingIndicator();
     }
   }
 
@@ -897,7 +1014,7 @@
       if (typeof document !== 'undefined' && document.hidden) return;
       const nowTs = Date.now();
       // 若老师正在打字或刚发完消息，顺延一小会儿再发，避免抢话
-      if (generating || (nowTs - lastUserTypingAt < 15000) || (nowTs - lastUserSendAt < 18000)) {
+      if (isAnyGenerating() || (nowTs - lastUserTypingAt < 15000) || (nowTs - lastUserSendAt < 18000)) {
         scheduleNextRandomMsg(22000 + Math.round(Math.random() * 15000));
         return;
       }
@@ -957,46 +1074,77 @@
   }
 
   function hookSend() {
-    if (typeof window.sendMessage !== 'function' || window.sendMessage.__mmtAiHooked) return;
-    const orig = window.sendMessage;
-    const triggerAutoGenerate = () => {
-      autoTimer = null;
-      if (!S.enabled) return;
-      try { if (localStorage.getItem('mmt_demo_mode_v1') === '1') return; } catch {}
-      if (generating) { pendingGenerate = true; return; }
-      generate();
-    };
-    window.sendMessage = function () {
-      let prevCount = -1;
-      try {
-        const st0 = window.__mmtChatState && window.__mmtChatState();
-        if (st0) prevCount = st0.count;
-      } catch {}
-      const r = orig.apply(this, arguments);
-      try {
-        if (localStorage.getItem('mmt_demo_mode_v1') === '1') return r;
-        const st = window.__mmtChatState && window.__mmtChatState();
-        const last = st && st.history[st.history.length - 1];
-        const appended = prevCount < 0 ? true : (st && st.count > prevCount);
-        if (st && st.id && appended && last && last.role === 'sensei') {
-          lastUserSendAt = Date.now();
-          unansweredProactiveByChat.set(String(st.id), 0);
-        }
-        if (S.enabled && st && st.id && appended && last && last.role === 'sensei') {
-          if (autoTimer) clearTimeout(autoTimer);
-          autoTimer = setTimeout(triggerAutoGenerate, 600);
-        }
-      } catch {}
-      return r;
-    };
-    const f = window.sendMessage;
-    f.__mmtAiHooked = true;
-    if (orig.__mmtGuard) f.__mmtGuard = true; // 透传防连点标志，避免被二次包装
+    if (typeof window.sendMessage === 'function' && !window.sendMessage.__mmtAiHooked) {
+      const orig = window.sendMessage;
+      const triggerForChat = (sentCid) => {
+        autoTimerByChat.delete(sentCid);
+        if (!S.enabled) return;
+        try { if (localStorage.getItem('mmt_demo_mode_v1') === '1') return; } catch {}
+        if (activeChatReqs.has(sentCid)) { pendingChatReqs.add(sentCid); return; }
+        generate(sentCid);
+      };
+      window.sendMessage = function () {
+        let prevCount = -1;
+        let preChatId = null;
+        try {
+          const st0 = window.__mmtChatState && window.__mmtChatState();
+          if (st0) { prevCount = st0.count; preChatId = st0.id; }
+        } catch {}
+        const r = orig.apply(this, arguments);
+        try {
+          if (localStorage.getItem('mmt_demo_mode_v1') === '1') return r;
+          const targetLookup = preChatId != null ? preChatId : undefined;
+          const st = window.__mmtChatState && window.__mmtChatState(targetLookup);
+          const last = st && st.history[st.history.length - 1];
+          const appended = prevCount < 0 ? true : (st && st.count > prevCount);
+          if (st && st.id != null && appended && last && last.role === 'sensei') {
+            const sentCid = String(st.id);
+            lastUserSendAt = Date.now();
+            unansweredProactiveByChat.set(sentCid, 0);
+            if (S.enabled) {
+              const prevTimer = autoTimerByChat.get(sentCid);
+              if (prevTimer) clearTimeout(prevTimer);
+              autoTimerByChat.set(sentCid, setTimeout(() => triggerForChat(sentCid), 600));
+            }
+          }
+        } catch {}
+        return r;
+      };
+      const f = window.sendMessage;
+      f.__mmtAiHooked = true;
+      if (orig.__mmtGuard) f.__mmtGuard = true; // 透传防连点标志，避免被二次包装
+    }
+    if (typeof window.openChat === 'function' && !window.openChat.__mmtAiOpenHooked) {
+      const origOpen = window.openChat;
+      window.openChat = function () {
+        const r = origOpen.apply(this, arguments);
+        try { syncActiveTypingIndicator(); } catch {}
+        return r;
+      };
+      window.openChat.__mmtAiOpenHooked = true;
+    }
+    if (typeof window.closeChat === 'function' && !window.closeChat.__mmtAiCloseHooked) {
+      const origClose = window.closeChat;
+      window.closeChat = function () {
+        const r = origClose.apply(this, arguments);
+        try { removeTyping(); } catch {}
+        return r;
+      };
+      window.closeChat.__mmtAiCloseHooked = true;
+    }
+  }
+  if (typeof window.addEventListener === 'function' && !window.__mmtAiRenderTypingBound) {
+    window.__mmtAiRenderTypingBound = true;
+    window.addEventListener('mmt:chat-rendered', () => {
+      try { syncActiveTypingIndicator(); } catch {}
+    });
   }
   let hookTries = 0;
   const hookTimer = setInterval(() => {
     hookSend();
-    if (window.sendMessage && window.sendMessage.__mmtAiHooked) clearInterval(hookTimer);
+    const sendReady = !!(window.sendMessage && window.sendMessage.__mmtAiHooked);
+    const navReady = typeof window.openChat !== 'function' || !!window.openChat.__mmtAiOpenHooked;
+    if (sendReady && navReady) clearInterval(hookTimer);
     else if (++hookTries > 20) clearInterval(hookTimer);
   }, 300);
 
@@ -1432,9 +1580,11 @@
       return ov;
     }
 
-    const isMacEnv = /Mac|iPhone|iPad/i.test((navigator.platform || navigator.userAgent || ''));
-    const defaultCmdOfficial = isMacEnv ? OLLAMA_CMD_MAC_OFFICIAL : OLLAMA_CMD_WIN_OFFICIAL;
-    const defaultCmdCn = isMacEnv ? OLLAMA_CMD_MAC_CN : OLLAMA_CMD_WIN_CN;
+    const platStr = navigator.platform || navigator.userAgent || '';
+    const isWinEnv = /Win/i.test(platStr);
+    const isMacEnv = !isWinEnv && /Mac|iPhone|iPad/i.test(platStr);
+    const defaultCmdOfficial = isWinEnv ? OLLAMA_CMD_WIN_OFFICIAL : OLLAMA_CMD_MAC_OFFICIAL;
+    const defaultCmdCn = isWinEnv ? OLLAMA_CMD_WIN_CN : OLLAMA_CMD_MAC_CN;
 
     const copyText = (txt) => {
       try {
@@ -1460,9 +1610,16 @@
       const hintEl = bodyEl.querySelector('#mmto-mirror-hint');
       const cmdEl = bodyEl.querySelector('#mmto-cmd');
       const cmdLblEl = bodyEl.querySelector('#mmto-cmd-lbl');
+      const infoPlat = infoObj && infoObj.platform;
+      const platFallbackCn = infoPlat === 'win'
+        ? OLLAMA_CMD_WIN_CN
+        : (infoPlat === 'mac' || infoPlat === 'linux' ? OLLAMA_CMD_MAC_CN : defaultCmdCn);
+      const platFallbackOfficial = infoPlat === 'win'
+        ? OLLAMA_CMD_WIN_OFFICIAL
+        : (infoPlat === 'mac' || infoPlat === 'linux' ? OLLAMA_CMD_MAC_OFFICIAL : defaultCmdOfficial);
       const getCmdBase = (useCn) => (useCn
-        ? (infoObj.installCmdCn || defaultCmdCn)
-        : (infoObj.installCmdOfficial || defaultCmdOfficial));
+        ? (infoObj.installCmdCn || platFallbackCn)
+        : (infoObj.installCmdOfficial || platFallbackOfficial));
 
       const refreshMirrorState = () => {
         const useCn = mirrorChk ? mirrorChk.checked : getCnMirrorPref();
@@ -1510,7 +1667,7 @@
       footEl.querySelector('#mmto-close-btn').onclick = cleanupAndClose;
 
       let info = {
-        platform: isMacEnv ? 'mac' : 'win',
+        platform: isMacEnv ? 'mac' : (isWinEnv ? 'win' : 'linux'),
         installCmd: defaultCmdCn,
         installCmdCn: defaultCmdCn,
         installCmdOfficial: defaultCmdOfficial,
@@ -1781,12 +1938,9 @@
       @media (min-width:768px){
         #more-general .card-2col{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;}
       }
-      .mmt-typing{padding:7px 11px !important;display:flex;align-items:center;gap:4px;min-height:0;}
-      .mmt-typing .mmt-dot{display:inline-block;width:6px;height:6px;border-radius:50%;
-        background:#d4899a;animation:mmtBlink 1.2s infinite;}
-      .mmt-typing .mmt-dot:nth-child(2){animation-delay:.2s}
-      .mmt-typing .mmt-dot:nth-child(3){animation-delay:.4s}
-      @keyframes mmtBlink{0%,60%,100%{opacity:.25}30%{opacity:1}}
+      .mmt-typing:not(.typing-bubble){padding:13px 16px !important;display:flex;align-items:center;gap:5px;min-height:38px;}
+      .mmt-typing .mmt-dot{display:inline-block;width:7px;height:7px;border-radius:50%;
+        background:#fff;animation:typingDot var(--typing-dur,1000ms) linear infinite;}
       .mmt-ai-toast{position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:10000;
         color:#fff;font-size:12px;padding:8px 14px;border-radius:10px;max-width:80%;
         box-shadow:0 6px 18px rgba(0,0,0,.25);overflow-wrap:anywhere;}

@@ -3,7 +3,7 @@
     "name": "MomoTalk",
     "icon": "./resources/MomoTalk_small.jpg",
     "favicon": "./resources/MomoTalk_favicon.png",
-    "appleTouchIcon": "./resources/MomoTalk.jpg",
+    "appleTouchIcon": "./resources/MomoTalk_favicon.png",
     "studentsUrl": "./resources/students.json"
   },
   "storage": {

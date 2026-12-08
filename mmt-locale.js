@@ -10,7 +10,7 @@
 // DOMContentLoaded 后接管 window.T 并重跑 fillStaticTexts()，原网页文件不做任何修改。
 (() => {
   const LOCALES = {
-    'zh-CN': { studentsTitle: '语音设置', studentsPlaceholder: '语音设置', emptyHint: '点击下方的“更多”从学生库中选择' },
+    'zh-CN': { studentsTitle: '语音设置', studentsPlaceholder: '语音设置', emptyHint: '点击下方的“更多”从学生库中选择', thinkingLabel: '思考过程' },
     'zh-TW': {
       imageLoadFail: '圖片載入失敗', imgErrorTitle: '圖片載入失敗', imgErrorRes: '錯誤資源：',
       imgErrorReasons: '可能的原因：伺服器檔案不存在、路徑設定錯誤、跨域限制或圖片損壞。',
@@ -108,6 +108,7 @@
       clearLocalData: '刪除本地資料', clearLocalDataHint: '刪除後無法恢復，建議先在右上角匯出備份。',
       clearLocalDataTitle: '刪除本地資料',
       clearLocalDataConfirm: '將刪除全部本地資料：聊天紀錄、我的學生、自訂學生與一般設定。刪除後無法恢復，確定繼續嗎？',
+      thinkingLabel: '思考過程',
     },
     en: {
       imageLoadFail: 'Failed to load image', imgErrorTitle: 'Image failed to load', imgErrorRes: 'Problem resource:',
@@ -208,6 +209,7 @@
       clearLocalData: 'Delete Local Data', clearLocalDataHint: 'Cannot be undone — back up via Export first.',
       clearLocalDataTitle: 'Delete Local Data',
       clearLocalDataConfirm: 'This deletes all chats, added students, custom students, and general settings permanently. Continue?',
+      thinkingLabel: 'Thinking Process',
     },
     ja: {
       imageLoadFail: '画像の読み込みに失敗しました', imgErrorTitle: '画像の読み込みに失敗しました',
@@ -313,6 +315,7 @@
       clearLocalData: 'ローカルデータを消去', clearLocalDataHint: '復元できません。事前にエクスポートでバックアップしてください。',
       clearLocalDataTitle: 'ローカルデータを消去',
       clearLocalDataConfirm: 'チャット履歴・追加した生徒・カスタム生徒・一般設定をすべて削除します。よろしいですか？',
+      thinkingLabel: '思考プロセス',
     },
   };
 
@@ -897,13 +900,20 @@
     }
   }
 
-  // ── 开发者卡片移入「关于」面板顶部 ──
+  // ── 开发者卡片移入「关于」面板顶部；「应用信息」卡片移至界面下方（避免割裂开发者介绍）──
   function moveDevCard() {
     const av = document.getElementById('developer-avatar');
     const card = av ? av.closest('.more-dev-card') : null;
     const about = document.getElementById('more-about');
-    if (!card || !about || card.parentElement === about) return;
-    about.insertBefore(card, about.firstChild);
+    if (card && about && card.parentElement !== about) {
+      about.insertBefore(card, about.firstChild);
+    }
+    const appInfoCard = document.getElementById('appinfo-card') || document.getElementById('appinfo-title')?.closest('.about-card');
+    if (about && appInfoCard) {
+      const privacy = document.getElementById('privacy-note');
+      if (privacy && privacy.parentElement === about) about.insertBefore(appInfoCard, privacy);
+      else about.appendChild(appInfoCard);
+    }
   }
 
   // ── 清理视频功能残留：教程提示、通用设置入口与面板、指南里的 video.json 步骤 ──
@@ -1394,7 +1404,7 @@
         count: countFlat(chats[sid]),
         older: (from, to) => flatAll(chats[sid]).slice(from, to),
         history: flatTail(chats[sid], 40),
-        pushStudent(text, targetChatId) {
+        pushStudent(text, targetChatId, meta) {
           const targetSid = targetChatId != null ? targetChatId : sid;
           if (!targetSid) return;
           chats[targetSid] = chats[targetSid] || [];
@@ -1403,6 +1413,9 @@
           const item = isImg
             ? { id: (typeof uid === 'function') ? uid('i') : 'i' + tsNow(), type: 'image', src: String(text) }
             : { id: (typeof uid === 'function') ? uid('i') : 'i' + tsNow(), type: 'text', text: String(text) };
+          if (!isImg && meta && typeof meta.thinking === 'string' && meta.thinking.trim()) {
+            item.thinking = meta.thinking.trim();
+          }
           const boxes = chats[targetSid];
           const last = boxes.length ? boxes[boxes.length - 1] : null;
           if (last && last.role === 'student') {
@@ -1696,7 +1709,9 @@
       wrap = document.createElement('div');
       wrap.id = 'mmt-contributors-wrap';
       const credits = document.getElementById('credits-card');
+      const appInfoCard = document.getElementById('appinfo-card') || document.getElementById('appinfo-title')?.closest('.about-card');
       if (credits && credits.parentElement === about) about.insertBefore(wrap, credits);
+      else if (appInfoCard && appInfoCard.parentElement === about) about.insertBefore(wrap, appInfoCard);
       else about.appendChild(wrap);
     }
     wrap.innerHTML = '';
@@ -1812,7 +1827,8 @@
     if (link) link.style.setProperty('display', 'none');
     applyUpstreamCredit();
     const ver = document.getElementById('about-version');
-    if (ver && FJ.version) ver.textContent = FJ.version;
+    if (ver && FJ.version) ver.textContent = String(FJ.version).replace(/^ForJiang\s*·\s*/i, '');
+    moveDevCard();
     // 致谢与赞赏入口保持移除
     const credits = document.getElementById('credits-card');
     if (credits) credits.style.setProperty('display', 'none');

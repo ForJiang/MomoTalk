@@ -61,8 +61,9 @@ English version at the bottom: [English](#english)
 
 | 平台 | 发行包 | 说明 |
 | :--- | :--- | :--- |
-| **Windows (x64)** | `MomoTalk-*-windows-x64.exe` | Windows 10/11 安装程序，内置 Ollama PowerShell 安装命令 |
+| **Windows (x64)** | `MomoTalk-Setup-*-x64.exe` | Windows 10/11 安装程序，内置 Ollama PowerShell 安装命令 |
 | **macOS (Apple Silicon)** | `MomoTalk-*-arm64.dmg` | macOS arm64 安装镜像，内置 Ollama Shell 安装命令 |
+| **Linux (x64)** | `MomoTalk-*-x86_64.AppImage` | Linux AppImage 便携版（适配 Wayland / KDE / GNOME），内置 Ollama Shell 安装命令 |
 | **Android** | `MomoTalk-*-android.apk` | 原生 WebView 封装版（支持系统 TTS、深浅色状态栏；本地模型暂不可用，支持云端 API） |
 | **Web 纯网页版** | `MomoTalk-*-web.zip` | 静态部署包（附零依赖可选 `server.js` 本地无 CORS 代理），或直接访问 [在线版](https://forjiang.github.io/MomoTalk/) |
 
@@ -110,6 +111,7 @@ npm run sync:web         # 同步扩展与资源至同级 Web/ 目录（另支�
 npm start                # 启动桌面开发预览
 npm run dist:win         # 构建 Windows x64 NSIS 安装程序
 npm run dist:mac         # 构建 macOS arm64 DMG
+npm run dist:linux       # 构建 Linux x64 AppImage & 解包版
 node web/build-pages.js _web_dist  # 构建纯网页静态产物
 ```
 

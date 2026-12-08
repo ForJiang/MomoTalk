@@ -504,6 +504,60 @@ body {
     max-width: 100%;
 }
 .msg-box.sensei .msg-bubble { background: var(--sensei-bubble); }
+.msg-bubble.has-thinking {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.mmt-think-box {
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 8px;
+    padding: 4px 8px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: rgba(255, 255, 255, 0.9);
+}
+.mmt-think-summary {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    list-style: none;
+    cursor: pointer;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.85);
+    user-select: none;
+    -webkit-user-select: none;
+}
+.mmt-think-summary::-webkit-details-marker { display: none; }
+.mmt-think-arrow {
+    display: inline-block;
+    font-size: 13px;
+    line-height: 1;
+    transition: transform 0.16s ease;
+}
+.mmt-think-box[open] .mmt-think-arrow {
+    transform: rotate(90deg);
+}
+.mmt-think-body {
+    margin-top: 5px;
+    padding-top: 5px;
+    border-top: 1px solid rgba(255, 255, 255, 0.16);
+    max-height: 220px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 12px;
+    line-height: 1.55;
+    color: rgba(255, 255, 255, 0.88);
+    user-select: text;
+    -webkit-user-select: text;
+}
+.mmt-msg-text {
+    white-space: pre-wrap;
+    word-break: break-word;
+}
 
 /* 信息盒子里的第一个气泡带一个小尖角（指向头像一侧），后续气泡不带 */
 .msg-box.student .box-items > .msg-item:first-child .msg-bubble,

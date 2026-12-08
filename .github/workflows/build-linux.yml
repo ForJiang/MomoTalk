@@ -1,0 +1,125 @@
+name: Build Linux (x64)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '可选：填写已有 Release 标签（如 v1.33.1）自动上传 AppImage；留空则仅生成 Artifact'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-linux-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-linux-x64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Resolve version & artifact names
+        shell: bash
+        run: |
+          APP_VERSION=$(node -p "require('./package.json').version")
+          APPIMAGE_NAME="MomoTalk-${APP_VERSION}-x86_64.AppImage"
+          APPIMAGE_PATH="dist/${APPIMAGE_NAME}"
+          {
+            echo "APP_VERSION=${APP_VERSION}"
+            echo "APPIMAGE_NAME=${APPIMAGE_NAME}"
+            echo "APPIMAGE_PATH=${APPIMAGE_PATH}"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Linux x64 AppImage
+        run: npm run dist:linux -- --publish never
+
+      - name: Verify AppImage & bundled docs
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -la dist/
+          test -s "$APPIMAGE_PATH"
+          chmod +x "$APPIMAGE_PATH"
+          sha256sum "$APPIMAGE_PATH" | tee "${APPIMAGE_PATH}.sha256"
+          test -f "dist/linux-unpacked/resources/docs/MomoTalk-部署指南.pdf"
+
+      - name: Run Linux smoke test (--self-test)
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mmt-userdata"
+          xvfb-run -a dist/linux-unpacked/momotalk \
+            --self-test \
+            --ozone-platform=x11 \
+            --no-sandbox \
+            --locale=zh-CN \
+            --user-data-dir="$RUNNER_TEMP/mmt-userdata" 2>&1 | tee "$RUNNER_TEMP/selftest.log"
+          grep -q "SELFTEST_OK" "$RUNNER_TEMP/selftest.log"
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomoTalk-${{ env.APP_VERSION }}-linux-x64-appimage
+          path: |
+            ${{ env.APPIMAGE_PATH }}
+            ${{ env.APPIMAGE_PATH }}.sha256
+          retention-days: 14
+
+      - name: Upload AppImage to GitHub Release (tag push or manual release_tag)
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET_TAG="$INPUT_RELEASE_TAG"
+          else
+            TARGET_TAG="$GITHUB_REF_NAME"
+          fi
+          echo "Target Release tag: $TARGET_TAG"
+          set +e
+          if ! gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+            if [ "${{ github.event_name }}" = "push" ]; then
+              if gh release create "$TARGET_TAG" "$APPIMAGE_PATH" --title "$TARGET_TAG" --generate-notes; then
+                exit 0
+              fi
+            else
+              echo "Error: Release '$TARGET_TAG' does not exist for workflow_dispatch upload." >&2
+              exit 1
+            fi
+          fi
+          set -e
+          for i in 1 2 3 4 5; do
+            if gh release upload "$TARGET_TAG" "$APPIMAGE_PATH" --clobber; then
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1

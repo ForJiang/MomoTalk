@@ -235,7 +235,8 @@
     const itemId = (bub && bub.dataset && (bub.dataset.id || bub.dataset.itemId)) || (itemEl && itemEl.dataset && itemEl.dataset.itemId);
     if (itemId) return 'item:' + itemId;
     const boxId = box && box.dataset && (box.dataset.id || box.dataset.boxId);
-    const snippet = String((bub && bub.textContent) || '').trim().slice(0, 24);
+    const textNode = bub && typeof bub.querySelector === 'function' ? bub.querySelector('.mmt-msg-text') : null;
+    const snippet = String(((textNode || bub) && (textNode || bub).textContent) || '').trim().slice(0, 24);
     return boxId ? `box:${boxId}:${iIdx}:${snippet}` : `idx:${bIdx}:${iIdx}:${snippet}`;
   }
 
@@ -253,7 +254,8 @@
         const id = makeBubbleDedupeKey(box, bub, bIdx, iIdx);
         if (seenBubbleIds.has(id)) continue;
         seenBubbleIds.add(id);
-        const txt = bub.textContent.trim();
+        const tn = typeof bub.querySelector === 'function' ? bub.querySelector('.mmt-msg-text') : null;
+        const txt = ((tn || bub).textContent || '').trim();
         if (txt && txt.length < 180) {
           postToFrame({ type: 'mmt-cafe:chat-bubble', studentName: name, text: txt });
         }

@@ -51,7 +51,7 @@ function createFjBrand(assetPrefix, versionLabel) {
     name: 'ForJiang',
     avatar: pfx + '/__fj/avatar.jpg',
     url: 'https://forjiang.github.io',
-    version: String(versionLabel || 'ForJiang'),
+    version: String(versionLabel || ''),
     contact: {
       email: 'jianghaoda.1@outlook.com',
       site: 'https://forjiang.github.io',
