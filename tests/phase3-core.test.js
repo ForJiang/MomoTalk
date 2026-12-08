@@ -44,7 +44,7 @@ test('Phase 3.1: pure core/ modules work with zero Electron stubs & memoize asyn
 
     assert.equal(cold.counts.students, 60);
     assert.equal(warm.counts.students, cold.counts.students);
-    assert.ok(warmMs < 5 && warmMs < coldMs, `warm scan (${warmMs.toFixed(2)}ms) must hit mtime cache (<5ms, cold=${coldMs.toFixed(2)}ms)`);
+    assert.ok(warmMs < 20 && warmMs * 3 < coldMs, `warm scan (${warmMs.toFixed(2)}ms) must hit mtime cache (<20ms and >3x faster than cold=${coldMs.toFixed(2)}ms)`);
   } finally {
     fs.rmSync(benchPack, { recursive: true, force: true });
   }

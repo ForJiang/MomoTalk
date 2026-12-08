@@ -29,7 +29,7 @@ function copyFile(srcRel, dstRel) {
 }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const version = String(pkg.version || '1.33.1').trim();
+const version = String(pkg.version || '1.33.2').trim();
 
 if (!PRESERVE_EXISTING) {
   fs.rmSync(OUT, { recursive: true, force: true });

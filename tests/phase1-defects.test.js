@@ -788,8 +788,7 @@ test('Phase 1.6: cafe-extension enforces origin/source on postMessage and web-po
 
   const webStyleEl = headChildren.find((el) => el && el.id === 'mmt-web-style');
   assert.ok(webStyleEl, 'web-post.js must inject #mmt-web-style');
-  assert.match(webStyleEl.textContent, /\.header\s*\{\s*justify-content:\s*center\s*!important;/);
-  assert.match(webStyleEl.textContent, /\.header\s+\.header-logo\s+a,\s*#app-icon\s*\{\s*display:\s*none\s*!important;\s*\}/);
+  assert.doesNotMatch(webStyleEl.textContent, /\.header\s+\.header-logo\s+a/, 'web-post must not hide header refresh link');
 });
 
 test('Phase 1.7: main.js Linux Ollama inspect selects install.sh instead of PowerShell irm', async (t) => {

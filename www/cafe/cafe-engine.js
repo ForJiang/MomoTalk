@@ -20,7 +20,7 @@ const I18N = {
     btnDecor: '装修目录',
     btnPack: '资源包',
     btnClose: '返回桃信',
-    loading: '正在布置咖啡厅场景…',
+    loading: '正在布置咖啡厅场景',
     patBtn: '摸头 ♥',
     interactBtn: '找家具互动 ✨',
     chatBtn: '桃信聊天 💬',
@@ -66,7 +66,7 @@ const I18N = {
     btnDecor: '裝修目錄',
     btnPack: '資源包',
     btnClose: '返回桃信',
-    loading: '正在佈置咖啡廳場景…',
+    loading: '正在佈置咖啡廳場景',
     patBtn: '摸頭 ♥',
     interactBtn: '找家具互動 ✨',
     chatBtn: '桃信聊天 💬',
@@ -112,7 +112,7 @@ const I18N = {
     btnDecor: 'Furniture',
     btnPack: 'Pack',
     btnClose: 'Back to Chat',
-    loading: 'Preparing Cafe stage…',
+    loading: 'Preparing Cafe stage',
     patBtn: 'Headpat ♥',
     interactBtn: 'Use Furniture ✨',
     chatBtn: 'MomoTalk 💬',
@@ -158,7 +158,7 @@ const I18N = {
     btnDecor: '家具一覧',
     btnPack: 'パック',
     btnClose: 'トークへ戻る',
-    loading: 'カフェを読み込み中…',
+    loading: 'カフェを読み込み中',
     patBtn: 'なでなで ♥',
     interactBtn: '家具と交流 ✨',
     chatBtn: 'トークを開く 💬',
@@ -2502,9 +2502,18 @@ scheduleAnimate();
 postParent({ type: 'mmt-cafe:ready' });
 setTimeout(() => {
   if (!state.initialized && window.parent === window) {
+    let initLoc = 'zh-CN';
+    try {
+      const sp = new URLSearchParams(window.location.search).get('locale');
+      if (sp && I18N[sp]) initLoc = sp;
+      else {
+        const ls = localStorage.getItem('mmt_locale');
+        if (ls && I18N[ls]) initLoc = ls;
+      }
+    } catch {}
     handleParentInit({
-      locale: 'zh-CN',
-      theme: 'light',
+      locale: initLoc,
+      theme: (() => { try { return localStorage.getItem('mmt_theme_v1') === 'dark' ? 'dark' : 'light'; } catch { return 'light'; } })(),
       layoutMode: 'cafe',
       packStatus: { state: 'starter-only', packBaseUrl: '', isDesktop: false, dismissedGuide: true },
     });

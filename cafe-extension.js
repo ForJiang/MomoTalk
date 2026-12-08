@@ -353,7 +353,7 @@
     if (!cafeFrame) {
       cafeFrame = document.createElement('iframe');
       cafeFrame.id = 'mmt-cafe-frame';
-      cafeFrame.src = './cafe/index.html';
+      cafeFrame.src = './cafe/index.html?locale=' + encodeURIComponent(locKey()) + '&theme=' + encodeURIComponent(currentTheme());
       shell.appendChild(cafeFrame);
     } else {
       postToFrame({

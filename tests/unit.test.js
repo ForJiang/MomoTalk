@@ -2719,7 +2719,7 @@ test('v1.33.0: realistic random proactive messaging in General Settings (eligibi
 
 test('v1.33.1: collapsible model thinking (Gemma4 reasoning), exit-safe per-chat AI queue + typing-dot animation, About layout/version, and unified peach favicon', async () => {
   // 1. 验证网页与静态资产配置中的版本号、About 排版顺序、及标题栏图标统一为图1圆角桃子图标
-  assert.equal(PKG_JSON.version, '1.33.1');
+  assert.ok(typeof PKG_JSON.version === 'string' && /^1\.33\./.test(PKG_JSON.version));
   const htmlSrc = fs.readFileSync(path.join(ROOT, 'www', 'index.html'), 'utf8');
   const cafeHtmlSrc = fs.readFileSync(path.join(ROOT, 'www', 'cafe', 'index.html'), 'utf8');
   assert.match(cafeHtmlSrc, /rel="icon"[^>]+href="\.\.\/resources\/MomoTalk_favicon\.png"/);
@@ -2935,4 +2935,76 @@ test('v1.33.1: collapsible model thinking (Gemma4 reasoning), exit-safe per-chat
   // 3. 验证 voice-extension.js 提取气泡正文时跳过折叠思考过程，只朗读 .mmt-msg-text
   const voiceSrc = fs.readFileSync(path.join(ROOT, 'voice-extension.js'), 'utf8');
   assert.match(voiceSrc, /querySelector\(['"]\.mmt-msg-text['"]\)/, 'voice-extension must read .mmt-msg-text instead of collapsed reasoning');
+});
+
+test('v1.33.2: centered clickable MomoTalk banner (no peach icon), B/W theme button beside search bar with unified radius, and localized cafe loading with bouncing dots', async () => {
+  assert.equal(PKG_JSON.version, '1.33.2');
+
+  // 1. 全端横幅去除 #app-icon，MomoTalk 文字居中并由 <a> 包裹实现点击刷新；搜索框与主题开关圆角统一为 12px
+  const htmlSrc = fs.readFileSync(path.join(ROOT, 'www', 'index.html'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(ROOT, 'www', 'resources', 'momotalk.css'), 'utf8');
+  const headerBlock = htmlSrc.slice(htmlSrc.indexOf('<div class="header">'), htmlSrc.indexOf('<div class="search-bar">'));
+  assert.equal(headerBlock.includes('id="app-icon"'), false, 'banner peach #app-icon must be removed');
+  assert.match(headerBlock, /<a href="\.\/index\.html"[^>]*><span id="app-name"><\/span><\/a>/, 'MomoTalk text must be wrapped in refresh link');
+  assert.match(cssSrc, /\.header\s*\{[\s\S]*justify-content:\s*center;/);
+  assert.match(cssSrc, /\.search-bar\s*\{[\s\S]*display:\s*flex;/);
+  assert.match(cssSrc, /\.search-input\s*\{[\s\S]*height:\s*36px;[\s\S]*border-radius:\s*12px;/);
+
+  // 2. 深浅模式切换按钮挂载到搜索框右侧（.search-bar），纯黑纯白配色，圆角 12px 与搜索框统一
+  const env = createDomSandbox('http://127.0.0.1:18096/tok/index.html');
+  const { windowObj, doc } = env;
+  windowObj.__MMT_LOCALE = 'zh-CN';
+  const listPage = doc.createElement('div');
+  listPage.id = 'list-page';
+  const header = doc.createElement('div');
+  header.className = 'header';
+  const searchBar = doc.createElement('div');
+  searchBar.className = 'search-bar';
+  const searchInput = doc.createElement('input');
+  searchInput.id = 'search-input';
+  searchInput.className = 'search-input';
+  searchBar.appendChild(searchInput);
+  listPage.append(header, searchBar);
+  doc.body.appendChild(listPage);
+
+  vm.runInContext(LOCALE_SRC, env.ctx);
+  await new Promise((r) => setTimeout(r, 20));
+  const quickBtn = doc.getElementById('mmt-theme-quick-btn');
+  assert.ok(quickBtn, 'theme quick toggle button must be created');
+  assert.equal(quickBtn.parentElement, searchBar, 'theme quick button must move to .search-bar beside search input');
+  assert.equal(searchBar._children[searchBar._children.length - 1], quickBtn);
+  const themeCss = doc.getElementById('mmt-theme-style').textContent;
+  assert.match(themeCss, /\.mmt-theme-quick-btn\{[^}]*border-radius:12px;border:1px solid #000000;\s*background:#ffffff;color:#000000;/);
+  assert.match(themeCss, /html\.mmt-dark \.mmt-theme-quick-btn\{background:#000000 !important;color:#ffffff !important;border-color:#ffffff !important;\}/);
+
+  // 3. 3D 咖啡厅加载画面跟随语言切换且具备跳动三点动画
+  const cafeHtml = fs.readFileSync(path.join(ROOT, 'www', 'cafe', 'index.html'), 'utf8');
+  const cafeExt = fs.readFileSync(path.join(ROOT, 'cafe-extension.js'), 'utf8');
+  assert.match(cafeExt, /cafe\/index\.html\?locale='\s*\+\s*encodeURIComponent\(locKey\(\)\)/);
+  assert.match(cafeHtml, /@keyframes cafeDotBounce[\s\S]*class="cafe-loading-dots"/);
+
+  const inlineMatch = cafeHtml.match(/<div id="loading-screen">[\s\S]*?<script>\s*([\s\S]*?)\s*<\/script>/);
+  assert.ok(inlineMatch && inlineMatch[1], 'cafe/index.html must include immediate loading locale script');
+  const loadingCases = [
+    ['en', 'Preparing Cafe stage'],
+    ['ja', 'カフェを読み込み中'],
+    ['zh-TW', '正在佈置咖啡廳場景'],
+    ['zh-CN', '正在布置咖啡厅场景'],
+  ];
+  for (const [loc, expectedText] of loadingCases) {
+    const loadEl = { textContent: '' };
+    const cafeCtx = {
+      location: { search: `?locale=${loc}&theme=dark` },
+      window: { parent: null },
+      localStorage: { getItem: () => null },
+      navigator: { language: loc },
+      URLSearchParams,
+      document: {
+        getElementById: (id) => (id === 'loading-text' ? loadEl : null),
+        documentElement: { classList: { add: () => {} } },
+      },
+    };
+    vm.runInNewContext(inlineMatch[1], cafeCtx);
+    assert.equal(loadEl.textContent, expectedText, `loading text must match locale ${loc}`);
+  }
 });

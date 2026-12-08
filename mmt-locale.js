@@ -471,13 +471,14 @@
     st.id = 'mmt-theme-style';
     st.textContent = `
       .bottom-nav .nav-add,.nav-add{display:none !important;visibility:hidden !important;pointer-events:none !important;}
-      .mmt-theme-quick-btn{position:absolute;right:calc(14px + env(safe-area-inset-right));top:calc(14px + env(safe-area-inset-top));
-        width:32px;height:32px;border-radius:10px;border:none;background:rgba(255,255,255,.22);color:#fff;
-        display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:25;
-        transition:background .18s ease,transform .12s ease;}
-      .mmt-theme-quick-btn:hover{background:rgba(255,255,255,.34);}
+      .mmt-theme-quick-btn{width:36px;height:36px;flex-shrink:0;border-radius:12px;border:1px solid #000000;
+        background:#ffffff;color:#000000;display:flex;align-items:center;justify-content:center;
+        cursor:pointer;box-sizing:border-box;transition:opacity .16s ease,transform .12s ease;}
+      .header > .mmt-theme-quick-btn{position:absolute;right:calc(14px + env(safe-area-inset-right));top:calc(14px + env(safe-area-inset-top));z-index:25;}
+      .mmt-theme-quick-btn:hover{opacity:.82;}
       .mmt-theme-quick-btn:active{transform:scale(.92);}
       .mmt-theme-quick-btn svg{width:17px;height:17px;fill:currentColor;display:block;}
+      html.mmt-dark .mmt-theme-quick-btn{background:#000000 !important;color:#ffffff !important;border-color:#ffffff !important;}
 
       html.mmt-dark{
         color-scheme:dark;
@@ -747,15 +748,23 @@
   applyTheme(currentTheme, false);
 
   function buildThemeQuickBtn() {
+    const searchBar = document.querySelector && document.querySelector('#list-page .search-bar');
     const header = document.querySelector && document.querySelector('#list-page .header');
-    if (!header || document.getElementById('mmt-theme-quick-btn')) return;
-    const btn = document.createElement('button');
+    const host = searchBar || header;
+    if (!host) return;
+    let btn = document.getElementById('mmt-theme-quick-btn');
+    if (btn) {
+      if (searchBar && btn.parentElement !== searchBar) searchBar.appendChild(btn);
+      syncThemeControls();
+      return;
+    }
+    btn = document.createElement('button');
     btn.type = 'button';
     btn.id = 'mmt-theme-quick-btn';
     btn.className = 'mmt-theme-quick-btn';
     btn.setAttribute('aria-label', OL.themeToggleTip);
     btn.addEventListener('click', () => window.mmtTheme.toggle());
-    header.appendChild(btn);
+    host.appendChild(btn);
     syncThemeControls();
   }
 
