@@ -471,14 +471,16 @@
     st.id = 'mmt-theme-style';
     st.textContent = `
       .bottom-nav .nav-add,.nav-add{display:none !important;visibility:hidden !important;pointer-events:none !important;}
-      .mmt-theme-quick-btn{width:36px;height:36px;flex-shrink:0;border-radius:12px;border:1px solid #000000;
+      .mmt-theme-quick-btn{width:36px;height:36px;flex-shrink:0;border-radius:12px;border:none;
         background:#ffffff;color:#000000;display:flex;align-items:center;justify-content:center;
-        cursor:pointer;box-sizing:border-box;transition:opacity .16s ease,transform .12s ease;}
+        cursor:pointer;box-sizing:border-box;outline:none;box-shadow:none;
+        -webkit-tap-highlight-color:transparent;transition:opacity .16s ease,transform .12s ease;}
       .header > .mmt-theme-quick-btn{position:absolute;right:calc(14px + env(safe-area-inset-right));top:calc(14px + env(safe-area-inset-top));z-index:25;}
       .mmt-theme-quick-btn:hover{opacity:.82;}
       .mmt-theme-quick-btn:active{transform:scale(.92);}
+      .mmt-theme-quick-btn:focus,.mmt-theme-quick-btn:focus-visible{outline:none !important;box-shadow:none !important;}
       .mmt-theme-quick-btn svg{width:17px;height:17px;fill:currentColor;display:block;}
-      html.mmt-dark .mmt-theme-quick-btn{background:#000000 !important;color:#ffffff !important;border-color:#ffffff !important;}
+      html.mmt-dark .mmt-theme-quick-btn{background:#000000 !important;color:#ffffff !important;border:none !important;box-shadow:none !important;outline:none !important;}
 
       html.mmt-dark{
         color-scheme:dark;
@@ -1549,7 +1551,7 @@
     const orig = window.renderContactList;
     window.renderContactList = function () {
       if (typeof libraryReady !== 'undefined' && libraryReady) {
-        try { pruneHiddenTestStudents(); applyLocaleNames(); } catch {}
+        try { pruneHiddenTestStudents(); applyLocaleNames(); localeNamesApplied = true; } catch {}
       }
       const res = orig.apply(this, arguments);
       try {
@@ -1615,6 +1617,21 @@
     const allDone = runAllPatches();
     if (allDone || ++initTicks >= 40) clearInterval(bootTimer);
   }, 250);
+
+  function revealApp() {
+    try {
+      if (window.__mmtRevealTimer) {
+        clearTimeout(window.__mmtRevealTimer);
+        window.__mmtRevealTimer = 0;
+      }
+      const root = typeof document !== 'undefined' ? document.documentElement : null;
+      if (root && root.classList) root.classList.remove('mmt-booting');
+    } catch {}
+  }
+  function scheduleReveal() {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(revealApp);
+    else revealApp();
+  }
 
   const locale = window.__MMT_LOCALE || 'zh-CN';
   try { localStorage.setItem('mmt_locale', locale); } catch {}
@@ -1933,27 +1950,34 @@
 
   if (!LOCALES[locale]) {
     window.__mmtI18nReady = true;
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scheduleReveal);
+    else scheduleReveal();
     return;
   }
 
   const DICT = LOCALES[locale];
   document.addEventListener('DOMContentLoaded', () => {
-    if (typeof window.T !== 'function') return;
-    const origT = window.T;
-    window.T = (key, vars, fallback) => {
-      const mine = DICT[key];
-      if (mine == null) return origT(key, vars, fallback);
-      if (vars) {
-        return String(mine).replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? vars[k] : m));
-      }
-      return mine;
-    };
+    if (typeof window.T === 'function') {
+      const origT = window.T;
+      window.T = (key, vars, fallback) => {
+        const mine = DICT[key];
+        if (mine == null) return origT(key, vars, fallback);
+        if (vars) {
+          return String(mine).replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? vars[k] : m));
+        }
+        return mine;
+      };
+    }
     try {
       if (typeof fillStaticTexts === 'function') fillStaticTexts();
       if (typeof renderContactList === 'function') renderContactList();
       if (typeof fillAboutInfo === 'function') fillAboutInfo();
     } catch {}
-    document.title = 'MomoTalk - ' + window.T('docTitleSuffix', null, '自定义聊天');
+    if (typeof window.T === 'function') {
+      document.title = 'MomoTalk - ' + window.T('docTitleSuffix', null, '自定义聊天');
+    }
     window.__mmtI18nReady = true;
+    scheduleReveal();
   });
+  if (document.readyState !== 'loading') scheduleReveal();
 })();

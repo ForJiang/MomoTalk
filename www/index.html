@@ -9,6 +9,15 @@
 <link rel="apple-touch-icon" id="apple-touch-icon" href="./resources/MomoTalk_favicon.png">
 <meta name="theme-color" content="#f08a9c">
 <title>MomoTalk - 自定义聊天</title>
+<script>(function(){var r=document.documentElement;r.classList.add('mmt-booting');try{if(localStorage.getItem('mmt_theme_v1')==='dark'){r.classList.add('mmt-dark');r.dataset.mmtTheme='dark';r.style.colorScheme='dark';var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content','#c65d75');}}catch(e){}if(!window.__mmtRevealTimer){window.__mmtRevealTimer=setTimeout(function(){r.classList.remove('mmt-booting');},1500);}})();</script>
+<style id="mmt-critical-style">
+  html,body{margin:0;padding:0;background-color:#ffffff;}
+  html.mmt-dark,html.mmt-dark body{background-color:#121214;color:#f2f2f5;}
+  html.mmt-booting .app-container{opacity:0 !important;visibility:hidden !important;}
+  .header-tools,.nav-add,#credits-card,#privacy-note{display:none !important;}
+  #more-page:not(.active),.modal-overlay:not(.active){display:none;}
+  #chat-page:not(.slide-in){transform:translateX(100%);}
+</style>
 <link rel="stylesheet" href="./resources/momotalk.css">
 </head>
 <body>
@@ -18,9 +27,9 @@
     <div id="list-page">
         <div class="header">
             <div class="header-logo">
-                <a href="./index.html" id="app-refresh-link"><span id="app-name"></span></a>
+                <a href="./index.html" id="app-refresh-link"><span id="app-name">MomoTalk</span></a>
             </div>
-            <div class="header-tools">
+            <div class="header-tools" style="display:none;">
                 <button class="tool-btn" id="btn-import" onclick="document.getElementById('file-import').click()"></button>
                 <button class="tool-btn" id="btn-export" onclick="exportData()"></button>
             </div>
@@ -143,16 +152,7 @@
         </div>
         <div class="more-body">
             <div id="more-main" class="more-panel active">
-                <!-- 开发者卡片（顶端） -->
-                <div class="more-dev-card">
-                    <img class="dev-avatar" id="developer-avatar" alt="" referrerpolicy="no-referrer" style="display:none;">
-                    <div class="dev-info">
-                        <div class="dev-tag" id="dev-tag"></div>
-                        <div class="dev-name" id="developer-name"></div>
-                        <a class="dev-link" id="developer-link" href="#" target="_blank" rel="noopener noreferrer" style="display:none;"></a>
-                    </div>
-                </div>
-                <!-- 教程（开发者卡片下一行） -->
+                <!-- 教程（首页列表首行） -->
                 <div class="more-list">
                     <div class="more-list-item" onclick="openMoreSection('tutorial')">
                         <span id="tutorial-entry"></span>
@@ -180,6 +180,14 @@
             </div>
             <!-- 关于页 -->
             <div id="more-about" class="more-panel">
+                <div class="more-dev-card">
+                    <img class="dev-avatar" id="developer-avatar" alt="" referrerpolicy="no-referrer" style="display:none;">
+                    <div class="dev-info">
+                        <div class="dev-tag" id="dev-tag"></div>
+                        <div class="dev-name" id="developer-name"></div>
+                        <a class="dev-link" id="developer-link" href="#" target="_blank" rel="noopener noreferrer" style="display:none;"></a>
+                    </div>
+                </div>
                 <div class="about-card">
                     <div class="about-section-title" id="contact-title"></div>
                     <div class="about-row">
@@ -195,7 +203,7 @@
                         <span class="about-value" id="contact-email-value"></span>
                     </a>
                 </div>
-                <div class="about-card" id="credits-card">
+                <div class="about-card" id="credits-card" style="display:none;">
                     <div class="about-section-title" id="credits-title"></div>
                     <div id="credits-list"></div>
                 </div>
@@ -206,62 +214,9 @@
                         <span class="about-value" id="about-version"></span>
                     </div>
                 </div>
-                <div class="privacy-note" id="privacy-note"></div>
+                <div class="privacy-note" id="privacy-note" style="display:none;"></div>
             </div>
             <div id="more-general" class="more-panel">
-                <div class="about-card">
-                    <div class="about-section-title" id="general-video-title"></div>
-                    <div class="setting-row">
-                        <span class="setting-label" id="general-default-site-label"></span>
-                        <div class="segmented" id="default-site-switch">
-                            <button type="button" class="seg-btn" id="site-btn-channels" onclick="setDefaultVideoSite('channels')"></button>
-                            <button type="button" class="seg-btn" id="site-btn-xiaohongshu" onclick="setDefaultVideoSite('xiaohongshu')"></button>
-                        </div>
-                    </div>
-                    <div class="setting-hint" id="general-default-site-hint"></div>
-                </div>
-                <div class="about-card">
-                    <div class="about-section-title" id="general-backup-title"></div>
-                    <div class="setting-row">
-                        <span class="setting-label" id="auto-backup-label"></span>
-                        <label class="switch">
-                            <input type="checkbox" id="auto-backup-switch" class="switch-input" onchange="setAutoBackup(this.checked)">
-                            <span class="switch-track"></span>
-                        </label>
-                    </div>
-                    <div class="setting-hint" id="auto-backup-hint"></div>
-                </div>
-                <div class="about-card">
-                    <div class="about-section-title" id="general-data-title"></div>
-                    <button type="button" class="danger-text-btn" id="btn-clear-local-data" onclick="clearLocalData()"></button>
-                    <div class="setting-hint" id="clear-local-data-hint"></div>
-                </div>
-            </div>
-            <div id="more-tutorial" class="more-panel">
-                <div class="tutorial-hint" id="tutorial-hint"></div>
-                <div class="more-list" id="tutorial-list"></div>
-                <div id="tutorial-empty" class="empty-tip" style="display:none;"></div>
-            </div>
-            <div id="more-students" class="more-panel">
-                <div class="about-card">
-                    <div class="about-section-title" id="custom-student-title"></div>
-                    <div class="custom-student-form">
-                        <button type="button" class="custom-avatar-picker" id="custom-avatar-picker" onclick="document.getElementById('custom-avatar-file').click()" title="上传头像">
-                            <img id="custom-avatar-preview" alt="" style="display:none">
-                            <span id="custom-avatar-plus">＋</span>
-                        </button>
-                        <div class="custom-student-fields">
-                            <input type="text" class="form-input" id="custom-student-name" maxlength="20" autocomplete="off">
-                            <div class="custom-id-row">
-                                <span class="custom-id-label" id="custom-id-label"></span>
-                                <span class="custom-id-value" id="custom-student-id"></span>
-                            </div>
-                            <button type="button" class="box-action-btn custom-add-btn" id="custom-add-btn" onclick="addCustomStudent()"></button>
-                        </div>
-                    </div>
-                    <input type="file" id="custom-avatar-file" accept="image/*" style="display:none" onchange="onCustomAvatarFile(event)">
-                    <div class="custom-student-list" id="custom-student-list"></div>
-                </div>
                 <div class="about-card">
                     <div class="about-section-title" id="student-play-title"></div>
                     <div class="setting-row">
@@ -287,7 +242,49 @@
                     </div>
                     <div class="setting-hint" id="anim-preview-hint"></div>
                 </div>
+                <div class="about-card">
+                    <div class="about-section-title" id="general-backup-title"></div>
+                    <div class="setting-row">
+                        <span class="setting-label" id="auto-backup-label"></span>
+                        <label class="switch">
+                            <input type="checkbox" id="auto-backup-switch" class="switch-input" onchange="setAutoBackup(this.checked)">
+                            <span class="switch-track"></span>
+                        </label>
+                    </div>
+                    <div class="setting-hint" id="auto-backup-hint"></div>
+                </div>
+                <div class="about-card">
+                    <div class="about-section-title" id="general-data-title"></div>
+                    <button type="button" class="danger-text-btn" id="btn-clear-local-data" onclick="clearLocalData()"></button>
+                    <div class="setting-hint" id="clear-local-data-hint"></div>
+                </div>
             </div>
+            <div id="more-tutorial" class="more-panel">
+                <div class="more-list" id="tutorial-list"></div>
+                <div id="tutorial-empty" class="empty-tip" style="display:none;"></div>
+            </div>
+            <div id="more-custom-students" class="more-panel">
+                <div class="about-card">
+                    <div class="about-section-title" id="custom-student-title"></div>
+                    <div class="custom-student-form">
+                        <button type="button" class="custom-avatar-picker" id="custom-avatar-picker" onclick="document.getElementById('custom-avatar-file').click()" title="上传头像">
+                            <img id="custom-avatar-preview" alt="" style="display:none">
+                            <span id="custom-avatar-plus">＋</span>
+                        </button>
+                        <div class="custom-student-fields">
+                            <input type="text" class="form-input" id="custom-student-name" maxlength="20" autocomplete="off">
+                            <div class="custom-id-row">
+                                <span class="custom-id-label" id="custom-id-label"></span>
+                                <span class="custom-id-value" id="custom-student-id"></span>
+                            </div>
+                            <button type="button" class="box-action-btn custom-add-btn" id="custom-add-btn" onclick="addCustomStudent()"></button>
+                        </div>
+                    </div>
+                    <input type="file" id="custom-avatar-file" accept="image/*" style="display:none" onchange="onCustomAvatarFile(event)">
+                    <div class="custom-student-list" id="custom-student-list"></div>
+                </div>
+            </div>
+            <div id="more-students" class="more-panel"></div>
         </div>
     </div>
 
@@ -297,11 +294,6 @@
                 <path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2Zm0 4-8 5-8-5V6l8 5 8-5v2Z"/>
             </svg>
             <span id="nav-messages"></span>
-        </div>
-        <div class="nav-add" onclick="openStudentPicker()">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M19 13H13V19H11V13H5V11H11V5H13V11H19V13Z"/>
-            </svg>
         </div>
         <div class="nav-item" id="nav-more-btn" onclick="switchToMore()">
             <svg class="nav-icon-svg" viewBox="0 0 24 24" aria-hidden="true">
@@ -614,7 +606,7 @@ function buildDisplayName(familyCn, givenCn) {
 
 async function loadConfig() {
     try {
-        const res = await fetch(DATAS_URL, { cache: 'no-store' });
+        const res = await fetch(DATAS_URL, { cache: 'no-cache' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         if (!data || typeof data !== 'object') throw new Error('running_datas.json 格式错误');
@@ -643,16 +635,6 @@ function applyConfig() {
     const appName = document.getElementById('app-name');
     if (appName && CONFIG.app.name) appName.textContent = CONFIG.app.name;
     if (CONFIG.app.name) document.title = CONFIG.app.name + ' - ' + T('docTitleSuffix', null, '自定义聊天');
-
-    const icon = document.getElementById('app-icon');
-    if (icon) {
-        if (CONFIG.app.icon) {
-            icon.src = CONFIG.app.icon;
-            icon.style.display = '';
-        } else {
-            icon.style.display = 'none';
-        }
-    }
 
     applyFavicons();
     fillStaticTexts();
@@ -1515,7 +1497,13 @@ function matchStudent(s, q) {
 
 async function loadLibrary() {
     const list = document.getElementById('contact-list');
-    list.innerHTML = `<div class="loading-tip"><div class="spinner"></div><span>${escapeHtml(T('loadingLibrary', null, '正在读取学生资料…'))}</span></div>`;
+    const existingLoad = list.querySelector('.loading-tip');
+    if (existingLoad) {
+        const txtEl = existingLoad.querySelector('span');
+        if (txtEl) txtEl.textContent = T('loadingLibrary', null, '正在读取学生资料…');
+    } else {
+        list.innerHTML = `<div class="loading-tip"><div class="spinner"></div><span>${escapeHtml(T('loadingLibrary', null, '正在读取学生资料…'))}</span></div>`;
+    }
 
     const url = CONFIG.app.studentsUrl || './resources/students.json';
 
@@ -1526,7 +1514,7 @@ async function loadLibrary() {
     }
 
     try {
-        const res = await fetch(url, { cache: 'no-store' });
+        const res = await fetch(url, { cache: 'no-cache' });
         if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + res.statusText);
         const data = await res.json();
         if (!Array.isArray(data)) throw new Error('students.json 的顶层结构应为数组');
@@ -1536,6 +1524,7 @@ async function loadLibrary() {
         library.forEach(s => { libraryById[s.id] = s; });
         mergeCustomStudentsIntoLibrary();
         libraryReady = true;
+        try { window.dispatchEvent(new CustomEvent('mmt:library-ready')); } catch {}
         renderContactList();
     } catch (err) {
         libraryReady = false;

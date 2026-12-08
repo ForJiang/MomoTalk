@@ -161,10 +161,15 @@ jobs:
             TARGET_TAG="$GITHUB_REF_NAME"
           fi
           echo "Target Release tag: $TARGET_TAG"
+          NOTES_FILE="docs/releases/${TARGET_TAG}.md"
           set +e
           if ! gh release view "$TARGET_TAG" >/dev/null 2>&1; then
             if [ "${{ github.event_name }}" = "push" ]; then
-              if gh release create "$TARGET_TAG" "$DMG_PATH" --title "$TARGET_TAG" --generate-notes; then
+              if [ -f "$NOTES_FILE" ]; then
+                if gh release create "$TARGET_TAG" "$DMG_PATH" --title "$TARGET_TAG" --notes-file "$NOTES_FILE"; then
+                  exit 0
+                fi
+              elif gh release create "$TARGET_TAG" "$DMG_PATH" --title "$TARGET_TAG" --generate-notes; then
                 exit 0
               fi
             else

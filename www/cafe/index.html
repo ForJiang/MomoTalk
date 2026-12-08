@@ -13,6 +13,20 @@
       }
     }
   </script>
+  <script>
+  (function () {
+    var th = '';
+    try { th = new URLSearchParams(location.search).get('theme') || ''; } catch (e) {}
+    if (!th) { try { if (window.parent && window.parent !== window && window.parent.document && window.parent.document.documentElement.classList.contains('mmt-dark')) th = 'dark'; } catch (e) {} }
+    if (!th) { try { th = localStorage.getItem('mmt_theme_v1') || ''; } catch (e) {} }
+    if (th === 'dark') {
+      var r = document.documentElement;
+      r.classList.add('cafe-dark');
+      r.style.colorScheme = 'dark';
+      r.style.backgroundColor = '#181a24';
+    }
+  })();
+  </script>
   <style>
     :root {
       --glass: rgba(255, 255, 255, 0.92);
@@ -35,11 +49,16 @@
     * { box-sizing: border-box; }
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #dff1ff; color-scheme: light;
       font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
       font-size: 13px; color: var(--text); user-select: none;
     }
+    html.cafe-dark, html.cafe-dark body {
+      background: #181a24; color-scheme: dark;
+    }
     .cafe-shell { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
-    #cafe-canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+    #cafe-canvas { display: block; width: 100%; height: 100%; background: #e3f2fd; cursor: grab; }
+    html.cafe-dark #cafe-canvas { background: #171923; }
     #cafe-canvas:active { cursor: grabbing; }
     #cafe-canvas.mode-edit { cursor: crosshair; }
     #cafe-canvas.dragging-furn { cursor: grabbing !important; }
@@ -328,6 +347,12 @@
     var th = '';
     try { th = new URLSearchParams(location.search).get('theme') || localStorage.getItem('mmt_theme_v1') || ''; } catch (e) {}
     if (th === 'dark') document.documentElement.classList.add('cafe-dark');
+    try {
+      if (window.parent && window.parent !== window && typeof window.parent.postMessage === 'function') {
+        var org = (location.origin && location.origin !== 'null') ? location.origin : '*';
+        window.parent.postMessage({ type: 'mmt-cafe:boot-painted' }, org);
+      }
+    } catch (e) {}
   })();
   </script>
   <script type="module" src="./cafe-engine.js"></script>

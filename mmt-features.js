@@ -708,7 +708,6 @@
         }
         if (!entry) throw new Error('demo student add failed');
         const chatId = entry.id;
-        if (typeof renderContactList === 'function') renderContactList();
         // 种子对话(含回复框示例):仅在该学生还没有聊天记录时写入
         if (!chats[chatId] || chats[chatId].length === 0) {
           const uid = (p) => p + '_' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
@@ -723,6 +722,7 @@
           ];
           saveChats();
         }
+        if (typeof renderContactList === 'function') renderContactList();
         // 当前若恰好开着该学生的聊天,刷新渲染;否则不动当前页面
         const st = window.__mmtChatState && window.__mmtChatState();
         if (st && String(st.id) === String(chatId) && typeof renderChat === 'function') renderChat();

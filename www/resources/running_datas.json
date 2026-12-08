@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "MomoTalk",
-    "icon": "./resources/MomoTalk_small.jpg",
+    "icon": "./resources/MomoTalk_favicon.png",
     "favicon": "./resources/MomoTalk_favicon.png",
     "appleTouchIcon": "./resources/MomoTalk_favicon.png",
     "studentsUrl": "./resources/students.json"
@@ -15,10 +15,10 @@
   },
   "about": {
     "developerName": "ForJiang",
-    "developerAvatar": "./resources/head.jpg",
+    "developerAvatar": "",
     "developerUrl": "https://forjiang.github.io",
-    "version": "MMT.0.1.0",
-    "versionLabel": "（开发版）",
+    "version": "v1.33.3",
+    "versionLabel": "",
     "credits": []
   },
   "contact": {
@@ -42,7 +42,7 @@
     "loadErrorHint": "请确认 resources/students.json 与 HTML 位于同一目录，并通过 http(s) 服务访问。",
     "reloadBtn": "重新读取",
     "emptyMyStudents": "还没有添加学生",
-    "emptyHint": "点击下方 + 从学生库中选择",
+    "emptyHint": "点击下方的“更多”从学生库中选择",
     "emptySearch": "没有找到匹配的学生形态",
     "searchPlaceholder": "搜索已添加的学生或形态...",
     "pickerTitle": "选择学生形态",

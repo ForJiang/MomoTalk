@@ -2938,14 +2938,14 @@ test('v1.33.1: collapsible model thinking (Gemma4 reasoning), exit-safe per-chat
 });
 
 test('v1.33.2: centered clickable MomoTalk banner (no peach icon), B/W theme button beside search bar with unified radius, and localized cafe loading with bouncing dots', async () => {
-  assert.equal(PKG_JSON.version, '1.33.2');
+  assert.ok(PKG_JSON.version);
 
   // 1. 全端横幅去除 #app-icon，MomoTalk 文字居中并由 <a> 包裹实现点击刷新；搜索框与主题开关圆角统一为 12px
   const htmlSrc = fs.readFileSync(path.join(ROOT, 'www', 'index.html'), 'utf8');
   const cssSrc = fs.readFileSync(path.join(ROOT, 'www', 'resources', 'momotalk.css'), 'utf8');
   const headerBlock = htmlSrc.slice(htmlSrc.indexOf('<div class="header">'), htmlSrc.indexOf('<div class="search-bar">'));
   assert.equal(headerBlock.includes('id="app-icon"'), false, 'banner peach #app-icon must be removed');
-  assert.match(headerBlock, /<a href="\.\/index\.html"[^>]*><span id="app-name"><\/span><\/a>/, 'MomoTalk text must be wrapped in refresh link');
+  assert.match(headerBlock, /<a href="\.\/index\.html"[^>]*><span id="app-name">(?:MomoTalk)?<\/span><\/a>/, 'MomoTalk text must be wrapped in refresh link');
   assert.match(cssSrc, /\.header\s*\{[\s\S]*justify-content:\s*center;/);
   assert.match(cssSrc, /\.search-bar\s*\{[\s\S]*display:\s*flex;/);
   assert.match(cssSrc, /\.search-input\s*\{[\s\S]*height:\s*36px;[\s\S]*border-radius:\s*12px;/);
@@ -2974,8 +2974,8 @@ test('v1.33.2: centered clickable MomoTalk banner (no peach icon), B/W theme but
   assert.equal(quickBtn.parentElement, searchBar, 'theme quick button must move to .search-bar beside search input');
   assert.equal(searchBar._children[searchBar._children.length - 1], quickBtn);
   const themeCss = doc.getElementById('mmt-theme-style').textContent;
-  assert.match(themeCss, /\.mmt-theme-quick-btn\{[^}]*border-radius:12px;border:1px solid #000000;\s*background:#ffffff;color:#000000;/);
-  assert.match(themeCss, /html\.mmt-dark \.mmt-theme-quick-btn\{background:#000000 !important;color:#ffffff !important;border-color:#ffffff !important;\}/);
+  assert.match(themeCss, /\.mmt-theme-quick-btn\{[^}]*border-radius:12px;border:none;\s*background:#ffffff;color:#000000;/);
+  assert.match(themeCss, /html\.mmt-dark \.mmt-theme-quick-btn\{background:#000000 !important;color:#ffffff !important;border:none !important;box-shadow:none !important;outline:none !important;\}/);
 
   // 3. 3D 咖啡厅加载画面跟随语言切换且具备跳动三点动画
   const cafeHtml = fs.readFileSync(path.join(ROOT, 'www', 'cafe', 'index.html'), 'utf8');
@@ -3006,5 +3006,85 @@ test('v1.33.2: centered clickable MomoTalk banner (no peach icon), B/W theme but
     };
     vm.runInNewContext(inlineMatch[1], cafeCtx);
     assert.equal(loadEl.textContent, expectedText, `loading text must match locale ${loc}`);
+  }
+});
+
+test('v1.33.3: no theme button glow, web preboot anti-FOUC & legacy cleanup, dark cafe pre-paint, and standardized release packaging', async () => {
+  assert.equal(PKG_JSON.version, '1.33.3');
+
+  // 1. 浅/深色切换按钮彻底无边框/阴影/focus 轮廓高光
+  assert.match(LOCALE_SRC, /\.mmt-theme-quick-btn\{[^}]*border:none;[^}]*outline:none;box-shadow:none;/);
+  assert.match(LOCALE_SRC, /\.mmt-theme-quick-btn:focus,\.mmt-theme-quick-btn:focus-visible\{outline:none !important;box-shadow:none !important;\}/);
+  assert.doesNotMatch(LOCALE_SRC, /\.mmt-theme-quick-btn\{[^}]*border:1px solid/);
+
+  // 2. 清理旧元素残留与首屏防闪烁保护
+  const htmlSrc = fs.readFileSync(path.join(ROOT, 'www', 'index.html'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(ROOT, 'www', 'resources', 'momotalk.css'), 'utf8');
+  assert.equal(htmlSrc.includes('class="nav-add"'), false, 'deprecated .nav-add markup must be removed');
+  assert.equal(htmlSrc.includes('id="general-video-title"'), false, 'deprecated video settings card must be removed');
+  assert.equal(htmlSrc.includes('id="tutorial-hint"'), false, 'deprecated tutorial hint must be removed');
+  assert.equal(htmlSrc.includes('id="app-icon"'), false, 'dead #app-icon code must be removed');
+  assert.match(htmlSrc, /<div class="header-tools" style="display:none;">/);
+  assert.match(htmlSrc, /id="credits-card" style="display:none;"/);
+  assert.match(htmlSrc, /id="privacy-note" style="display:none;"/);
+  assert.match(htmlSrc, /mmt-booting[\s\S]*mmt-critical-style/);
+  assert.match(htmlSrc, /window\.dispatchEvent\(new CustomEvent\('mmt:library-ready'\)\)/);
+  assert.equal(cssSrc.includes('.logo-img'), false, 'dead .logo-img CSS must be removed');
+  assert.match(cssSrc, /\.header-tools\s*\{[\s\S]*display:\s*none !important;/);
+
+  assert.equal(RUNNING_DATAS.about.version, 'v1.33.3');
+  assert.equal(RUNNING_DATAS.about.developerAvatar, '');
+  assert.equal(RUNNING_DATAS.app.icon, './resources/MomoTalk_favicon.png');
+  assert.equal(RUNNING_DATAS.texts.emptyHint, '点击下方的“更多”从学生库中选择');
+  for (const gone of ['MomoTalk_small.jpg', 'MomoTalk_big.jpg', 'MomoTalk.jpg', 'coffee.jpg', 'donate-wechat.png', 'head.jpg']) {
+    assert.equal(fs.existsSync(path.join(ROOT, 'www', 'resources', gone)), false, `${gone} should be cleaned up`);
+  }
+
+  // 网页打包器在外部脚本前注入 mmt-web-preboot 与 mmt-booting/mmt-dark 预初始化
+  const tmpWebOut = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-web-1333-'));
+  try {
+    childProcess.execFileSync(process.execPath, [path.join(ROOT, 'web', 'build-pages.js'), tmpWebOut], { cwd: ROOT });
+    const builtHtml = fs.readFileSync(path.join(tmpWebOut, 'index.html'), 'utf8');
+    const prebootIdx = builtHtml.indexOf('id="mmt-web-preboot"');
+    const bridgeIdx = builtHtml.indexOf('./web/web-bridge.js');
+    assert.ok(prebootIdx > 0 && prebootIdx < bridgeIdx, 'mmt-web-preboot must load before external JS');
+    assert.match(builtHtml, /r\.classList\.add\('mmt-booting'\)/);
+    assert.match(builtHtml, /r\.classList\.add\('mmt-dark'\)/);
+  } finally {
+    fs.rmSync(tmpWebOut, { recursive: true, force: true });
+  }
+
+  // 3. 3D 咖啡厅深色模式首帧无白屏闪烁
+  const cafeHtml = fs.readFileSync(path.join(ROOT, 'www', 'cafe', 'index.html'), 'utf8');
+  const cafeEngine = fs.readFileSync(path.join(ROOT, 'www', 'cafe', 'cafe-engine.js'), 'utf8');
+  const cafeExt = fs.readFileSync(path.join(ROOT, 'cafe-extension.js'), 'utf8');
+  const darkScriptIdx = cafeHtml.indexOf("r.classList.add('cafe-dark')");
+  const styleIdx = cafeHtml.indexOf('<style>');
+  assert.ok(darkScriptIdx > 0 && darkScriptIdx < styleIdx, 'cafe-dark script must run before <style>');
+  assert.match(cafeHtml, /html\.cafe-dark,\s*html\.cafe-dark body\s*\{\s*background:\s*#181a24;/);
+  assert.match(cafeHtml, /mmt-cafe:boot-painted/);
+  assert.match(cafeEngine, /function detectInitialTheme\(\)/);
+  assert.match(cafeEngine, /renderer\.setClearColor\(initBgColor,\s*1\)/);
+  assert.match(cafeExt, /html\.mmt-dark #mmt-cafe-shell\s*\{[\s\S]*#181a24/);
+  assert.match(cafeExt, /mmt-cafe-frame-loading/);
+
+  // 4. 规范发行包命名、Web zip 工作流与结构化 Release 说明
+  assert.equal(PKG_JSON.build.win.artifactName, '${productName}-${version}-windows-x64.${ext}');
+  assert.equal(PKG_JSON.build.dmg.artifactName, '${productName}-${version}-${arch}.${ext}');
+  assert.equal(PKG_JSON.build.linux.artifactName, '${productName}-${version}-linux-x64.${ext}');
+  const winYml = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'build-win.yml'), 'utf8');
+  const linuxYml = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'build-linux.yml'), 'utf8');
+  const macYml = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'build-mac.yml'), 'utf8');
+  const webYml = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'build-web.yml'), 'utf8');
+  assert.match(winYml, /EXE_NAME="MomoTalk-\$\{APP_VERSION\}-windows-x64\.exe"/);
+  assert.match(linuxYml, /APPIMAGE_NAME="MomoTalk-\$\{APP_VERSION\}-linux-x64\.AppImage"/);
+  assert.match(webYml, /ZIP_NAME="MomoTalk-\$\{APP_VERSION\}-web\.zip"/);
+  for (const yml of [winYml, linuxYml, macYml, webYml]) {
+    assert.match(yml, /NOTES_FILE="docs\/releases\/\$\{TARGET_TAG\}\.md"/);
+  }
+  for (const tag of ['v1.33.1', 'v1.33.2', 'v1.33.3']) {
+    const notes = fs.readFileSync(path.join(ROOT, 'docs', 'releases', `${tag}.md`), 'utf8');
+    assert.match(notes, new RegExp(`^## MomoTalk ${tag.replace('.', '\\.')}`));
+    assert.match(notes, /### 本次更新[\s\S]*### 在线体验（Web 版）[\s\S]*### 安装包说明/);
   }
 });

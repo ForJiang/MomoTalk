@@ -196,9 +196,20 @@ const I18N = {
 
 const assetMgr = new CafeAssetManager();
 
+function detectInitialTheme() {
+  try {
+    if (document.documentElement.classList.contains('cafe-dark')) return 'dark';
+    const q = new URLSearchParams(window.location.search).get('theme');
+    if (q === 'dark' || q === 'light') return q;
+    if (localStorage.getItem('mmt_theme_v1') === 'dark') return 'dark';
+  } catch {}
+  return 'light';
+}
+const initialTheme = detectInitialTheme();
+
 const state = {
   locale: 'zh-CN',
-  theme: 'light',
+  theme: initialTheme,
   mode: 'browse', // 'browse' | 'edit'
   layoutMode: 'cafe', // 'cafe' | 'split'
   isDesktop: false,
@@ -259,8 +270,11 @@ renderer.toneMapping = THREE.NoToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
+const initBgColor = initialTheme === 'dark' ? '#171923' : '#e3f2fd';
+renderer.setClearColor(initBgColor, 1);
+
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#e3f2fd');
+scene.background = new THREE.Color(initBgColor);
 
 const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 80);
 camera.position.set(5.8, 5.2, 6.2);
@@ -355,7 +369,9 @@ function buildRoomGeometry() {
   disposeObject3D(roomGroup);
   roomGroup.clear();
   const dark = state.theme === 'dark';
-  scene.background = new THREE.Color(dark ? '#171923' : '#e3f2fd');
+  const roomBg = dark ? '#171923' : '#e3f2fd';
+  renderer.setClearColor(roomBg, 1);
+  scene.background = new THREE.Color(roomBg);
   hemiLight.intensity = dark ? 1.25 : 1.65;
 
   const rw = GRID_W * CELL_SIZE; // 8m
@@ -2513,7 +2529,7 @@ setTimeout(() => {
     } catch {}
     handleParentInit({
       locale: initLoc,
-      theme: (() => { try { return localStorage.getItem('mmt_theme_v1') === 'dark' ? 'dark' : 'light'; } catch { return 'light'; } })(),
+      theme: detectInitialTheme(),
       layoutMode: 'cafe',
       packStatus: { state: 'starter-only', packBaseUrl: '', isDesktop: false, dismissedGuide: true },
     });

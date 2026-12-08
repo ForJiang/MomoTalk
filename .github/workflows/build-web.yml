@@ -1,0 +1,111 @@
+name: Build Web Release (zip)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '可选：填写已有 Release 标签（如 v1.33.3）自动上传纯网页包；留空则仅生成 Artifact'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-web-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-web-zip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Resolve version & artifact names
+        shell: bash
+        run: |
+          APP_VERSION=$(node -p "require('./package.json').version")
+          ZIP_NAME="MomoTalk-${APP_VERSION}-web.zip"
+          ZIP_PATH="dist/${ZIP_NAME}"
+          {
+            echo "APP_VERSION=${APP_VERSION}"
+            echo "ZIP_NAME=${ZIP_NAME}"
+            echo "ZIP_PATH=${ZIP_PATH}"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Web static zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          node web/build-pages.js _web_dist
+          mkdir -p dist
+          (cd _web_dist && zip -r "../${ZIP_PATH}" .)
+          test -s "$ZIP_PATH"
+          sha256sum "$ZIP_PATH" | tee "${ZIP_PATH}.sha256"
+
+      - name: Upload Web zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomoTalk-${{ env.APP_VERSION }}-web-zip
+          path: |
+            ${{ env.ZIP_PATH }}
+            ${{ env.ZIP_PATH }}.sha256
+          retention-days: 14
+
+      - name: Upload Web zip to GitHub Release (tag push or manual release_tag)
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET_TAG="$INPUT_RELEASE_TAG"
+          else
+            TARGET_TAG="$GITHUB_REF_NAME"
+          fi
+          echo "Target Release tag: $TARGET_TAG"
+          NOTES_FILE="docs/releases/${TARGET_TAG}.md"
+          set +e
+          if ! gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+            if [ "${{ github.event_name }}" = "push" ]; then
+              if [ -f "$NOTES_FILE" ]; then
+                if gh release create "$TARGET_TAG" "$ZIP_PATH" --title "$TARGET_TAG" --notes-file "$NOTES_FILE"; then
+                  exit 0
+                fi
+              elif gh release create "$TARGET_TAG" "$ZIP_PATH" --title "$TARGET_TAG" --generate-notes; then
+                exit 0
+              fi
+            else
+              echo "Error: Release '$TARGET_TAG' does not exist for workflow_dispatch upload." >&2
+              exit 1
+            fi
+          fi
+          set -e
+          for i in 1 2 3 4 5; do
+            if gh release upload "$TARGET_TAG" "$ZIP_PATH" --clobber; then
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1

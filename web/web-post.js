@@ -153,9 +153,15 @@
   // 5. 网页版首次访问自动以 Demo 模式初始化示例学生与演示对话（静默执行，不覆盖已有学生列表）
   if (window.__MMT_WEB_DEMO_INIT) {
     let demoTries = 0;
+    let demoDone = false;
+    let dt = null;
     const tryInitDemo = () => {
+      if (demoDone) return true;
       try {
-        if (localStorage.getItem('mmt_demo_mode_v1') !== '1') return true;
+        if (localStorage.getItem('mmt_demo_mode_v1') !== '1') {
+          demoDone = true;
+          return true;
+        }
         const ready = (typeof libraryReady !== 'undefined') ? libraryReady : false;
         if (!ready || !window.mmtFeatures || typeof window.mmtFeatures.setDemoMode !== 'function') return false;
         const hasStudents = (typeof myStudents !== 'undefined') && Array.isArray(myStudents) && myStudents.length > 0;
@@ -167,14 +173,30 @@
         }
         const demoToggle = document.getElementById('opt-demo-toggle');
         if (demoToggle) demoToggle.checked = true;
+        demoDone = true;
+        if (dt) { clearInterval(dt); dt = null; }
         return true;
       } catch {
         return false;
       }
     };
     if (!tryInitDemo()) {
-      const dt = setInterval(() => {
-        if (tryInitDemo() || ++demoTries > 60) clearInterval(dt);
+      const onLibReady = () => {
+        if (tryInitDemo() && typeof window.removeEventListener === 'function') {
+          window.removeEventListener('mmt:library-ready', onLibReady);
+        }
+      };
+      if (typeof window.addEventListener === 'function') {
+        window.addEventListener('mmt:library-ready', onLibReady);
+      }
+      dt = setInterval(() => {
+        if (tryInitDemo() || ++demoTries > 60) {
+          clearInterval(dt);
+          dt = null;
+          if (typeof window.removeEventListener === 'function') {
+            window.removeEventListener('mmt:library-ready', onLibReady);
+          }
+        }
       }, 250);
     }
   }

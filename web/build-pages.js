@@ -29,7 +29,7 @@ function copyFile(srcRel, dstRel) {
 }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const version = String(pkg.version || '1.33.2').trim();
+const version = String(pkg.version || '1.33.3').trim();
 
 if (!PRESERVE_EXISTING) {
   fs.rmSync(OUT, { recursive: true, force: true });
@@ -76,7 +76,8 @@ const webSecurityMeta =
   '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\' \'wasm-unsafe-eval\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data: blob: https: http:; media-src \'self\' data: blob:; connect-src \'self\' data: blob: https: http:; frame-src \'self\'; worker-src \'self\' blob:; object-src \'none\'; base-uri \'self\'">';
 const headSnippet =
   webSecurityMeta +
-  `<script>(function(){var S={'zh-CN':1,'zh-TW':1,en:1,ja:1},loc='';try{loc=localStorage.getItem('mmt_locale')||'';}catch(e){}if(!S[loc]){var l=String(navigator.language||'zh-CN').replace('_','-').toLowerCase();if(l.indexOf('zh-tw')===0||l.indexOf('zh-hk')===0||l.indexOf('zh-mo')===0||l.indexOf('hant')>=0)loc='zh-TW';else if(l.indexOf('zh')===0)loc='zh-CN';else if(l.indexOf('ja')===0)loc='ja';else if(l.indexOf('en')===0)loc='en';else loc='zh-CN';}window.__MMT_WEB=true;window.__MMT_LOCALE=loc;window.__MMT_FJ=${JSON.stringify(fjWebBrand)};})();</script>` +
+  '<style id="mmt-web-preboot">html,body{margin:0;padding:0;background:#fff}html.mmt-dark,html.mmt-dark body{background:#121214}html.mmt-booting .app-container{opacity:0!important;visibility:hidden!important}</style>' +
+  `<script>(function(){var r=document.documentElement;r.classList.add('mmt-booting');try{if(localStorage.getItem('mmt_theme_v1')==='dark'){r.classList.add('mmt-dark');r.dataset.mmtTheme='dark';r.style.colorScheme='dark';}}catch(e){}if(!window.__mmtRevealTimer){window.__mmtRevealTimer=setTimeout(function(){r.classList.remove('mmt-booting');},1500);}var S={'zh-CN':1,'zh-TW':1,en:1,ja:1},loc='';try{loc=localStorage.getItem('mmt_locale')||'';}catch(e){}if(!S[loc]){var l=String(navigator.language||'zh-CN').replace('_','-').toLowerCase();if(l.indexOf('zh-tw')===0||l.indexOf('zh-hk')===0||l.indexOf('zh-mo')===0||l.indexOf('hant')>=0)loc='zh-TW';else if(l.indexOf('zh')===0)loc='zh-CN';else if(l.indexOf('ja')===0)loc='ja';else if(l.indexOf('en')===0)loc='en';else loc='zh-CN';}window.__MMT_WEB=true;window.__MMT_LOCALE=loc;window.__MMT_FJ=${JSON.stringify(fjWebBrand)};})();</script>` +
   '<script src="./web/web-bridge.js"></script><script src="./ext/mmt-locale.js"></script>';
 
 const bodySnippet =

@@ -158,8 +158,13 @@
     st.textContent = `
       .bottom-nav .nav-item { flex: 1; }
       #mmt-cafe-shell {
-        position: fixed; inset: 0; z-index: 4000; background: #e3f2fd;
+        position: fixed; inset: 0; z-index: 4000;
+        background: linear-gradient(160deg, #dff1ff, #ffeef6);
         display: none; flex-direction: column;
+      }
+      html.mmt-dark #mmt-cafe-shell {
+        background: linear-gradient(160deg, #181a24, #221b26);
+        color-scheme: dark;
       }
       html.mmt-cafe-open #mmt-cafe-shell { display: flex; }
       html.mmt-cafe-split #mmt-cafe-shell { right: 395px; left: 0; top: 0; bottom: 0; }
@@ -173,7 +178,13 @@
       html.mmt-cafe-winbar:not(.mmt-cafe-split) #mmt-cafe-winbar { display: flex; }
       #mmt-cafe-frame {
         width: 100%; flex: 1; min-height: 0; border: none; display: block;
+        background: transparent; color-scheme: light;
+        transition: opacity 0.12s ease;
       }
+      html.mmt-dark #mmt-cafe-frame {
+        background: #181a24; color-scheme: dark;
+      }
+      #mmt-cafe-frame.mmt-cafe-frame-loading { opacity: 0; }
       html.mmt-cafe-split .app-container {
         position: fixed !important; top: 0 !important; right: 0 !important; bottom: 0 !important;
         left: auto !important; width: 395px !important; max-width: 395px !important;
@@ -323,6 +334,18 @@
     if (chatObserver) { chatObserver.disconnect(); chatObserver = null; }
   }
 
+  let cafeFrameRevealTimer = null;
+
+  function revealCafeFrame() {
+    if (cafeFrameRevealTimer) {
+      clearTimeout(cafeFrameRevealTimer);
+      cafeFrameRevealTimer = null;
+    }
+    if (cafeFrame && cafeFrame.classList) {
+      cafeFrame.classList.remove('mmt-cafe-frame-loading');
+    }
+  }
+
   async function openCafe(targetMode = 'cafe', focusStudent = null) {
     ensureStyles();
     cafeMode = (targetMode === 'split') ? 'split' : 'cafe';
@@ -353,9 +376,15 @@
     if (!cafeFrame) {
       cafeFrame = document.createElement('iframe');
       cafeFrame.id = 'mmt-cafe-frame';
+      cafeFrame.className = 'mmt-cafe-frame-loading';
+      if (typeof cafeFrame.addEventListener === 'function') {
+        cafeFrame.addEventListener('load', revealCafeFrame, { once: true });
+      }
+      cafeFrameRevealTimer = setTimeout(revealCafeFrame, 1500);
       cafeFrame.src = './cafe/index.html?locale=' + encodeURIComponent(locKey()) + '&theme=' + encodeURIComponent(currentTheme());
       shell.appendChild(cafeFrame);
     } else {
+      revealCafeFrame();
       postToFrame({
         type: 'mmt-cafe:init',
         locale: locKey(),
@@ -384,6 +413,10 @@
   async function closeCafe() {
     cafeMode = 'chat';
     stopChatBubbleWatcher();
+    if (cafeFrameRevealTimer) {
+      clearTimeout(cafeFrameRevealTimer);
+      cafeFrameRevealTimer = null;
+    }
     document.documentElement.classList.remove('mmt-cafe-open', 'mmt-cafe-split', 'mmt-cafe-winbar');
     const shell = document.getElementById('mmt-cafe-shell');
     if (shell) {
@@ -429,7 +462,13 @@
     const msg = e.data;
     if (!msg || typeof msg !== 'object') return;
 
+    if (msg.type === 'mmt-cafe:boot-painted') {
+      revealCafeFrame();
+      return;
+    }
+
     if (msg.type === 'mmt-cafe:ready') {
+      revealCafeFrame();
       const st = lastPackStatus || await refreshPackStatus();
       postToFrame({
         type: 'mmt-cafe:init',
