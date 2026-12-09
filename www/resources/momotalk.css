@@ -1599,6 +1599,52 @@ textarea.modal-input {
 .switch-input:checked + .switch-track { background: var(--momotalk-pink); }
 .switch-input:checked + .switch-track::after { transform: translateX(20px); }
 
+/* 自动备份目录选择器 */
+.backup-dir-box {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #fdf6f8;
+    border: 1px solid #f2dce2;
+}
+.backup-dir-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #5a5060;
+    margin-bottom: 4px;
+}
+.backup-dir-path {
+    font-size: 11.5px;
+    color: #6b6172;
+    line-height: 1.5;
+    word-break: break-all;
+    overflow-wrap: anywhere;
+}
+.backup-dir-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+.backup-dir-btn {
+    border: 1px solid #e6cfd6;
+    background: #ffffff;
+    color: #5a5060;
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    transition: opacity 0.15s;
+}
+.backup-dir-btn.primary {
+    background: #fdf0f3;
+    border-color: #f0b8c5;
+    color: #d85c76;
+}
+.backup-dir-btn:active { opacity: 0.72; }
+
 /* 打字动画预览 */
 .typing-preview-row {
     display: flex;
@@ -1615,6 +1661,11 @@ textarea.modal-input {
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 .typing-preview .typing-dot { width: 8px; height: 8px; }
+#more-page:not(.active) .typing-dot,
+#more-general:not(.active) .typing-dot,
+html.mmt-doc-hidden .typing-dot {
+    animation-play-state: paused !important;
+}
 
 /* 页面/面板进入动画 */
 #more-page.active {
@@ -1742,20 +1793,22 @@ textarea.modal-input {
 .toast {
     position: fixed;
     left: 50%;
-    bottom: 120px;
+    bottom: 84px;
     transform: translateX(-50%) translateY(10px);
-    background: rgba(40, 46, 60, 0.88);
+    background: rgba(40, 46, 60, 0.92);
     color: #fff;
-    padding: 8px 16px;
+    padding: 9px 16px;
     border-radius: 18px;
-    font-size: 13px;
-    z-index: 400;
+    font-size: 12.5px;
+    z-index: 9500;
     opacity: 0;
     transition: opacity 0.22s, transform 0.22s;
     pointer-events: none;
-    max-width: 80vw;
+    max-width: min(88vw, 520px);
     text-align: center;
-    line-height: 1.4;
+    line-height: 1.45;
+    word-break: break-all;
+    overflow-wrap: anywhere;
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 

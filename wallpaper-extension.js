@@ -1173,6 +1173,7 @@
   let remainingMs = 0;
   let slideshowLastTick = 0;
   let slideshowInterval = null;
+  let slideshowIntervalMs = 0;
   let hiddenPaused = false;
   let parallaxRaf = 0;
   let targetPx = 0;
@@ -2019,31 +2020,52 @@
     mutateActiveConfig(() => ({ enabled: true, activeId: nextId }), { reRenderMedia: true, resetTimer: true });
   }
 
-  function startSlideshowLoop() {
-    if (slideshowInterval) return;
+  function isSlideshowActive(cfg = effectiveConfig()) {
+    return Boolean(
+      currentChatId &&
+      cfg.enabled &&
+      cfg.slideshowEnabled &&
+      Array.isArray(cfg.playlist) &&
+      cfg.playlist.length > 1 &&
+      !cfg.paused &&
+      !(cfg.pauseWhenHidden && hiddenPaused)
+    );
+  }
+
+  function stopSlideshowLoop() {
+    if (slideshowInterval) {
+      clearInterval(slideshowInterval);
+      slideshowInterval = null;
+      slideshowIntervalMs = 0;
+    }
+  }
+
+  function syncSlideshowLoop(cfg = effectiveConfig()) {
+    if (!isSlideshowActive(cfg)) {
+      stopSlideshowLoop();
+      return;
+    }
+    const desiredMs = overlayOpen ? 500 : 1000;
+    if (slideshowInterval && slideshowIntervalMs === desiredMs) return;
+    stopSlideshowLoop();
     slideshowLastTick = Date.now();
+    slideshowIntervalMs = desiredMs;
     slideshowInterval = setInterval(() => {
       const nowTs = Date.now();
       const dt = Math.max(0, nowTs - slideshowLastTick);
       slideshowLastTick = nowTs;
 
-      const cfg = effectiveConfig();
-      const shouldRun = !!(
-        currentChatId &&
-        cfg.enabled &&
-        cfg.slideshowEnabled &&
-        cfg.playlist.length > 1 &&
-        !cfg.paused &&
-        !(cfg.pauseWhenHidden && hiddenPaused)
-      );
-      if (shouldRun) {
-        remainingMs -= dt;
-        if (remainingMs <= 0) {
-          stepPlaylist(1);
-        }
+      const curCfg = effectiveConfig();
+      if (!isSlideshowActive(curCfg)) {
+        stopSlideshowLoop();
+        return;
       }
-      if (overlayOpen) updateDockCountdownUI(cfg);
-    }, 250);
+      remainingMs -= dt;
+      if (remainingMs <= 0) {
+        stepPlaylist(1);
+      }
+      if (overlayOpen) updateDockCountdownUI(curCfg);
+    }, desiredMs);
   }
 
   function computeHiddenState() {
@@ -2055,12 +2077,14 @@
 
   function refreshVisibilityPause() {
     const nextHidden = computeHiddenState();
-    if (nextHidden === hiddenPaused) return;
-    hiddenPaused = nextHidden;
     const cfg = effectiveConfig();
-    if (currentChatId && cfg.enabled && cfg.activeId) {
-      applyMediaParamsOnly(cfg);
+    if (nextHidden !== hiddenPaused) {
+      hiddenPaused = nextHidden;
+      if (currentChatId && cfg.enabled && cfg.activeId) {
+        applyMediaParamsOnly(cfg);
+      }
     }
+    syncSlideshowLoop(cfg);
   }
 
   // ── 鼠标微动视差监听 ──
@@ -3628,6 +3652,7 @@
     peekMode = false;
     ov.classList.remove('mmt-wp-peek');
     ov.classList.add('open');
+    syncSlideshowLoop();
     libraryMeta = await dbListAssetsMeta();
     renderStudioContent();
   }
@@ -3640,6 +3665,7 @@
     dropHoverPreview();
     const ov = document.getElementById('mmt-wp-overlay');
     if (ov) ov.classList.remove('open', 'mmt-wp-peek');
+    syncSlideshowLoop();
   }
 
   // ── 状态同步总调度 ──
@@ -3654,6 +3680,7 @@
     } else {
       applyMediaParamsOnly(cfg);
     }
+    syncSlideshowLoop(cfg);
   }
 
   function onChatOpened(chatId) {
@@ -3667,12 +3694,14 @@
     } else {
       clearAllStage();
     }
+    syncSlideshowLoop(cfg);
   }
 
   function onChatClosed() {
     currentChatId = null;
     refreshVisibilityPause();
     clearAllStage();
+    stopSlideshowLoop();
     ensureChatButton();
     if (overlayOpen) closeStudio();
   }
@@ -3707,7 +3736,7 @@
     currentChatId = readCurrentChatId();
     hiddenPaused = computeHiddenState();
     resetSlideshowTimer();
-    startSlideshowLoop();
+    syncSlideshowLoop();
     bindParallax();
 
     if (currentChatId) onChatOpened(currentChatId);

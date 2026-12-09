@@ -1759,7 +1759,7 @@ test('mmt-locale.js & mmt-features.js: contributor 星野白夜 card + WeChat QR
   const fjFolder = donateOv.querySelector('.mmt-donate-folder[data-folder="forjiang"]');
   const syFolder = donateOv.querySelector('.mmt-donate-folder[data-folder="shiroya"]');
   assert.ok(fjFolder && syFolder);
-  assert.equal(fjFolder.querySelector('.mmt-donate-folder-name').textContent, 'forjiang');
+  assert.equal(fjFolder.querySelector('.mmt-donate-folder-name').textContent, 'ForJiang');
   assert.equal(syFolder.querySelector('.mmt-donate-folder-name').textContent, '星野白夜');
 
   // 初始折叠；点击 forjiang 展开原收款码；再点击 星野白夜 自动收起 forjiang 并展示图片4/图片5
@@ -2974,8 +2974,8 @@ test('v1.33.2: centered clickable MomoTalk banner (no peach icon), B/W theme but
   assert.equal(quickBtn.parentElement, searchBar, 'theme quick button must move to .search-bar beside search input');
   assert.equal(searchBar._children[searchBar._children.length - 1], quickBtn);
   const themeCss = doc.getElementById('mmt-theme-style').textContent;
-  assert.match(themeCss, /\.mmt-theme-quick-btn\{[^}]*border-radius:12px;border:none;\s*background:#ffffff;color:#000000;/);
-  assert.match(themeCss, /html\.mmt-dark \.mmt-theme-quick-btn\{background:#000000 !important;color:#ffffff !important;border:none !important;box-shadow:none !important;outline:none !important;\}/);
+  assert.match(themeCss, /\.mmt-theme-quick-btn\{[^}]*border-radius:12px;border:none;\s*background:transparent;color:#1a1a1d;/);
+  assert.match(themeCss, /html\.mmt-dark \.mmt-theme-quick-btn\{background:transparent !important;color:#f2f2f5 !important;border:none !important;box-shadow:none !important;outline:none !important;\}/);
 
   // 3. 3D 咖啡厅加载画面跟随语言切换且具备跳动三点动画
   const cafeHtml = fs.readFileSync(path.join(ROOT, 'www', 'cafe', 'index.html'), 'utf8');
@@ -3352,15 +3352,146 @@ test('v1.33.4: wallpaper crop math, animated WebP skip, avatar HTTPS upgrade & b
   assert.equal(avImg.dataset.failedSrc, 'https://gitee.com/raw/mika.png');
   assert.equal(modalCalls, 0, 'broken student avatar should degrade quietly without blocking modal');
 
-  // 3. v1.33.4 版本号与打包/Release 说明核对
-  assert.equal(PKG_JSON.version, '1.33.4');
+  // 3. v1.33.4 历史版本与打包/Release 说明核对
+  assert.match(PKG_JSON.version, /^1\.33\.\d+$/);
   const pkgLock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
-  assert.equal(pkgLock.version, '1.33.4');
-  assert.equal(RUNNING_DATAS.about.version, 'v1.33.4');
+  assert.match(pkgLock.version, /^1\.33\.\d+$/);
+  assert.match(RUNNING_DATAS.about.version, /^v1\.33\.\d+$/);
   const v1334Notes = fs.readFileSync(path.join(ROOT, 'docs', 'releases', 'v1.33.4.md'), 'utf8');
   assert.match(v1334Notes, /^## MomoTalk v1\.33\.4/);
   assert.match(v1334Notes, /MomoTalk-1\.33\.4-windows-x64\.exe/);
   assert.match(v1334Notes, /MomoTalk-1\.33\.4-arm64\.dmg/);
   assert.match(v1334Notes, /MomoTalk-1\.33\.4-linux-x64\.AppImage/);
   assert.match(v1334Notes, /MomoTalk-1\.33\.4-web\.zip/);
+});
+
+test('v1.33.5: ForJiang donate label, seamless theme btn, stacked vision model controls, zero idle slideshow interval, auto-backup dir/toast, and 1.33.5 metadata', async (t) => {
+  // 1. 赞助开发者文件夹标签为 ForJiang（保留 data-folder="forjiang"）
+  const featEnv = createDomSandbox('http://127.0.0.1:18135/tok/index.html');
+  featEnv.windowObj.__MMT_LOCALE = 'zh-CN';
+  featEnv.windowObj.__MMT_FJ = { name: 'ForJiang', avatar: './__fj/avatar.jpg', url: 'https://forjiang.github.io', version: 'v1.33.5', contributors: [] };
+  vm.runInContext(FEATURES_SRC, featEnv.ctx);
+  const donateOv = featEnv.windowObj.mmtFeatures.showDonateModal();
+  const fjBtn = donateOv.querySelector('.mmt-donate-folder[data-folder="forjiang"] .mmt-donate-folder-name');
+  assert.equal(fjBtn.textContent, 'ForJiang');
+
+  // 2. 主题快捷按钮在浅色/深色模式下均透明融入背景，无纯黑底块或阴影框
+  const themeEnv = createDomSandbox('http://127.0.0.1:18136/tok/index.html');
+  const lp = themeEnv.doc.createElement('div'); lp.id = 'list-page';
+  const sb = themeEnv.doc.createElement('div'); sb.className = 'search-bar';
+  lp.appendChild(sb);
+  themeEnv.doc.body.appendChild(lp);
+  vm.runInContext(LOCALE_SRC, themeEnv.ctx);
+  await new Promise((r) => setTimeout(r, 15));
+  const themeStyle = themeEnv.doc.getElementById('mmt-theme-style').textContent;
+  assert.match(themeStyle, /\.mmt-theme-quick-btn\{[^}]*border:none;\s*background:transparent;/);
+  assert.match(themeStyle, /html\.mmt-dark \.mmt-theme-quick-btn\{background:transparent !important;[^}]*box-shadow:none !important;/);
+  assert.doesNotMatch(themeStyle, /mmt-theme-quick-btn[^}]*#000000/);
+
+  // 3. 通用设置视觉模型控件纵向堆叠不重叠（select 在 input 上方，gap:8px）
+  const aiEnv = createDomSandbox('http://127.0.0.1:18137/tok/index.html');
+  const mg = aiEnv.doc.createElement('div'); mg.id = 'more-general';
+  aiEnv.doc.body.appendChild(mg);
+  aiEnv.windowObj.mmtVoiceBridge = { request: async () => ({ status: 200, text: JSON.stringify({ data: [] }) }) };
+  aiEnv.windowObj.mmtSafe = { encrypt: async (s) => s, decrypt: async (s) => s };
+  aiEnv.windowObj.mmtImages = { list: async () => [] };
+  vm.runInContext(AI_SRC, aiEnv.ctx);
+  await new Promise((r) => setTimeout(r, 20));
+  const visWrap = aiEnv.doc.getElementById('mmta-vis-model-wrap');
+  assert.ok(visWrap && visWrap.classList.contains('mmta-model-stack'));
+  assert.equal(visWrap.children[0].id, 'mmta-vis-model-sel');
+  assert.equal(visWrap.children[1].id, 'mmta-vis-model');
+  assert.match(AI_SRC, /\.mmta-model-stack\{display:flex;flex-direction:column;gap:8px;margin-top:4px;\}/);
+
+  // 4. 空载壁纸未开启轮播时零 setInterval 常驻 + 隐藏打字点动画暂停 + 底部 toast 样式
+  const wpSrc = fs.readFileSync(path.join(ROOT, 'wallpaper-extension.js'), 'utf8');
+  const wpEnv = createDomSandbox('http://127.0.0.1:18138/tok/index.html');
+  let activeIntervals = 0;
+  wpEnv.ctx.setInterval = (fn) => { activeIntervals++; return activeIntervals; };
+  wpEnv.ctx.clearInterval = () => { if (activeIntervals > 0) activeIntervals--; };
+  wpEnv.windowObj.setInterval = wpEnv.ctx.setInterval;
+  wpEnv.windowObj.clearInterval = wpEnv.ctx.clearInterval;
+  const chatHdrTools = wpEnv.doc.createElement('div'); chatHdrTools.className = 'chat-header-tools';
+  const playBtnWp = wpEnv.doc.createElement('button'); playBtnWp.id = 'btn-play';
+  chatHdrTools.appendChild(playBtnWp);
+  wpEnv.doc.body.appendChild(chatHdrTools);
+  vm.runInContext(wpSrc, wpEnv.ctx);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(activeIntervals, 0, 'idle wallpaper engine must keep zero slideshow intervals when slideshow is off');
+
+  const cssSrc = fs.readFileSync(path.join(ROOT, 'www', 'resources', 'momotalk.css'), 'utf8');
+  assert.match(cssSrc, /#more-page:not\(\.active\) \.typing-dot,\s*#more-general:not\(\.active\) \.typing-dot,\s*html\.mmt-doc-hidden \.typing-dot\s*\{\s*animation-play-state:\s*paused\s*!important;\s*\}/);
+  assert.match(cssSrc, /\.toast\s*\{[^}]*bottom:\s*84px;/);
+
+  // 5. main.js 自动备份默认内部目录、目录穿越防呆与写入验证
+  const origLoad = Module._load;
+  const tmpUserData = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt_v1335_ud_'));
+  let mainMod = null;
+  Module._load = function (request) {
+    if (request === 'electron') {
+      return {
+        app: {
+          setName: () => {},
+          setAboutPanelOptions: () => {},
+          getVersion: () => PKG_JSON.version,
+          getLocale: () => 'zh-CN',
+          getPath: () => tmpUserData,
+          requestSingleInstanceLock: () => false,
+          quit: () => {},
+          on: () => {},
+          whenReady: () => new Promise(() => {}),
+          isPackaged: false,
+        },
+        BrowserWindow: function () {},
+        Menu: { buildFromTemplate: () => ({}), setApplicationMenu: () => {} },
+        shell: { openExternal: () => {}, openPath: async () => '' },
+        dialog: { showMessageBox: async () => ({ response: 1 }), showSaveDialog: async () => ({ canceled: true }), showOpenDialog: async () => ({ canceled: true }) },
+        ipcMain: { handle: () => {} },
+        net: { fetch: async () => ({ status: 200, ok: true, json: async () => ({ models: [] }) }) },
+        safeStorage: { isEncryptionAvailable: () => false },
+        nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+  t.after(() => {
+    Module._load = origLoad;
+    delete require.cache[require.resolve(MAIN_PATH)];
+    fs.rmSync(tmpUserData, { recursive: true, force: true });
+  });
+  delete require.cache[require.resolve(MAIN_PATH)];
+  mainMod = require(MAIN_PATH);
+
+  const defCfg = mainMod.getAutoBackupConfigPayload();
+  assert.equal(defCfg.isCustom, false);
+  assert.equal(defCfg.dirPath, path.join(tmpUserData, 'backups'));
+  assert.equal(mainMod.sanitizeAutoBackupFilename('../evil'), 'evil.json');
+  assert.equal(mainMod.sanitizeAutoBackupFilename('..'), 'momotalk_autobackup.json');
+  const wr = await mainMod.writeAutoBackupFile('../../../escape_test.json', JSON.stringify({ hello: 'world' }));
+  assert.equal(wr.ok, true);
+  assert.equal(path.dirname(path.resolve(wr.filePath)), path.resolve(path.join(tmpUserData, 'backups')));
+  assert.equal(wr.location, wr.filePath);
+  assert.deepEqual(JSON.parse(fs.readFileSync(wr.filePath, 'utf8')), { hello: 'world' });
+
+  // 6. www/index.html & web/web-bridge.js 自动备份控件与底部提示文案
+  const htmlSrc = fs.readFileSync(path.join(ROOT, 'www', 'index.html'), 'utf8');
+  assert.match(htmlSrc, /id="auto-backup-dir-box"/);
+  assert.match(htmlSrc, /function scheduleAutoBackup\(/);
+  assert.ok(htmlSrc.includes('已将备份存至{path}。'));
+  const webBridgeSrc = fs.readFileSync(path.join(ROOT, 'web', 'web-bridge.js'), 'utf8');
+  assert.match(webBridgeSrc, /window\.mmtBackup\s*=/);
+
+  // 7. v1.33.5 版本号与全平台 Release 说明校验（禁含逆向/解包字段）
+  assert.equal(PKG_JSON.version, '1.33.5');
+  const pkgLock5 = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
+  assert.equal(pkgLock5.version, '1.33.5');
+  assert.equal(RUNNING_DATAS.about.version, 'v1.33.5');
+  const v1335Notes = fs.readFileSync(path.join(ROOT, 'docs', 'releases', 'v1.33.5.md'), 'utf8');
+  assert.match(v1335Notes, /^## MomoTalk v1\.33\.5/);
+  assert.match(v1335Notes, /MomoTalk-1\.33\.5-windows-x64\.exe/);
+  assert.match(v1335Notes, /MomoTalk-1\.33\.5-arm64\.dmg/);
+  assert.match(v1335Notes, /MomoTalk-1\.33\.5-linux-x64\.AppImage/);
+  assert.match(v1335Notes, /MomoTalk-1\.33\.5-android\.apk/);
+  assert.match(v1335Notes, /MomoTalk-1\.33\.5-web\.zip/);
+  assert.equal(/逆向|解包|拆包|Blue Archive|\bBA\b/i.test(v1335Notes), false);
 });

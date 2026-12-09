@@ -89,7 +89,7 @@ const SHELL = {
     lang: '语言', confirmClear: '清空本地数据？',
     clearDetail: '将删除所有已添加学生与全部聊天记录，且无法恢复。', cancel: '取消', clear: '清空', ok: '好',
     exportImg: '导出聊天长图…', needChat: '请先打开一个聊天再导出', savedTo: '已保存到',
-    backup: '备份数据（选择位置）', deployGuide: '新电脑部署指南', backupDone: '备份完成',
+    backup: '备份数据（选择位置）', backupSelectDir: '选择自动备份保存目录', deployGuide: '新电脑部署指南', backupDone: '备份完成',
     cafeSelectPack: '选择 3D 咖啡厅外置资源包目录', cafeSelectBase: '选择创建 BA/models 的父目录',
     cafeImportStudents: '选择要导入的学生模型 (.glb)', cafeImportFurniture: '选择要导入的家具模型 (.glb)',
   },
@@ -104,7 +104,7 @@ const SHELL = {
     lang: '語言', confirmClear: '清空本機資料？',
     clearDetail: '將刪除所有已新增學生與全部聊天紀錄，且無法復原。', cancel: '取消', clear: '清空', ok: '好',
     exportImg: '匯出聊天長圖…', needChat: '請先開啟一個聊天再匯出', savedTo: '已儲存到',
-    backup: '備份資料（選擇位置）', deployGuide: '新電腦部署指南', backupDone: '備份完成',
+    backup: '備份資料（選擇位置）', backupSelectDir: '選擇自動備份儲存目錄', deployGuide: '新電腦部署指南', backupDone: '備份完成',
     cafeSelectPack: '選擇 3D 咖啡廳外置資源包目錄', cafeSelectBase: '選擇建立 BA/models 的上層目錄',
     cafeImportStudents: '選擇要匯入的學生模型 (.glb)', cafeImportFurniture: '選擇要匯入的家具模型 (.glb)',
   },
@@ -121,7 +121,7 @@ const SHELL = {
     clearDetail: 'All added students and chat history will be deleted permanently.',
     cancel: 'Cancel', clear: 'Clear', ok: 'OK',
     exportImg: 'Export Chat as Image…', needChat: 'Open a chat first to export', savedTo: 'Saved to',
-    backup: 'Back Up Data (Choose Location)', deployGuide: 'Deployment Guide', backupDone: 'Backup complete',
+    backup: 'Back Up Data (Choose Location)', backupSelectDir: 'Select Auto-Backup Folder', deployGuide: 'Deployment Guide', backupDone: 'Backup complete',
     cafeSelectPack: 'Select 3D Cafe Resource Pack Folder', cafeSelectBase: 'Select Parent Folder to Create BA/models',
     cafeImportStudents: 'Select Student Models to Import (.glb)', cafeImportFurniture: 'Select Furniture Models to Import (.glb)',
   },
@@ -139,7 +139,7 @@ const SHELL = {
     clearDetail: '追加した生徒とすべてのチャット履歴が削除され、元に戻せません。',
     cancel: 'キャンセル', clear: '消去', ok: 'OK',
     exportImg: 'チャットを長画像で書き出す…', needChat: '先にチャットを開いてください', savedTo: '保存先：',
-    backup: 'データをバックアップ（保存先を選択）', deployGuide: '新PCセットアップガイド', backupDone: 'バックアップ完了',
+    backup: 'データをバックアップ（保存先を選択）', backupSelectDir: '自動バックアップ保存先フォルダを選択', deployGuide: '新PCセットアップガイド', backupDone: 'バックアップ完了',
     cafeSelectPack: '3D カフェ外部リソースフォルダを選択', cafeSelectBase: 'BA/models を作成する親フォルダを選択',
     cafeImportStudents: 'インポートする生徒モデル (.glb) を選択', cafeImportFurniture: 'インポートする家具モデル (.glb) を選択',
   },
@@ -759,6 +759,83 @@ async function backupAllData(win) {
   }
 }
 
+function getDefaultAutoBackupDir() {
+  return path.join(app.getPath('userData'), 'backups');
+}
+
+function getAutoBackupConfigPath() {
+  return path.join(app.getPath('userData'), 'mmt-backup-config.json');
+}
+
+function readAutoBackupConfig() {
+  try {
+    const raw = fs.readFileSync(getAutoBackupConfigPath(), 'utf8');
+    const obj = JSON.parse(raw);
+    return (obj && typeof obj === 'object') ? obj : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveAutoBackupConfig(cfg) {
+  const dir = path.dirname(getAutoBackupConfigPath());
+  try { fs.mkdirSync(dir, { recursive: true }); } catch {}
+  fs.writeFileSync(getAutoBackupConfigPath(), JSON.stringify(cfg || {}, null, 2), 'utf8');
+}
+
+function sanitizeAutoBackupFilename(raw) {
+  const base = path.basename(String(raw || '').trim());
+  let cleaned = base.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '');
+  if (!cleaned) cleaned = 'momotalk_autobackup.json';
+  if (!/\.json$/i.test(cleaned)) cleaned += '.json';
+  if (cleaned.length > 120) cleaned = cleaned.slice(0, 115) + '.json';
+  return cleaned;
+}
+
+function getAutoBackupConfigPayload() {
+  const defaultDirPath = getDefaultAutoBackupDir();
+  const cfg = readAutoBackupConfig();
+  const rawCustom = typeof cfg.dirPath === 'string' ? cfg.dirPath.trim() : '';
+  const isCustom = Boolean(rawCustom && path.isAbsolute(rawCustom));
+  const dirPath = isCustom ? path.resolve(rawCustom) : defaultDirPath;
+  return {
+    canChooseDir: true,
+    dirPath,
+    defaultDirPath,
+    isCustom,
+    storageMode: 'fs',
+  };
+}
+
+async function writeAutoBackupFile(filename, jsonText) {
+  if (typeof jsonText !== 'string') {
+    return { ok: false, error: 'invalid backup payload' };
+  }
+  if (Buffer.byteLength(jsonText, 'utf8') > 64 * 1024 * 1024) {
+    return { ok: false, error: 'backup payload too large' };
+  }
+  try {
+    const cfg = getAutoBackupConfigPayload();
+    const activeDir = cfg.dirPath;
+    await fsp.mkdir(activeDir, { recursive: true });
+    const safeName = sanitizeAutoBackupFilename(filename);
+    const fullPath = path.join(activeDir, safeName);
+    if (path.dirname(path.resolve(fullPath)) !== path.resolve(activeDir)) {
+      return { ok: false, error: 'invalid backup path' };
+    }
+    await fsp.writeFile(fullPath, jsonText, 'utf8');
+    return {
+      ok: true,
+      filePath: fullPath,
+      dirPath: activeDir,
+      location: fullPath,
+      storageMode: 'fs',
+    };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+}
+
 function buildMenu(win) {
   const L = SHELL[SHELL_LOCALE] || SHELL['zh-CN'];
   const template = [
@@ -1018,6 +1095,38 @@ ipcMain.handle('mmt-shell:set-always-on-top', (e, flag) => {
   return !!flag;
 });
 ipcMain.handle('mmt-data:backup', async (e) => { await backupAllData(BrowserWindow.fromWebContents(e.sender)); return true; });
+ipcMain.handle('mmt-backup:get-config', () => getAutoBackupConfigPayload());
+ipcMain.handle('mmt-backup:select-dir', async (e) => {
+  const w = BrowserWindow.fromWebContents(e.sender) || BrowserWindow.getAllWindows()[0];
+  const L = SHELL[SHELL_LOCALE] || SHELL['zh-CN'];
+  const cur = getAutoBackupConfigPayload();
+  const { canceled, filePaths } = await dialog.showOpenDialog(w, {
+    title: L.backupSelectDir,
+    defaultPath: cur.dirPath,
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (canceled || !filePaths || !filePaths[0]) {
+    return { ok: false, canceled: true, ...getAutoBackupConfigPayload() };
+  }
+  const chosen = path.resolve(filePaths[0]);
+  saveAutoBackupConfig({ dirPath: chosen });
+  return { ok: true, ...getAutoBackupConfigPayload() };
+});
+ipcMain.handle('mmt-backup:reset-dir', () => {
+  saveAutoBackupConfig({ dirPath: '' });
+  return { ok: true, ...getAutoBackupConfigPayload() };
+});
+ipcMain.handle('mmt-backup:open-dir', async () => {
+  const cfg = getAutoBackupConfigPayload();
+  try {
+    await fsp.mkdir(cfg.dirPath, { recursive: true });
+    await shell.openPath(cfg.dirPath);
+    return { ok: true, dirPath: cfg.dirPath };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+});
+ipcMain.handle('mmt-backup:write', async (_e, { filename, jsonText } = {}) => writeAutoBackupFile(filename, jsonText));
 ipcMain.handle('mmt-cafe:get-status', () => getCafeStatusPayloadAsync());
 ipcMain.handle('mmt-cafe:select-pack-dir', async (e) => {
   const w = BrowserWindow.fromWebContents(e.sender) || BrowserWindow.getAllWindows()[0];
@@ -1957,6 +2066,9 @@ module.exports = {
   isValidCafePackDir,
   resolveCandidatePackRoot,
   scanCafePack,
+  getAutoBackupConfigPayload,
+  sanitizeAutoBackupFilename,
+  writeAutoBackupFile,
   startStaticServer,
   stopStaticServer,
   BASE,

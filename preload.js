@@ -23,6 +23,14 @@ contextBridge.exposeInMainWorld('mmtShell', {
   setUnread: (count) => ipcRenderer.send('mmt-shell:unread', count),
 });
 
+contextBridge.exposeInMainWorld('mmtBackup', {
+  getConfig: () => ipcRenderer.invoke('mmt-backup:get-config'),
+  selectDir: () => ipcRenderer.invoke('mmt-backup:select-dir'),
+  resetDir: () => ipcRenderer.invoke('mmt-backup:reset-dir'),
+  openDir: () => ipcRenderer.invoke('mmt-backup:open-dir'),
+  writeAutoBackup: (filename, jsonText) => ipcRenderer.invoke('mmt-backup:write', { filename, jsonText }),
+});
+
 contextBridge.exposeInMainWorld('mmtImages', {
   save: (dataUrl) => ipcRenderer.invoke('mmt-images:save', dataUrl),
   list: () => ipcRenderer.invoke('mmt-images:list'),

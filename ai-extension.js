@@ -1932,6 +1932,10 @@
         font-family:inherit;box-sizing:border-box;color:#2b2230;cursor:pointer;transition:border-color .15s;
         background:#fff url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23b08d99'><path d='M7 10l5 5 5-5z'/></svg>") no-repeat right 9px center/12px 12px;}
       select.mmta-sel:focus{outline:none;border-color:#f0a4b4;}
+      #more-general .mmta-model-stack{display:flex;flex-direction:column;gap:8px;margin-top:4px;}
+      #more-general .mmta-model-stack input[type=text],#more-general .mmta-model-stack select.mmta-sel{flex:none;width:100%;margin:0;}
+      #more-general .row2.mmta-model-row{flex-wrap:wrap;}
+      #more-general .row2.mmta-model-row input[type=text],#more-general .row2.mmta-model-row select.mmta-sel{min-width:120px;}
       .mmt-hide{display:none !important;}
       .mmta-src-tag{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;
         font-size:10px;font-weight:500;background:#fdf0f3;color:#e56d84;vertical-align:middle;}
@@ -2028,7 +2032,7 @@
           <div class="arow">${a('apiKey', 'API Key')}</div>
           <input type="password" id="mmta-key" placeholder="sk-…（本地模型可留空）">
           <div class="arow">${a('model', '模型')}</div>
-          <div class="row2"><input type="text" id="mmta-model" placeholder="deepseek-chat">
+          <div class="row2 mmta-model-row"><input type="text" id="mmta-model" placeholder="deepseek-chat">
             <select id="mmta-model-sel" class="mmta-sel mmt-hide"></select>
             <button class="mini" id="mmta-fetch">${a('fetch', '拉取')}</button></div>
           <datalist id="mmta-model-list"></datalist>
@@ -2072,8 +2076,10 @@
           <input type="text" id="mmta-vis-url" placeholder="http://127.0.0.1:11434/v1">
           <div class="hint">${a('visBaseUrlHint', '留空则跟随上方 API 地址；使用本地 Ollama 填 http://127.0.0.1:11434/v1 即可。')}</div>
           <div class="arow">${a('visModelLabel', '视觉模型')}</div>
-          <input type="text" id="mmta-vis-model" placeholder="qwen2.5vl:3b">
-          <select id="mmta-vis-model-sel" class="mmta-sel mmt-hide"></select>
+          <div class="mmta-model-stack" id="mmta-vis-model-wrap">
+            <select id="mmta-vis-model-sel" class="mmta-sel mmt-hide"></select>
+            <input type="text" id="mmta-vis-model" placeholder="qwen2.5vl:3b">
+          </div>
           <div class="hint" style="margin-top:8px;">${a('visHint', '发送图片后 AI 会自动看图再回复。首次识别需加载视觉模型（约 1 分钟内），之后很快。')}</div>
         </div>
       `;
@@ -2253,7 +2259,8 @@
       const dl = $('mmta-model-list');
       if (dl) dl.innerHTML = (list || []).map((m) => `<option value="${escHtml(m)}"></option>`).join('');
       fillSel($('mmta-model-sel'), list, model ? (S.model || model.value.trim()) : '', model);
-      fillSel($('mmta-vis-model-sel'), list, visModel ? (visModel.value.trim() || 'qwen2.5vl:3b') : '', visModel);
+      const visCur = S.visModel || (visModel ? visModel.value.trim() : '') || (Array.isArray(list) && list.includes('qwen2.5vl:3b') ? 'qwen2.5vl:3b' : '');
+      fillSel($('mmta-vis-model-sel'), list, visCur, visModel);
       if (model && S.model && list && list.includes(S.model)) model.value = S.model;
       syncRandomMsgUI();
     };

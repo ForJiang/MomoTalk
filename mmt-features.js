@@ -553,7 +553,7 @@
   const DONATE_FOLDERS = [
     {
       id: 'forjiang',
-      label: 'forjiang',
+      label: 'ForJiang',
       wechat: './__fj/forjiang-donate-wechat.jpg',
       alipay: './resources/donate-alipay.png',
     },

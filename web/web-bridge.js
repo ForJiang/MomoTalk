@@ -164,6 +164,7 @@
       cancel: '取消',
       clear: '清空',
       backupDone: '全部数据已导出为 JSON 备份',
+      backupInternalDir: '浏览器内部备份空间 (IndexedDB)',
     },
     'zh-TW': {
       confirmClear: '清空本機資料？',
@@ -171,6 +172,7 @@
       cancel: '取消',
       clear: '清空',
       backupDone: '全部資料已匯出為 JSON 備份',
+      backupInternalDir: '瀏覽器內部備份空間 (IndexedDB)',
     },
     en: {
       confirmClear: 'Clear all local data?',
@@ -178,6 +180,7 @@
       cancel: 'Cancel',
       clear: 'Clear',
       backupDone: 'Full backup exported as JSON',
+      backupInternalDir: 'Browser Internal Storage (IndexedDB)',
     },
     ja: {
       confirmClear: 'ローカルデータを消去しますか？',
@@ -185,6 +188,7 @@
       cancel: 'キャンセル',
       clear: '消去',
       backupDone: '全データを JSON バックアップとして保存しました',
+      backupInternalDir: 'ブラウザ内部バックアップ (IndexedDB)',
     },
   };
   const shellText = (k) => (SHELL_TEXTS[normalizeLocale(window.__MMT_LOCALE)] || SHELL_TEXTS['zh-CN'])[k];
@@ -318,6 +322,13 @@
             const cdb = await cafeDbPromise;
             cdb.close();
             cafeDbPromise = null;
+          }
+        } catch {}
+        try {
+          if (backupDbPromise) {
+            const bdb = await backupDbPromise;
+            bdb.close();
+            backupDbPromise = null;
           }
         } catch {}
         try { if (window.indexedDB) window.indexedDB.deleteDatabase('mmt_web_safe_v1'); } catch {}
@@ -814,6 +825,155 @@
     },
     setLayoutMode: async function (mode) {
       return { ok: true, mode };
+    },
+  };
+
+  // ── 7. 网页端自动备份桥：优先写入用户选定目录 (DirectoryHandle)，未选定则存入 IndexedDB 内部空间 ─
+  let backupDbPromise = null;
+  function getBackupDb() {
+    if (backupDbPromise) return backupDbPromise;
+    backupDbPromise = new Promise((resolve, reject) => {
+      if (!window.indexedDB) { backupDbPromise = null; reject(new Error('IndexedDB unavailable')); return; }
+      const req = window.indexedDB.open('mmt_web_backup_v1', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+        if (!db.objectStoreNames.contains('snapshots')) db.createObjectStore('snapshots', { keyPath: 'name' });
+      };
+      req.onerror = () => { backupDbPromise = null; reject(req.error || new Error('idb error')); };
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onclose = () => { backupDbPromise = null; };
+        db.onversionchange = () => { db.close(); backupDbPromise = null; };
+        resolve(db);
+      };
+    });
+    return backupDbPromise;
+  }
+
+  async function backupIdbOp(storeName, mode, fn) {
+    const db = await getBackupDb();
+    return await new Promise((resolve, reject) => {
+      try {
+        const tx = db.transaction(storeName, mode);
+        const r = fn(tx.objectStore(storeName));
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error || new Error('idb op error'));
+      } catch (err) { reject(err); }
+    });
+  }
+
+  function sanitizeWebBackupName(raw) {
+    const parts = String(raw || '').trim().split(/[\\/]/);
+    const base = parts[parts.length - 1] || '';
+    let cleaned = base.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '');
+    if (!cleaned) cleaned = 'momotalk_autobackup.json';
+    if (!/\.json$/i.test(cleaned)) cleaned += '.json';
+    if (cleaned.length > 120) cleaned = cleaned.slice(0, 115) + '.json';
+    return cleaned;
+  }
+
+  let cachedBackupDirHandle;
+  async function loadBackupDirHandle() {
+    if (cachedBackupDirHandle !== undefined) return cachedBackupDirHandle;
+    try {
+      const h = await backupIdbOp('kv', 'readonly', (s) => s.get('dir_handle'));
+      cachedBackupDirHandle = h || null;
+      return cachedBackupDirHandle;
+    } catch {
+      return null;
+    }
+  }
+  async function saveBackupDirHandle(h) {
+    cachedBackupDirHandle = h || null;
+    try {
+      await backupIdbOp('kv', 'readwrite', (s) => (h ? s.put(h, 'dir_handle') : s.delete('dir_handle')));
+    } catch {}
+  }
+
+  window.mmtBackup = {
+    getConfig: async function () {
+      const internalLabel = shellText('backupInternalDir');
+      const canChooseDir = typeof window.showDirectoryPicker === 'function';
+      const h = await loadBackupDirHandle();
+      if (h) {
+        return {
+          canChooseDir,
+          dirPath: h.name || internalLabel,
+          defaultDirPath: internalLabel,
+          isCustom: true,
+          storageMode: 'fs-handle',
+        };
+      }
+      return {
+        canChooseDir,
+        dirPath: internalLabel,
+        defaultDirPath: internalLabel,
+        isCustom: false,
+        storageMode: 'idb',
+      };
+    },
+    selectDir: async function () {
+      const canChooseDir = typeof window.showDirectoryPicker === 'function';
+      if (!canChooseDir) {
+        return Object.assign({ ok: false, unsupported: true }, await window.mmtBackup.getConfig());
+      }
+      try {
+        const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        await saveBackupDirHandle(handle);
+        return Object.assign({ ok: true }, await window.mmtBackup.getConfig());
+      } catch {
+        return Object.assign({ ok: false, canceled: true }, await window.mmtBackup.getConfig());
+      }
+    },
+    resetDir: async function () {
+      await saveBackupDirHandle(null);
+      return Object.assign({ ok: true }, await window.mmtBackup.getConfig());
+    },
+    openDir: function () {
+      return Promise.resolve({ ok: false });
+    },
+    writeAutoBackup: async function (filename, jsonText) {
+      const text = String(jsonText || '');
+      const safeName = sanitizeWebBackupName(filename);
+      const internalLabel = shellText('backupInternalDir');
+      const h = await loadBackupDirHandle();
+      if (h) {
+        try {
+          let perm = typeof h.queryPermission === 'function' ? await h.queryPermission({ mode: 'readwrite' }) : 'granted';
+          if (perm === 'granted') {
+            const fh = await h.getFileHandle(safeName, { create: true });
+            const w = await fh.createWritable();
+            await w.write(text);
+            await w.close();
+            const dirName = h.name || internalLabel;
+            const loc = `${dirName}/${safeName}`;
+            return { ok: true, filePath: loc, dirPath: dirName, location: loc, storageMode: 'fs-handle' };
+          }
+        } catch {}
+      }
+      if (!window.indexedDB) {
+        return { ok: false, error: 'indexedDB unavailable' };
+      }
+      try {
+        await backupIdbOp('snapshots', 'readwrite', (s) => s.put({ name: safeName, savedAt: Date.now(), json: text }));
+        try {
+          const all = await backupIdbOp('snapshots', 'readonly', (s) => s.getAll());
+          if (Array.isArray(all) && all.length > 30) {
+            all.sort((a, b) => (a.savedAt || 0) - (b.savedAt || 0));
+            const stale = all.slice(0, all.length - 30);
+            for (const item of stale) {
+              if (item && item.name) {
+                await backupIdbOp('snapshots', 'readwrite', (s) => s.delete(item.name));
+              }
+            }
+          }
+        } catch {}
+        const loc = `${internalLabel}/${safeName}`;
+        return { ok: true, filePath: loc, dirPath: internalLabel, location: loc, storageMode: 'idb' };
+      } catch (e) {
+        return { ok: false, error: String((e && e.message) || e) };
+      }
     },
   };
 })();

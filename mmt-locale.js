@@ -80,7 +80,11 @@
       imagePreviewTitle: '查看圖片', emojiPlaceholder: '[表情]',
       localImageInvalid: '請選擇圖片檔案', localImageFail: '圖片處理失敗',
       generalBackupTitle: '資料與備份', autoBackupLabel: '自動備份',
-      autoBackupHint: '開啟後，每次退出聊天頁面會自動下載聊天內容（JSON）。預設關閉。',
+      autoBackupHint: '開啟後，每次聊天傳送/修改或退出聊天頁時會自動儲存 JSON 備份（未選擇位置時預設存於軟體內部目錄）。預設關閉。',
+      autoBackupDirLabel: '目前備份目錄', autoBackupDirSelect: '選擇位置', autoBackupDirOpen: '開啟目錄', autoBackupDirReset: '恢復預設',
+      autoBackupDirInternal: '軟體內部預設備份目錄', autoBackupDirBrowserDefault: '瀏覽器預設下載目錄',
+      autoBackupSaved: '已將備份存至{path}。', autoBackupDirUpdated: '已更新自動備份目錄：{path}', autoBackupDirDefault: '已恢復預設內部備份目錄',
+      autoBackupDirUnsupported: '目前瀏覽器不支援選擇本機資料夾，將自動存至內部儲存空間。',
       studentPlayTitle: '播放設定', animTimeLabel: '打字動畫時間',
       animTimeHint: '播放時，學生傳送訊息前會顯示三個點的打字動畫，時長即這裡的動畫時間（700ms~2000ms）。',
       animPreviewTitle: '動畫預覽', animPreviewHint: '預覽：三個點輪流變小。',
@@ -181,7 +185,11 @@
       imagePreviewTitle: 'View Image', emojiPlaceholder: '[Sticker]',
       localImageInvalid: 'Please select an image file', localImageFail: 'Failed to process image',
       generalBackupTitle: 'Data & Backup', autoBackupLabel: 'Auto-backup',
-      autoBackupHint: 'When enabled, downloads chat JSON automatically whenever you leave a chat. Off by default.',
+      autoBackupHint: 'When enabled, automatically saves a JSON backup after chatting, editing, or leaving a chat (defaults to internal app storage, or choose a folder). Off by default.',
+      autoBackupDirLabel: 'Backup Folder', autoBackupDirSelect: 'Choose Folder', autoBackupDirOpen: 'Open Folder', autoBackupDirReset: 'Use Default',
+      autoBackupDirInternal: 'Default Internal Backup Folder', autoBackupDirBrowserDefault: 'Browser Default Downloads',
+      autoBackupSaved: 'Backup saved to {path}.', autoBackupDirUpdated: 'Auto-backup folder set to: {path}', autoBackupDirDefault: 'Restored default internal backup folder',
+      autoBackupDirUnsupported: 'This browser does not support picking a local folder; backups stay in internal storage.',
       studentPlayTitle: 'Playback Settings', animTimeLabel: 'Typing animation duration',
       animTimeHint: 'Shows a three-dot typing animation for this duration (700ms–2000ms) before each student message during playback.',
       animPreviewTitle: 'Animation Preview', animPreviewHint: 'Preview: three dots pulsing in sequence.',
@@ -287,7 +295,11 @@
       imagePreviewTitle: '画像プレビュー', emojiPlaceholder: '[スタンプ]',
       localImageInvalid: '画像ファイルを選択してください', localImageFail: '画像の処理に失敗しました',
       generalBackupTitle: 'データとバックアップ', autoBackupLabel: '自動バックアップ',
-      autoBackupHint: '有効にすると、チャット画面を閉じるたびに JSON を自動ダウンロードします（既定オフ）。',
+      autoBackupHint: '有効にすると、送信・編集やチャット終了のたびに JSON バックアップを自動保存します（保存先未選択時はアプリ内部フォルダに保存）。既定オフ。',
+      autoBackupDirLabel: '現在の保存先', autoBackupDirSelect: '保存先を選択', autoBackupDirOpen: 'フォルダを開く', autoBackupDirReset: '既定に戻す',
+      autoBackupDirInternal: 'アプリ内部の既定フォルダ', autoBackupDirBrowserDefault: 'ブラウザのダウンロード先',
+      autoBackupSaved: 'バックアップを {path} に保存しました。', autoBackupDirUpdated: '保存先を更新しました：{path}', autoBackupDirDefault: '既定の内部フォルダに戻しました',
+      autoBackupDirUnsupported: 'お使いのブラウザはフォルダ選択に対応していないため、内部ストレージに保存されます。',
       studentPlayTitle: '再生設定', animTimeLabel: '入力アニメーション時間',
       animTimeHint: '再生時、生徒の送信前に 3 点アニメーションを指定時間（700ms〜2000ms）表示します。',
       animPreviewTitle: 'プレビュー', animPreviewHint: 'プレビュー：3 つの点が順番に縮小します。',
@@ -472,15 +484,16 @@
     st.textContent = `
       .bottom-nav .nav-add,.nav-add{display:none !important;visibility:hidden !important;pointer-events:none !important;}
       .mmt-theme-quick-btn{width:36px;height:36px;flex-shrink:0;border-radius:12px;border:none;
-        background:#ffffff;color:#000000;display:flex;align-items:center;justify-content:center;
+        background:transparent;color:#1a1a1d;display:flex;align-items:center;justify-content:center;
         cursor:pointer;box-sizing:border-box;outline:none;box-shadow:none;
-        -webkit-tap-highlight-color:transparent;transition:opacity .16s ease,transform .12s ease;}
-      .header > .mmt-theme-quick-btn{position:absolute;right:calc(14px + env(safe-area-inset-right));top:calc(14px + env(safe-area-inset-top));z-index:25;}
-      .mmt-theme-quick-btn:hover{opacity:.82;}
+        -webkit-tap-highlight-color:transparent;transition:background-color .16s ease,opacity .16s ease,transform .12s ease;}
+      .header > .mmt-theme-quick-btn{position:absolute;right:calc(14px + env(safe-area-inset-right));top:calc(14px + env(safe-area-inset-top));z-index:25;color:#ffffff !important;}
+      .mmt-theme-quick-btn:hover{background:rgba(0,0,0,.06);opacity:1;}
       .mmt-theme-quick-btn:active{transform:scale(.92);}
       .mmt-theme-quick-btn:focus,.mmt-theme-quick-btn:focus-visible{outline:none !important;box-shadow:none !important;}
       .mmt-theme-quick-btn svg{width:17px;height:17px;fill:currentColor;display:block;}
-      html.mmt-dark .mmt-theme-quick-btn{background:#000000 !important;color:#ffffff !important;border:none !important;box-shadow:none !important;outline:none !important;}
+      html.mmt-dark .mmt-theme-quick-btn{background:transparent !important;color:#f2f2f5 !important;border:none !important;box-shadow:none !important;outline:none !important;}
+      html.mmt-dark .mmt-theme-quick-btn:hover{background:rgba(255,255,255,.08) !important;}
 
       html.mmt-dark{
         color-scheme:dark;
@@ -684,6 +697,11 @@
       html.mmt-dark .mmt-donate-qr-card{background:#1f1f23 !important;border-color:#32323a !important;color:#f2f2f5 !important;}
       html.mmt-dark .mmt-donate-qr-card img,html.mmt-dark #mmt-wechat-qr-overlay img,html.mmt-dark .donate-img{background:#fff;padding:8px;border-radius:10px;box-sizing:border-box;margin:0 auto;}
       html.mmt-dark .mmt-contrib-card > div:first-child{border-bottom-color:#2e2e35 !important;}
+      html.mmt-dark .backup-dir-box{background:#25252b !important;border-color:#35353f !important;}
+      html.mmt-dark .backup-dir-label{color:#dcdce4 !important;}
+      html.mmt-dark .backup-dir-path{color:#9a9aa6 !important;}
+      html.mmt-dark .backup-dir-btn{background:#28282e !important;border-color:#3a3a44 !important;color:#dcdce4 !important;}
+      html.mmt-dark .backup-dir-btn.primary{background:#32242b !important;border-color:#523441 !important;color:#f399ab !important;}
     `;
     (document.head || document.documentElement).appendChild(st);
   }

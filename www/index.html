@@ -252,6 +252,15 @@
                         </label>
                     </div>
                     <div class="setting-hint" id="auto-backup-hint"></div>
+                    <div class="backup-dir-box" id="auto-backup-dir-box">
+                        <div class="backup-dir-label" id="auto-backup-dir-label"></div>
+                        <div class="backup-dir-path" id="auto-backup-path"></div>
+                        <div class="backup-dir-actions">
+                            <button type="button" class="backup-dir-btn primary" id="btn-backup-select-dir" onclick="selectAutoBackupDir()"></button>
+                            <button type="button" class="backup-dir-btn" id="btn-backup-open-dir" style="display:none;" onclick="openAutoBackupDir()"></button>
+                            <button type="button" class="backup-dir-btn" id="btn-backup-reset-dir" style="display:none;" onclick="resetAutoBackupDir()"></button>
+                        </div>
+                    </div>
                 </div>
                 <div class="about-card">
                     <div class="about-section-title" id="general-data-title"></div>
@@ -768,7 +777,11 @@ function fillStaticTexts() {
     set('general-default-site-hint', T('generalDefaultSiteHint', null, '点击教程里的文字介绍时优先打开该网站；若该视频没有这个网站的链接，会自动改用另一个。'));
     set('general-backup-title', T('generalBackupTitle', null, '数据与备份'));
     set('auto-backup-label', T('autoBackupLabel', null, '自动备份'));
-    set('auto-backup-hint', T('autoBackupHint', null, '开启后，每次退出聊天页面会自动下载聊天内容（JSON）。默认关闭。'));
+    set('auto-backup-hint', T('autoBackupHint', null, '开启后，每次聊天发送/修改或退出聊天页时会自动保存 JSON 备份（未选择位置时默认存于软件内部目录）。默认关闭。'));
+    set('auto-backup-dir-label', T('autoBackupDirLabel', null, '当前备份目录'));
+    set('btn-backup-select-dir', T('autoBackupDirSelect', null, '选择位置'));
+    set('btn-backup-open-dir', T('autoBackupDirOpen', null, '打开目录'));
+    set('btn-backup-reset-dir', T('autoBackupDirReset', null, '恢复默认'));
     set('general-data-title', T('generalDataTitle', null, '本地数据'));
     set('btn-clear-local-data', T('clearLocalData', null, '删除本地数据'));
     set('clear-local-data-hint', T('clearLocalDataHint', null, '删除后无法恢复，建议先在右上角导出备份。'));
@@ -1000,6 +1013,7 @@ function updateSettingsUI() {
 
     const sw = document.getElementById('auto-backup-switch');
     if (sw) sw.checked = !!settings.autoBackup;
+    refreshAutoBackupDirUI();
 }
 
 function setAnimationTime(v) {
@@ -1026,7 +1040,59 @@ function setAutoBackup(on) {
         updateSettingsUI();
         return;
     }
+    if (settings.autoBackup) lastAutoBackupSignature = '';
     updateSettingsUI();
+}
+
+async function refreshAutoBackupDirUI() {
+    const pathEl = document.getElementById('auto-backup-path');
+    const selectBtn = document.getElementById('btn-backup-select-dir');
+    const openBtn = document.getElementById('btn-backup-open-dir');
+    const resetBtn = document.getElementById('btn-backup-reset-dir');
+    if (!pathEl) return;
+    if (window.mmtBackup && typeof window.mmtBackup.getConfig === 'function') {
+        try {
+            const cfg = await window.mmtBackup.getConfig();
+            if (cfg && typeof cfg === 'object') {
+                pathEl.textContent = cfg.dirPath || cfg.defaultDirPath || T('autoBackupDirInternal', null, '软件内部默认备份目录');
+                if (selectBtn) selectBtn.style.display = cfg.canChooseDir === false ? 'none' : '';
+                if (openBtn) openBtn.style.display = cfg.storageMode === 'fs' ? '' : 'none';
+                if (resetBtn) resetBtn.style.display = cfg.isCustom ? '' : 'none';
+                return;
+            }
+        } catch {}
+    }
+    pathEl.textContent = T('autoBackupDirBrowserDefault', null, '浏览器默认下载目录');
+    if (selectBtn) selectBtn.style.display = 'none';
+    if (openBtn) openBtn.style.display = 'none';
+    if (resetBtn) resetBtn.style.display = 'none';
+}
+
+async function selectAutoBackupDir() {
+    if (!window.mmtBackup || typeof window.mmtBackup.selectDir !== 'function') return;
+    try {
+        const res = await window.mmtBackup.selectDir();
+        await refreshAutoBackupDirUI();
+        if (res && res.ok) {
+            showToast(T('autoBackupDirUpdated', { path: res.dirPath || '' }, '已更新自动备份目录：{path}'), 3200);
+        } else if (res && res.unsupported) {
+            showToast(T('autoBackupDirUnsupported', null, '当前浏览器不支持选择本地文件夹，将自动存至内部存储空间。'), 3200);
+        }
+    } catch {}
+}
+
+async function resetAutoBackupDir() {
+    if (!window.mmtBackup || typeof window.mmtBackup.resetDir !== 'function') return;
+    try {
+        await window.mmtBackup.resetDir();
+        await refreshAutoBackupDirUI();
+        showToast(T('autoBackupDirDefault', null, '已恢复默认内部备份目录'), 2600);
+    } catch {}
+}
+
+async function openAutoBackupDir() {
+    if (!window.mmtBackup || typeof window.mmtBackup.openDir !== 'function') return;
+    try { await window.mmtBackup.openDir(); } catch {}
 }
 
 /** 删除全部本地数据（聊天记录 / 我的学生 / 自定义学生 / 设置）并刷新页面 */
@@ -1255,7 +1321,7 @@ function openMoreSection(name) {
     document.getElementById('more-back-btn').classList.add('show');
 
     if (name === 'about') fillAboutInfo();
-    else if (name === 'general') { updateGeneralUI(); updateSettingsUI(); }
+    else if (name === 'general') { updateGeneralUI(); updateSettingsUI(); refreshAutoBackupDirUI(); }
     else if (name === 'tutorial') loadVideos();
     else if (name === 'students') { updateSettingsUI(); renderCustomStudentsUI(); }
 }
@@ -2231,8 +2297,9 @@ function openChat(chatId) {
 function closeChat() {
     if (!currentStudentId) return;
 
-    // 需求 6：自动备份（默认关闭）
-    if (settings.autoBackup) autoBackup();
+    flushSaveChats(false);
+    // 自动备份（默认关闭）：离开聊天页时立即检查一次是否需要写入最新 JSON 备份
+    if (settings.autoBackup) autoBackup({ immediate: true });
 
     stopPlayback(true);
     closeMorePanel();
@@ -3751,7 +3818,7 @@ function takeScreenshot() {
 
 let toastTimer = null;
 
-function showToast(msg) {
+function showToast(msg, durationMs) {
     let el = document.getElementById('app-toast');
     if (!el) {
         el = document.createElement('div');
@@ -3762,7 +3829,8 @@ function showToast(msg) {
     el.textContent = msg;
     requestAnimationFrame(() => el.classList.add('show'));
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 1900);
+    const ms = Number(durationMs) > 0 ? Number(durationMs) : 1900;
+    toastTimer = setTimeout(() => el.classList.remove('show'), ms);
 }
 
 function confirmModal(title, bodyHtml, onConfirm) {
@@ -3808,15 +3876,79 @@ function downloadDataUrl(dataUrl, filename) {
     document.body.removeChild(a);
 }
 
-function autoBackup() {
-    if (!settings.autoBackup) return;
-    if (!myStudents.length && !Object.keys(chats).length) return;
+let appBootComplete = false;
+let lastAutoBackupSignature = '';
+let autoBackupTimer = null;
+let autoBackupInFlight = false;
+let autoBackupQueued = false;
+
+function computeAutoBackupSignature() {
     try {
-        const data = buildExportData();
-        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-        downloadBlob(blob, 'momotalk_autobackup_' + timestampForFile(new Date()) + '.json');
+        return JSON.stringify({ myStudents, customStudents, chats });
+    } catch {
+        return String(Date.now());
+    }
+}
+
+function scheduleAutoBackup() {
+    if (!appBootComplete || !settings.autoBackup) return;
+    if (autoBackupTimer) clearTimeout(autoBackupTimer);
+    autoBackupTimer = setTimeout(() => {
+        autoBackupTimer = null;
+        autoBackup({ immediate: false });
+    }, 1200);
+}
+
+async function autoBackup(opts) {
+    if (autoBackupTimer) {
+        clearTimeout(autoBackupTimer);
+        autoBackupTimer = null;
+    }
+    if (!settings.autoBackup) return false;
+    if (!myStudents.length && !Object.keys(chats).length) return false;
+    if (autoBackupInFlight) {
+        autoBackupQueued = true;
+        return false;
+    }
+    const sig = computeAutoBackupSignature();
+    if (!(opts && opts.force) && sig === lastAutoBackupSignature) return false;
+
+    const filename = 'momotalk_autobackup_' + timestampForFile(new Date()) + '.json';
+    let jsonText = '';
+    try {
+        jsonText = JSON.stringify(buildExportData(), null, 2);
+    } catch (e) {
+        console.error('自动备份序列化失败：', e);
+        return false;
+    }
+
+    autoBackupInFlight = true;
+    try {
+        if (window.mmtBackup && typeof window.mmtBackup.writeAutoBackup === 'function') {
+            const res = await window.mmtBackup.writeAutoBackup(filename, jsonText);
+            if (res && res.ok) {
+                lastAutoBackupSignature = sig;
+                const savedLoc = res.location || res.filePath || filename;
+                showToast(T('autoBackupSaved', { path: savedLoc }, '已将备份存至{path}。'), 3800);
+                return true;
+            }
+            console.error('自动备份写入失败：', res && res.error);
+            return false;
+        }
+        const blob = new Blob([jsonText], { type: 'application/json' });
+        downloadBlob(blob, filename);
+        lastAutoBackupSignature = sig;
+        showToast(T('autoBackupSaved', { path: filename }, '已将备份存至{path}。'), 3800);
+        return true;
     } catch (e) {
         console.error('自动备份失败：', e);
+        return false;
+    } finally {
+        autoBackupInFlight = false;
+        if (autoBackupQueued) {
+            autoBackupQueued = false;
+            scheduleAutoBackup();
+        }
     }
 }
 
@@ -4094,7 +4226,7 @@ function flushSaveChats(force) {
     if (!saveChatsDirty && !force) return;
     saveChatsDirty = false;
     lastSaveChatsFlushTs = performance.now();
-    try { localStorage.setItem(chatsKey(), JSON.stringify(chats)); }
+    try { localStorage.setItem(chatsKey(), JSON.stringify(chats)); scheduleAutoBackup(); }
     catch (e) {
         console.error('保存聊天记录失败：', e);
         // 配额写满时原实现只写 console，界面照常显示、刷新后消息却消失；这里明确提示一次
@@ -4126,6 +4258,7 @@ window.renderChatFull = renderChatFull;
 window.addEventListener('pagehide', () => flushSaveChats(false));
 window.addEventListener('beforeunload', () => flushSaveChats(false));
 document.addEventListener('visibilitychange', () => {
+    document.documentElement.classList.toggle('mmt-doc-hidden', !!document.hidden);
     if (document.hidden) flushSaveChats(false);
 });
 
@@ -4389,6 +4522,11 @@ window.__mm = {
     exportData: exportData,
     buildExportData: buildExportData,
     autoBackup: autoBackup,
+    scheduleAutoBackup: scheduleAutoBackup,
+    selectAutoBackupDir: selectAutoBackupDir,
+    resetAutoBackupDir: resetAutoBackupDir,
+    openAutoBackupDir: openAutoBackupDir,
+    refreshAutoBackupDirUI: refreshAutoBackupDirUI,
     takeScreenshot: takeScreenshot,
     openBoxEditor: openBoxEditor,
     openMoreSection: openMoreSection,
@@ -4398,11 +4536,18 @@ window.__mm = {
     setAutoBackup: setAutoBackup
 };
 
+window.selectAutoBackupDir = selectAutoBackupDir;
+window.resetAutoBackupDir = resetAutoBackupDir;
+window.openAutoBackupDir = openAutoBackupDir;
+window.refreshAutoBackupDirUI = refreshAutoBackupDirUI;
+
 (async function boot() {
     await loadConfig();
     loadSettings();
     loadCustomStudents();
     loadUserData();
+    lastAutoBackupSignature = computeAutoBackupSignature();
+    appBootComplete = true;
     updateRoleUI();
     updateGeneralUI();
     updateSettingsUI();
