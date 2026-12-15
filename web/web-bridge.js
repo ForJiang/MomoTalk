@@ -976,4 +976,337 @@
       }
     },
   };
+
+  // ── 8. Web 端 Agent / LocalAI 垫片（支持局域网桌面或云端 API，并复用 SSRF 校验）─
+  window.mmtLocalAI = {
+    capabilities: async () => ({
+      platform: 'web',
+      nativeRuntime: false,
+      supportsDownload: false,
+      totalRamGB: (navigator && navigator.deviceMemory) || 6,
+      backendNote: '网页版请通过「局域网桌面节点」或「云端 API」推理；移动端 GGUF 离线推理请使用 Android / iOS 客户端。',
+    }),
+    listInstalled: async () => [],
+    activeSlot: async () => null,
+    load: async () => ({ ok: false, error: '网页版不支持直接加载本地 GGUF，请使用局域网桌面或云端 API。' }),
+    unload: async () => ({ ok: true }),
+    acquireCreativeSlot: async () => ({ ok: true, unloadedPrevious: false }),
+    releaseCreativeSlot: async () => ({ ok: true }),
+    deleteModel: async () => ({ ok: false }),
+    chat: async () => ({ ok: false, error: '网页版未内置 GGUF 原生运行时' }),
+    onEvent: () => () => {},
+  };
+
+  window.mmtAgent = {
+    fetchPublicUrl: async (rawUrl) => {
+      const tools = window.MmtAgentTools;
+      if (tools) {
+        const v = tools.validatePublicFetchUrl(rawUrl);
+        if (!v.ok) return { ok: false, error: v.reason };
+      }
+      if (!window.mmtVoiceBridge || typeof window.mmtVoiceBridge.request !== 'function') {
+        return { ok: false, error: '网页桥尚未初始化' };
+      }
+      const res = await window.mmtVoiceBridge.request(rawUrl, { method: 'GET', timeoutMs: 12000 });
+      if (!res || res.error || res.status < 200 || res.status >= 400) {
+        return { ok: false, error: (res && res.error) || `HTTP ${(res && res.status) || 0}` };
+      }
+      const snippet = String(res.text || '')
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 1500);
+      return { ok: true, url: rawUrl, status: res.status, snippet };
+    },
+    mcpRequest: async (opts = {}) => {
+      const mcp = window.MmtAgentMcp;
+      if (mcp) {
+        const v = mcp.validateMcpServerUrl(opts.url);
+        if (!v.ok) return { ok: false, error: v.reason };
+      }
+      if (!window.mmtVoiceBridge || typeof window.mmtVoiceBridge.request !== 'function') {
+        return { ok: false, error: '网页版需本地代理或允许 CORS 的 MCP 端点' };
+      }
+      const res = await window.mmtVoiceBridge.request(opts.url, {
+        method: 'POST',
+        timeoutMs: 25000,
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          ...(opts.headers || {}),
+        },
+        body: typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body || {}),
+      });
+      if (!res || res.error || res.status < 200 || res.status >= 400) {
+        return { ok: false, status: (res && res.status) || 0, error: (res && res.error) || `HTTP ${(res && res.status) || 0}` };
+      }
+      return { ok: true, status: res.status, contentType: res.mime || '', text: res.text || '' };
+    },
+    runDeviceTool: async ({ tool, args = {} } = {}) => {
+      if (tool === 'termux_shell') return { ok: false, error: '网页版不支持 Termux 命令执行' };
+      if (tool === 'device_info') {
+        return {
+          ok: true,
+          result: {
+            platform: 'web',
+            localTime: new Date().toLocaleString(),
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            userAgent: navigator.userAgent,
+          },
+        };
+      }
+      if (tool === 'clipboard_read') {
+        if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+          return { ok: false, error: '浏览器未授予读取剪贴板权限' };
+        }
+        return { ok: true, result: await navigator.clipboard.readText() };
+      }
+      if (tool === 'clipboard_write') {
+        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+          return { ok: false, error: '浏览器不支持写入剪贴板' };
+        }
+        await navigator.clipboard.writeText(String(args.text || ''));
+        return { ok: true, result: '已写入剪贴板' };
+      }
+      if (tool === 'set_reminder_alarm') {
+        const sec = Math.max(1, Math.min(86400, Number(args.seconds) || 60));
+        const msg = String(args.message || 'MomoTalk 提醒时间到了！').slice(0, 120);
+        setTimeout(() => { try { alert(`⏰ ${msg}`); } catch {} }, sec * 1000);
+        return { ok: true, result: `已设置网页倒计时提醒 (${sec} 秒)：${msg}` };
+      }
+      if (tool === 'share_or_open_url') {
+        const tools = window.MmtAgentTools;
+        if (tools) {
+          const v = tools.validatePublicFetchUrl(args.url);
+          if (!v.ok) return { ok: false, error: v.reason };
+          window.open(v.url, '_blank', 'noopener,noreferrer');
+          return { ok: true, result: `已打开公开链接：${v.url}` };
+        }
+      }
+      return { ok: false, error: `网页端暂不支持设备工具：${tool}` };
+    },
+    speechStatus: async () => ({
+      ok: true,
+      platform: 'web',
+      speechRecognition: Boolean(window.SpeechRecognition || window.webkitSpeechRecognition),
+      systemTts: Boolean(window.speechSynthesis),
+    }),
+    setVoiceCallMode: async () => ({ ok: true }),
+    saveImageToGallery: async ({ dataUrl, filename } = {}) => {
+      const s = String(dataUrl || '');
+      if (!/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(s)) {
+        return { ok: false, error: '无效的图片数据' };
+      }
+      const safeName = String(filename || 'momotalk.png').replace(/[\\/:*?"<>|]/g, '_');
+      const a = document.createElement('a');
+      a.href = s;
+      a.download = safeName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return { ok: true, filename: safeName };
+    },
+    trimAndExportVideo: async () => ({ ok: false, fallbackBrowserRecorder: true }),
+    lanCreativeRequest: async ({ url, method = 'GET', headers = {}, body } = {}) => {
+      const p4 = window.MmtAgentPhase4;
+      const check = p4 && typeof p4.validateLanDesktopEndpoint === 'function'
+        ? p4.validateLanDesktopEndpoint(url)
+        : { ok: /^https?:\/\//i.test(String(url || '')), url };
+      if (!check.ok) return { ok: false, status: 0, error: check.reason || '局域网地址无效' };
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 60000);
+      try {
+        const cleanMethod = String(method || 'GET').toUpperCase();
+        const opts = {
+          method: cleanMethod,
+          headers: headers && typeof headers === 'object' ? headers : {},
+          redirect: 'manual',
+          signal: ctrl.signal,
+        };
+        if (body !== undefined && cleanMethod !== 'GET' && cleanMethod !== 'HEAD') {
+          opts.body = typeof body === 'string' ? body : JSON.stringify(body);
+        }
+        const resp = await fetch(check.url, opts);
+        const ab = await resp.arrayBuffer();
+        if (ab.byteLength > 32 * 1024 * 1024) {
+          return { ok: false, status: resp.status, error: '响应体积超过 32 MiB 上限' };
+        }
+        const mime = String(resp.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim();
+        const isBinary = mime.startsWith('image/') || mime.startsWith('audio/') || mime.startsWith('video/');
+        let b64;
+        let text;
+        if (isBinary) {
+          const bytes = new Uint8Array(ab);
+          let bin = '';
+          for (let i = 0; i < bytes.length; i += 0x8000) {
+            bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+          }
+          b64 = btoa(bin);
+        } else {
+          text = new TextDecoder().decode(ab);
+        }
+        return { ok: resp.ok, status: resp.status, mime, b64, text, error: resp.ok ? undefined : `HTTP ${resp.status}` };
+      } catch (err) {
+        return { ok: false, status: 0, error: String((err && err.message) || err) };
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    saveMediaFile: async ({ dataUrl, filename } = {}) => {
+      const s = String(dataUrl || '');
+      if (!/^data:(?:audio|video)\//i.test(s)) return { ok: false, error: '无效的音视频数据' };
+      const safeName = String(filename || `momotalk_${Date.now()}.bin`).replace(/[\\/:*?"<>|]/g, '_');
+      const a = document.createElement('a');
+      a.href = s;
+      a.download = safeName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return { ok: true, filename: safeName };
+    },
+  };
+
+  // ── 8. Phase 5: 网页版连接桌面 MomoTalk / OpenClaw Gateway 桥（本地 Web 测试服支持完整双引擎）──
+  const webWeixinSubs = new Set();
+  let webWeixinLastSeq = 0;
+  let webWeixinPollTimer = null;
+
+  async function callLocalWeixinEndpoint(action, payload) {
+    const hdrs = { 'Content-Type': 'application/json' };
+    if (window.__MMT_PROXY_TOKEN) hdrs['X-MMT-Token'] = String(window.__MMT_PROXY_TOKEN);
+    const resp = await fetch('./mmt-weixin/' + action, {
+      method: 'POST',
+      headers: hdrs,
+      body: JSON.stringify(payload || {}),
+    });
+    return await resp.json();
+  }
+
+  function ensureLocalWeixinEventPoller() {
+    if (window.__MMT_WEB_PROXY !== true || webWeixinPollTimer || webWeixinSubs.size === 0) return;
+    webWeixinPollTimer = setInterval(async () => {
+      if (webWeixinSubs.size === 0) {
+        clearInterval(webWeixinPollTimer);
+        webWeixinPollTimer = null;
+        return;
+      }
+      try {
+        const res = await callLocalWeixinEndpoint('poll-events', { sinceSeq: webWeixinLastSeq });
+        if (res && res.ok) {
+          if (typeof res.lastSeq === 'number') webWeixinLastSeq = res.lastSeq;
+          const list = Array.isArray(res.events) ? res.events : [];
+          for (const ev of list) {
+            for (const cb of webWeixinSubs) {
+              try { cb(ev, 'mmt-weixin:event'); } catch {}
+            }
+          }
+        }
+      } catch {}
+    }, 1200);
+  }
+
+  function getGatewayUrlFromStorage() {
+    try {
+      const raw = JSON.parse(localStorage.getItem('mmt_weixin_cfg_v1') || '{}');
+      return String((raw && raw.lanGatewayUrl) || 'http://127.0.0.1:18789').trim().replace(/\/+$/, '');
+    } catch {
+      return 'http://127.0.0.1:18789';
+    }
+  }
+  window.mmtWeixin = {
+    status: async function () {
+      if (window.__MMT_WEB_PROXY === true) {
+        return await callLocalWeixinEndpoint('status', {});
+      }
+      const gw = getGatewayUrlFromStorage();
+      const bad = gw ? validateTargetUrl(gw + '/v1/models', 'GET') : '网关地址为空';
+      if (bad) {
+        return { connected: false, hasCredentials: false, polling: false, lastError: bad };
+      }
+      const res = await window.mmtVoiceBridge.request(gw + '/v1/models', { method: 'GET', timeoutMs: 3500 });
+      const ok = Boolean(res && res.status >= 200 && res.status < 500);
+      return {
+        connected: ok,
+        hasCredentials: ok,
+        polling: false,
+        baseUrl: gw,
+        lastError: ok ? '' : ((res && res.error) || '桌面 OpenClaw 网关未响应'),
+      };
+    },
+    inspectOpenClaw: async function () {
+      if (window.__MMT_WEB_PROXY === true) {
+        return await callLocalWeixinEndpoint('inspect-openclaw', {});
+      }
+      const st = await window.mmtWeixin.status();
+      return { platform: 'web', gatewayReachable: st.connected, gatewayUrl: st.baseUrl || '' };
+    },
+    runOpenClawInstall: async function (opts) {
+      if (window.__MMT_WEB_PROXY === true) {
+        return await callLocalWeixinEndpoint('run-openclaw-install', opts || {});
+      }
+      return { ok: false, error: '网页版无法在本机运行 CLI，请在桌面版或本地 Web 测试服执行 npx -y @tencent-weixin/openclaw-weixin-cli@latest install' };
+    },
+    cancelInstall: async function () {
+      if (window.__MMT_WEB_PROXY === true) {
+        return await callLocalWeixinEndpoint('cancel-install', {});
+      }
+      return { ok: true };
+    },
+    syncWorkspace: async function (opts) {
+      if (window.__MMT_WEB_PROXY === true) {
+        return await callLocalWeixinEndpoint('sync-workspace', opts || {});
+      }
+      return { ok: true, webPreviewOnly: true };
+    },
+    startDirectQr: async function (opts) {
+      if (window.__MMT_WEB_PROXY === true) {
+        return await callLocalWeixinEndpoint('start-direct-qr', opts || {});
+      }
+      return { ok: false, error: '纯静态网页受浏览器 CORS 限制，无法直连微信 iLink 服务器；请使用本地 Web 测试服、桌面版或安卓版。' };
+    },
+    pollDirectQr: async function (opts) {
+      if (window.__MMT_WEB_PROXY === true) {
+        return await callLocalWeixinEndpoint('poll-direct-qr', opts || {});
+      }
+      return { ok: false, error: '网页端请使用本地 Web 测试服或桌面版完成扫码' };
+    },
+    connectDirect: async function () {
+      if (window.__MMT_WEB_PROXY === true) {
+        return await callLocalWeixinEndpoint('connect-direct', {});
+      }
+      return { ok: false, error: '网页端请通过桌面 OpenClaw 网关协同' };
+    },
+    disconnect: async function (opts) {
+      if (window.__MMT_WEB_PROXY === true) {
+        return await callLocalWeixinEndpoint('disconnect', opts || {});
+      }
+      return { ok: true };
+    },
+    unbindOwner: async function () {
+      if (window.__MMT_WEB_PROXY === true) {
+        return await callLocalWeixinEndpoint('unbind-owner', {});
+      }
+      return { ok: true };
+    },
+    sendReply: async function (opts) {
+      if (window.__MMT_WEB_PROXY === true) {
+        return await callLocalWeixinEndpoint('send-reply', opts || {});
+      }
+      return { ok: false, error: '纯静态网页仅作桌面网关控制台' };
+    },
+    onEvent: function (cb) {
+      if (typeof cb !== 'function') return function () {};
+      webWeixinSubs.add(cb);
+      ensureLocalWeixinEventPoller();
+      return function () {
+        webWeixinSubs.delete(cb);
+        if (webWeixinSubs.size === 0 && webWeixinPollTimer) {
+          clearInterval(webWeixinPollTimer);
+          webWeixinPollTimer = null;
+        }
+      };
+    },
+  };
 })();

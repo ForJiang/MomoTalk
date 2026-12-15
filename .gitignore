@@ -5,3 +5,9 @@ dist/
 .tmp/
 build/voice/
 tools/bench/latest.json
+ios/MomoTalk/Resources/WebBundle/*
+!ios/MomoTalk/Resources/WebBundle/.gitkeep
+ios/Vendor/
+ios/build/
+ios/*.xcodeproj/
+ios/*.xcworkspace/

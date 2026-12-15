@@ -8,9 +8,10 @@
   "license": "GPL-3.0-or-later",
   "scripts": {
     "start": "electron .",
-    "test": "node --test tests/unit.test.js tests/phase1-defects.test.js tests/phase3-core.test.js",
+    "test": "node --test tests/unit.test.js tests/phase1-defects.test.js tests/phase3-core.test.js tests/agent-core.test.js tests/agent-phase2.test.js tests/agent-phase3.test.js tests/agent-phase4.test.js tests/agent-phase5-weixin.test.js",
     "test:e2e": "node --test --test-concurrency=1 tests/e2e-behavior.test.js tests/phase2-chat.test.js tests/phase4-cafe.test.js tests/phase5-assets.test.js",
     "bench": "node tools/bench/run-bench.mjs",
+    "verify:no-glb": "node scripts/verify-clean-packages.js",
     "sync:web": "node scripts/sync-targets.js --web",
     "sync:android": "node scripts/sync-targets.js --android",
     "sync:pages": "node scripts/sync-targets.js --pages",
@@ -42,7 +43,12 @@
       "build/contributors/**/*",
       "mmt-features.js",
       "cafe-extension.js",
-      "wallpaper-extension.js"
+      "wallpaper-extension.js",
+      "agent-extension.js",
+      "agent-phase2-extension.js",
+      "agent-phase3-extension.js",
+      "agent-phase4-extension.js",
+      "weixin-agent-extension.js"
     ],
     "mac": {
       "icon": "build/icon.icns",

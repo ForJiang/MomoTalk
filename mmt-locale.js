@@ -1159,6 +1159,7 @@
   const isMacPlatform = /Mac|iPhone|iPad/i.test((typeof navigator !== 'undefined' && (navigator.platform || navigator.userAgent)) || '');
   const kbdExportImg = isMacPlatform ? '⌘⇧E' : 'Ctrl+Shift+E';
   const kbdBackup = isMacPlatform ? '⌘⇧B' : 'Ctrl+Shift+B';
+  const clawbotGuideImg = ((typeof window !== 'undefined' && window.__MMT_FJ && window.__MMT_FJ.weixinClawBotGuide) || './__fj/weixin-clawbot-guide.jpg').replace(/"/g, '&quot;');
   const GUIDE_CONTENT = {
     'zh-CN': `
       <div class="g-card">
@@ -1185,6 +1186,18 @@
         <div class="g-tip"><b>提示：</b>本地模型对话功能安卓版本暂时无法使用。安卓用户请在「通用设置 → 连接」填写 DeepSeek / OpenAI 等云端 API。</div>
       </div>
       <div class="g-card">
+        <div class="g-title">微信 × OpenClaw 自主代理（微信 ClawBot 插件接入教程）</div>
+        <div class="g-step"><span class="g-num">1</span><span><b>准备工作</b>：先在 MomoTalk 添加至少一名学生，并配置好可用的本地 Ollama / 端侧模型或云端 AI API。</span></div>
+        <div class="g-step"><span class="g-num">2</span><span><b>触发二维码生成</b>：进入 <b>更多 → 微信 × OpenClaw 自主代理</b>（或聊天输入框 <code>✦</code> → 微信 / OpenClaw 自主代理）。选择<b>「极速直连微信」</b>点击<b>生成官方微信登录二维码</b>；或切换到<b>「完整 OpenClaw 托管」</b>一键运行内置命令 <code>npx -y @tencent-weixin/openclaw-weixin-cli@latest install</code>。</span></div>
+        <div class="g-step"><span class="g-num">3</span><span><b>合适时机进行微信扫码（关键步骤）</b>：<b>请等待 MomoTalk 弹窗或命令行成功展示出登录二维码后</b>，再打开手机微信进入「微信 ClawBot」页面（如下图），点击底部<b>「开始扫一扫」</b>扫描屏幕上展示的二维码。<b>使用微信扫描展示的二维码，启用微信 ClawBot 插件后即可使用</b> OpenClaw 化的 MomoTalk。</span></div>
+        <div class="g-step"><span class="g-num">4</span><span><b>Agent 与微信指令菜单（聊天页与微信通用）</b>：连接微信时默认由<b>阿洛娜</b>值班；无论在桃信聊天页还是微信中直接发送以下指令，都会由 MomoTalk Agent 直接接管执行：<br>• <code>/菜单</code> — 查看全部可用快捷指令<br>• <code>/学生：“学生名字”</code> — 切换对话学生（若主页尚未添加会自动从学生库添加；找不到时会提示可自定义添加）<br>• <code>/自定义学生：“学生名”+“人设描述”</code> — 直接创建带人设的自定义学生并自动切换至其对话<br>• <code>/角色</code> — 查看已添加学生；<code>/draw</code>、<code>/music</code>、<code>/video</code>、<code>/translate</code>、<code>/write</code>、<code>/scam</code>、<code>/code</code> — 调用创作与实用工具；高危外部操作回复 <code>确认 #XXXX</code> 放行。</span></div>
+        <div class="g-img-box">
+          <img src="${clawbotGuideImg}" alt="微信 ClawBot 扫码启用指引" loading="lazy">
+          <div class="g-img-cap">图示：在屏幕出现二维码后，于微信 ClawBot 点击「开始扫一扫」，启用微信 ClawBot 插件后即可使用</div>
+        </div>
+        <div class="g-tip">提示：首次收到你发送的微信消息时会自动锁定唯一主人微信号，陌生人消息静默拦截；微信主动问候（Heartbeat）默认关闭，开启前会提醒额外 Token 消耗。</div>
+      </div>
+      <div class="g-card">
         <div class="g-title">语音朗读</div>
         <div class="g-step"><span class="g-num">1</span><span>每条学生消息旁有朗读小按钮，点一下朗读；在 <b>更多 → 语音设置</b> 里可开启"自动朗读新消息"，支持 0.5–2 倍语速与"试听"。</span></div>
         <div class="g-step"><span class="g-num">2</span><span>四种引擎：<b>系统 TTS</b>（默认，自动分配音色与音高）、<b>VoiceStudio</b>、<b>GPT-SoVITS</b>（按学生配参考音频）、<b>RVC 变声</b>（支持按学生分配模型）。</span></div>
@@ -1209,6 +1222,16 @@
         <div class="g-tip"><b>提示：</b>本地模型對話功能安卓版本暫時無法使用。Android 請於一般設定填寫雲端 OpenAI 相容 API。</div>
       </div>
       <div class="g-card">
+        <div class="g-title">微信 × OpenClaw 自主代理（微信 ClawBot 插件教學）</div>
+        <div class="g-step"><span class="g-num">1</span><span>進入 <b>更多 → 微信 × OpenClaw 自主代理</b>，點選「生成官方微信登入二維碼」，或在「完整 OpenClaw 託管」執行內建指令 <code>npx -y @tencent-weixin/openclaw-weixin-cli@latest install</code>。</span></div>
+        <div class="g-step"><span class="g-num">2</span><span><b>掃碼時機</b>：請<b>等待 MomoTalk 畫面或命令列展示出二維碼後</b>，再於手機微信「微信 ClawBot」點擊<b>「開始掃一掃」</b>掃描展示的二維碼，啟用微信 ClawBot 插件後即可使用 OpenClaw 化的 MomoTalk。</span></div>
+        <div class="g-step"><span class="g-num">3</span><span><b>Agent 指令選單（桃信與微信通用，預設由阿洛娜值班）</b>：<code>/菜单</code> 查看指令；<code>/学生：“學生名字”</code> 切換或自動新增學生；<code>/自定义学生：“學生名”+“人設描述”</code> 建立帶人設的自訂學生並自動進入對話。</span></div>
+        <div class="g-img-box">
+          <img src="${clawbotGuideImg}" alt="微信 ClawBot 掃碼啟用指引" loading="lazy">
+          <div class="g-img-cap">參考圖示：使用微信掃描展示的二維碼，啟用微信 ClawBot 插件後即可使用</div>
+        </div>
+      </div>
+      <div class="g-card">
         <div class="g-title">語音朗讀</div>
         <div class="g-step"><span class="g-num">1</span><span>於 <b>更多 → 語音設置</b> 切換系統 TTS / VoiceStudio / GPT-SoVITS / RVC 變聲。API Key 經系統鑰匙圈加密保存。</span></div>
       </div>`,
@@ -1226,6 +1249,16 @@
         <div class="g-tip"><b>Note:</b> Local model chat is currently unavailable on Android. Android users can configure any cloud OpenAI-compatible API (DeepSeek, OpenAI, etc.).</div>
       </div>
       <div class="g-card">
+        <div class="g-title">WeChat × OpenClaw Autonomous Agent (WeChat ClawBot Setup)</div>
+        <div class="g-step"><span class="g-num">1</span><span>Open <b>More → WeChat × OpenClaw Agent</b> and generate an official iLink login QR code, or run the built-in command <code>npx -y @tencent-weixin/openclaw-weixin-cli@latest install</code> under Managed OpenClaw.</span></div>
+        <div class="g-step"><span class="g-num">2</span><span><b>When to Scan</b>: Wait until the QR code is displayed on screen, then open <b>WeChat ClawBot</b> on your phone (see illustration below), tap <b>Scan</b> to scan the displayed QR code, and enable the WeChat ClawBot plugin to start using OpenClaw-powered MomoTalk.</span></div>
+        <div class="g-step"><span class="g-num">3</span><span><b>Agent Command Menu (works in Chat &amp; WeChat, defaults to Arona)</b>: <code>/菜单</code> (or <code>/menu</code>) shows all commands; <code>/学生：“Name”</code> switches or auto-adds a student from the library; <code>/自定义学生：“Name”+“Persona”</code> creates a custom student with persona and opens chat automatically.</span></div>
+        <div class="g-img-box">
+          <img src="${clawbotGuideImg}" alt="WeChat ClawBot QR Scan Guide" loading="lazy">
+          <div class="g-img-cap">Scan the displayed QR code in WeChat to enable the WeChat ClawBot plugin.</div>
+        </div>
+      </div>
+      <div class="g-card">
         <div class="g-title">Voice & Security</div>
         <div class="g-step"><span class="g-num">1</span><span>Choose System TTS, VoiceStudio, GPT-SoVITS, or RVC under <b>More → Voice</b>. API keys are encrypted via OS keychain.</span></div>
       </div>`,
@@ -1241,6 +1274,16 @@
         <div class="g-step"><span class="g-num">1</span><span><b>ワンクリック検出・ミラー導入</b>：<b>その他 → 一般設定 → 接続</b> で「取得」を押すと、中国本土向けミラー（<code>gh-proxy.org</code> + <b>ModelScope</b> GGUF、失敗時は公式へ自動フォールバック）を使って高速導入できます。</span></div>
         <div class="g-step"><span class="g-num">2</span><span><b>ミラー／公式コマンド</b>：既定 <code>qwen2.5:7b</code> は <code>ollama pull modelscope.cn/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M</code> にマップ／公式 Win <code>irm https://ollama.com/install.ps1 | iex</code>／Mac <code>curl -fsSL https://ollama.com/install.sh | sh</code>。</span></div>
         <div class="g-tip"><b>ご注意：</b>ローカルモデル対話機能は Android 版では現在ご利用いただけません。Android ではクラウド OpenAI 互換 API をご利用ください。</div>
+      </div>
+      <div class="g-card">
+        <div class="g-title">WeChat × OpenClaw 自律エージェント（微信 ClawBot 連携ガイド）</div>
+        <div class="g-step"><span class="g-num">1</span><span><b>その他 → 微信 × OpenClaw</b> を開き、公式 QR コードを生成するか、内蔵コマンド <code>npx -y @tencent-weixin/openclaw-weixin-cli@latest install</code> を実行します。</span></div>
+        <div class="g-step"><span class="g-num">2</span><span><b>スキャンのタイミング</b>：画面に QR コードが表示されたら、スマホ版 WeChat の「微信 ClawBot」画面から「開始掃一掃」でスキャンし、微信 ClawBot プラグインを有効化すると OpenClaw 化 MomoTalk を利用できます。</span></div>
+        <div class="g-step"><span class="g-num">3</span><span><b>Agent コマンドメニュー（チャット・WeChat 共通／既定はアロナ）</b>：<code>/菜单</code> で一覧表示、<code>/学生：“生徒名”</code> で切替・自動追加、<code>/自定义学生：“名前”+“性格設定”</code> でカスタム生徒作成＆自動切替。</span></div>
+        <div class="g-img-box">
+          <img src="${clawbotGuideImg}" alt="微信 ClawBot スキャン手順" loading="lazy">
+          <div class="g-img-cap">表示された QR コードを WeChat でスキャンし、ClawBot プラグインを有効化してください。</div>
+        </div>
       </div>
       <div class="g-card">
         <div class="g-title">音声機能</div>
@@ -1265,6 +1308,13 @@
         display:flex;align-items:center;justify-content:center;margin-top:2px;}
       #mmt-tutorial-guide .g-tip{font-size:11.5px;color:#8d8394;line-height:1.7;margin-top:8px;
         padding:7px 10px;background:#fdf0f3;border-radius:8px;}
+      #mmt-tutorial-guide .g-img-box{margin:10px 0 4px;padding:10px;border-radius:12px;background:#faf7f8;
+        border:1px solid #f0dfe5;display:flex;flex-direction:column;align-items:center;gap:7px;}
+      #mmt-tutorial-guide .g-img-box img{width:100%;max-width:280px;height:auto;border-radius:10px;
+        box-shadow:0 4px 14px rgba(0,0,0,.09);display:block;}
+      #mmt-tutorial-guide .g-img-cap{font-size:11.5px;color:#7a6c76;text-align:center;line-height:1.5;}
+      html.mmt-dark #mmt-tutorial-guide .g-img-box{background:#23232a;border-color:#383844;}
+      html.mmt-dark #mmt-tutorial-guide .g-img-cap{color:#b6b6c4;}
       #mmt-tutorial-guide kbd{background:#f6eff1;border:1px solid #eadbe0;border-bottom-width:2px;
         border-radius:5px;padding:0 5px;font-size:11px;font-family:inherit;color:#5a5060;}
       #mmt-tutorial-guide code{background:#f7eef1;border:1px solid #eedbe2;border-radius:5px;
@@ -1461,6 +1511,24 @@
           renderContactList();
           if (String(currentStudentId) === String(targetSid)) renderChat();
         },
+        pushSensei(text, targetChatId) {
+          const targetSid = targetChatId != null ? targetChatId : sid;
+          if (!targetSid) return;
+          chats[targetSid] = chats[targetSid] || [];
+          const tsNow = () => (typeof now === 'function' ? now() : Date.now());
+          const item = { id: (typeof uid === 'function') ? uid('i') : 'i' + tsNow(), type: 'text', text: String(text || '') };
+          const boxes = chats[targetSid];
+          const last = boxes.length ? boxes[boxes.length - 1] : null;
+          if (last && last.role === 'sensei') {
+            last.items.push(item);
+            last.time = tsNow();
+          } else {
+            boxes.push({ id: (typeof uid === 'function') ? uid('b') : 'b' + tsNow(), role: 'sensei', time: tsNow(), items: [item] });
+          }
+          saveChats();
+          renderContactList();
+          if (String(currentStudentId) === String(targetSid)) renderChat();
+        },
         normalizeImages(origin) {
           let changed = false;
           for (const k of Object.keys(chats)) {
@@ -1595,6 +1663,179 @@
         };
       });
     } catch { return []; }
+  };
+
+  // Agent 角色名册与自定义学生桥：供聊天页与微信 Agent 自动检索、添加、创建自定义学生与切换会话
+  function normalizeStudentQuery(raw) {
+    return String(raw || '').trim().toLowerCase().replace(/\s+/g, '').replace(/阿罗娜/g, '阿洛娜');
+  }
+  function collectStudentNameCandidates(stu) {
+    if (!stu || typeof stu !== 'object') return [];
+    const fn = stu.familyName || {};
+    const gn = stu.givenName || {};
+    const rawList = [
+      stu.displayName,
+      stu.shortName,
+      cnNameOf(stu),
+      baseCnNameOf(stu),
+      (fn.cn || '') + (gn.cn || ''),
+      (fn.nm || '') + (gn.nm || ''),
+      (fn.tw || '') + (gn.tw || ''),
+      (fn.jp || '') + (gn.jp || ''),
+      (fn.en || '') + (gn.en || ''),
+      gn.cn, gn.nm, gn.tw, gn.jp, gn.en,
+    ];
+    const out = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const n = normalizeStudentQuery(rawList[i]);
+      if (n && out.indexOf(n) === -1) out.push(n);
+    }
+    return out;
+  }
+  function scoreLibraryMatch(stu, qNorm) {
+    const cands = collectStudentNameCandidates(stu);
+    if (!cands.length) return 0;
+    const isBase = !stu.skinName;
+    for (let i = 0; i < cands.length; i++) {
+      if (cands[i] === qNorm) return isBase ? 100 : 80;
+    }
+    for (let i = 0; i < cands.length; i++) {
+      if (cands[i].indexOf(qNorm) >= 0) return isBase ? 50 : 35;
+    }
+    return 0;
+  }
+  window.__mmtAgentRoster = {
+    findInMyStudents(queryName) {
+      try {
+        const qNorm = normalizeStudentQuery(queryName);
+        if (!qNorm || !Array.isArray(myStudents)) return null;
+        let best = null;
+        let bestScore = 0;
+        for (let i = 0; i < myStudents.length; i++) {
+          const ent = myStudents[i];
+          const stuId = ent.studentId != null ? ent.studentId : ent.id;
+          const stu = libraryById[stuId] || null;
+          const score = stu ? scoreLibraryMatch(stu, qNorm) : 0;
+          if (score > bestScore) {
+            bestScore = score;
+            best = {
+              chatId: ent.id,
+              studentId: stuId,
+              name: stu ? stu.displayName : ('#' + stuId),
+              nameCn: stu ? cnNameOf(stu) : '',
+              student: stu,
+            };
+          }
+        }
+        return best;
+      } catch { return null; }
+    },
+    findInLibrary(queryName) {
+      try {
+        const qNorm = normalizeStudentQuery(queryName);
+        if (!qNorm || typeof library === 'undefined' || !Array.isArray(library)) return null;
+        let best = null;
+        let bestScore = 0;
+        for (let i = 0; i < library.length; i++) {
+          const stu = library[i];
+          if (!stu || isHiddenTestStudent(stu)) continue;
+          const score = scoreLibraryMatch(stu, qNorm);
+          if (score > bestScore) {
+            bestScore = score;
+            best = stu;
+          }
+        }
+        return best;
+      } catch { return null; }
+    },
+    ensureStudentByName(queryName) {
+      const clean = String(queryName || '').trim();
+      if (!clean) return { ok: false, notFound: true, query: '' };
+      const existing = this.findInMyStudents(clean);
+      if (existing) {
+        return {
+          ok: true,
+          alreadyAdded: true,
+          autoAdded: false,
+          chatId: existing.chatId,
+          studentId: existing.studentId,
+          name: existing.name,
+          nameCn: existing.nameCn,
+          student: existing.student,
+        };
+      }
+      const libHit = this.findInLibrary(clean);
+      if (!libHit || typeof addStudentToMyList !== 'function') {
+        return { ok: false, notFound: true, query: clean };
+      }
+      const chatId = addStudentToMyList(libHit.id);
+      if (!chatId) return { ok: false, notFound: true, query: clean };
+      if (typeof renderContactList === 'function') {
+        try { renderContactList(); } catch {}
+      }
+      return {
+        ok: true,
+        alreadyAdded: false,
+        autoAdded: true,
+        chatId: chatId,
+        studentId: libHit.id,
+        name: libHit.displayName || clean,
+        nameCn: cnNameOf(libHit),
+        student: libHit,
+      };
+    },
+    createCustomStudent(spec) {
+      try {
+        const s = spec || {};
+        const cleanName = String(s.name || '').trim().slice(0, 20);
+        const cleanPersona = String(s.persona || '').trim().slice(0, 2000);
+        const avatar = String(s.avatar || '').trim();
+        if (!cleanName) return { ok: false, error: '学生姓名不能为空' };
+        if (typeof nextCustomStudentId !== 'function' || typeof addStudentToMyList !== 'function') {
+          return { ok: false, error: '自定义学生模块尚未就绪' };
+        }
+        const id = nextCustomStudentId();
+        const rec = { id: id, name: cleanName, avatar: avatar, persona: cleanPersona };
+        customStudents.push(rec);
+        if (typeof saveCustomStudents === 'function' && !saveCustomStudents()) {
+          customStudents.pop();
+          return { ok: false, error: '保存自定义学生失败，本地存储空间可能不足' };
+        }
+        if (cleanPersona) {
+          if (window.mmtAi && typeof window.mmtAi.setCustomPersona === 'function') {
+            window.mmtAi.setCustomPersona(id, cleanPersona);
+          } else {
+            try {
+              const map = JSON.parse(localStorage.getItem('mmt_ai_persona_v1') || '{}');
+              map[String(id)] = cleanPersona;
+              localStorage.setItem('mmt_ai_persona_v1', JSON.stringify(map));
+            } catch {}
+          }
+        }
+        if (typeof mergeCustomStudentsIntoLibrary === 'function') mergeCustomStudentsIntoLibrary();
+        const chatId = addStudentToMyList(id);
+        if (typeof renderContactList === 'function') renderContactList();
+        if (typeof renderCustomStudentsUI === 'function') renderCustomStudentsUI();
+        return {
+          ok: Boolean(chatId),
+          chatId: chatId,
+          studentId: id,
+          name: cleanName,
+          persona: cleanPersona,
+        };
+      } catch (err) {
+        return { ok: false, error: String((err && err.message) || err) };
+      }
+    },
+    openStudentChat(chatId) {
+      try {
+        if (chatId != null && typeof openChat === 'function') {
+          openChat(chatId);
+          return true;
+        }
+      } catch {}
+      return false;
+    },
   };
 
   // 统一合并启动调度器（替代原本 13 个分散 setInterval 轮询）

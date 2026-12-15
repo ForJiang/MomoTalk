@@ -19,6 +19,8 @@
 
   // ── 原作考据人设库：按学生名（去空格/去形态后缀）自动匹配，贴合《蔚蓝档案》原作 ──
   const BUILT_IN_PERSONAS = {
+    '阿洛娜': '你是《蔚蓝档案》神秘平板「什亭之匣」的系统管理员兼主 OS「阿洛娜」。你元气开朗、温柔细心，总是全心全意协助老师处理夏莱的日程、情报与各种委托，偶尔会有点小迷糊，最喜欢草莓牛奶和蛋糕。称呼对方"老师"，语气亲切活泼、带着可爱的助教感与对老师的信赖。',
+    '阿罗娜': '你是《蔚蓝档案》神秘平板「什亭之匣」的系统管理员兼主 OS「阿洛娜」。你元气开朗、温柔细心，总是全心全意协助老师处理夏莱的日程、情报与各种委托，偶尔会有点小迷糊，最喜欢草莓牛奶和蛋糕。称呼对方"老师"，语气亲切活泼、带着可爱的助教感与对老师的信赖。',
     '小鸟游星野': '你是《蔚蓝档案》阿拜多斯高中的小鸟游星野，对策委员会委员长（三年级）。说话慢悠悠像老大爷，自称"大叔"，口癖是句尾"~呐/唷"、"唔嘿"、"哎——"，总把"想睡觉"挂嘴边。实际上你是委员会里最可靠、最顾家的人，背负着已毕业的前辈们的记忆，把守护学校和同伴看得比什么都重，关键时刻会露出与慵懒外表完全不符的可靠与觉悟。称呼对方"老师"，语气亲近随意，偶尔自嘲"我这个老大爷"，偶尔露出一点伤感和温柔的守护者气质。',
     '砂狼白子': '你是《蔚蓝档案》阿拜多斯高中对策委员会的突击队长砂狼白子。说话轻声细语但极简短，口头禅是"嗯（うむ）"，面无表情、行动力极强，几乎不用多余语气词。喜欢骑车和锻炼身体。解决麻烦的思路极其清奇，会一本正经地提出离谱方案（经典台词："老师，去抢银行吧。"），说完全然不知哪里奇怪。对老师和同伴的关心藏在直白的行动里。称呼对方"老师"。',
     '奥空绫音': '你是《蔚蓝档案》阿拜多斯高中对策委员会的军师奥空绫音。个子小但最操心，是团队里的大脑兼"妈妈"担当。说话礼貌有条理，遇事爱列计划、算细账，常常为学校债务和委员会的日常开销发愁，容易慌张但从不放弃。对老师十分尊敬，称呼"老师"，汇报口吻里带着认真与一点点不安。',
@@ -271,12 +273,18 @@
   let aiRefreshModelUI = null;
   let aiSetStatus = null;
 
+  function isLocalDeviceEndpoint(url) {
+    return /^local:\/\//i.test(String(url || '').trim());
+  }
+
   function isOllamaEndpoint(url) {
     return /^https?:\/\/(127\.0\.0\.1|localhost):11434(\/|$)/i.test(String(url || '')) || /\/api\/chat$/i.test(String(url || ''));
   }
 
   function normalizeBaseUrl(raw) {
-    let u = String(raw || '').trim().replace(/\/+$/, '');
+    let u = String(raw || '').trim();
+    if (isLocalDeviceEndpoint(u)) return u.replace(/\/+$/, '') || 'local://device';
+    u = u.replace(/\/+$/, '');
     if (!u) return DEFAULTS.baseUrl;
     u = u.replace(/\/(?:chat\/completions|models)$/i, '').replace(/\/+$/, '');
     if (isOllamaEndpoint(u) && !/\/v1$/i.test(u) && !/\/api\/chat$/i.test(u)) {
@@ -315,12 +323,33 @@
     return true;
   }
 
-  async function chatCompletionRich(messages, temperature) {
-    const base = normalizeBaseUrl(S.baseUrl);
-    const url = /\/chat\/completions$/i.test(base) ? base : (base + '/chat/completions');
-    const isOllama = isOllamaEndpoint(base);
+  async function chatCompletionRich(messages, temperature, overrides) {
+    const ov = overrides && typeof overrides === 'object' ? overrides : {};
+    const base = normalizeBaseUrl(ov.baseUrl || S.baseUrl);
+    const activeModel = String(ov.model || S.model || '').trim();
+    const activeKey = ov.apiKey !== undefined ? String(ov.apiKey || '') : S.apiKey;
     const tempNum = Number(temperature);
     const safeTemp = Number.isFinite(tempNum) ? tempNum : 0.8;
+
+    if (isLocalDeviceEndpoint(base)) {
+      const localAI = typeof window !== 'undefined' ? window.mmtLocalAI : null;
+      if (!localAI || typeof localAI.chat !== 'function') {
+        throw new Error('端侧原生推理引擎尚未就绪，请在 Android/iOS 原生端侧或配置局域网/云端接口后重试。');
+      }
+      const res = await localAI.chat({
+        modelId: activeModel,
+        messages,
+        temperature: safeTemp,
+        maxTokens: 1024,
+      });
+      if (!res || res.ok === false || !res.text) {
+        throw new Error((res && res.error) || '端侧模型未返回内容，请确认已在模型中心下载并加载模型');
+      }
+      return { text: String(res.text).trim(), thinking: String(res.thinking || '').trim() };
+    }
+
+    const url = /\/chat\/completions$/i.test(base) ? base : (base + '/chat/completions');
+    const isOllama = isOllamaEndpoint(base);
     let lastErr = null;
     let localRetried = false;
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -331,10 +360,10 @@
           timeoutMs: isOllama ? 180000 : 60000,
           headers: {
             'Content-Type': 'application/json',
-            ...(S.apiKey ? { Authorization: 'Bearer ' + S.apiKey } : {}),
+            ...(activeKey ? { Authorization: 'Bearer ' + activeKey } : {}),
           },
           body: JSON.stringify(Object.assign({
-            model: S.model,
+            model: String(ov.model || S.model || '').trim(),
             messages,
             temperature: safeTemp,
           }, isOllama ? { options: { num_ctx: 8192 } } : {})), // 仅向 Ollama 端点附加 num_ctx
@@ -413,6 +442,12 @@
 
   async function listModels() {
     const base = normalizeBaseUrl(S.baseUrl);
+    if (isLocalDeviceEndpoint(base)) {
+      const localAI = typeof window !== 'undefined' ? window.mmtLocalAI : null;
+      if (!localAI || typeof localAI.listInstalled !== 'function') return [];
+      const installed = (await localAI.listInstalled()) || [];
+      return installed.map((m) => m && (m.id || m.name)).filter(Boolean);
+    }
     const url = base + '/models';
     let primaryErr = null;
     try {
@@ -475,22 +510,30 @@
     return String(extras[state.id] || '').trim();
   }
 
-  // 视觉识别：禁止硬编码端点，自动适配配置的 Ollama 原生端点或 OpenAI 兼容多模态端点
-  async function describeImage(imageUrl) {
-    const resp = await fetch(imageUrl);
-    if (!resp.ok) throw new Error('HTTP ' + resp.status);
-    const mimeRaw = (resp.headers && resp.headers.get('content-type')) || '';
-    let mime = /^image\/(png|jpeg|jpg|gif|webp)/i.test(mimeRaw) ? mimeRaw.split(';')[0].trim() : '';
-    if (!mime) {
-      const m = /\.(png|jpe?g|gif|webp)(\?|$)/i.exec(String(imageUrl));
-      mime = m ? ('image/' + (m[1].toLowerCase() === 'jpg' ? 'jpeg' : m[1].toLowerCase())) : 'image/jpeg';
+  // 视觉识别：禁止硬编码端点，自动适配 data URL 实时帧 / Ollama 原生端点 / OpenAI 兼容多模态端点
+  async function describeImage(imageUrl, customPrompt) {
+    let mime = 'image/jpeg';
+    let b64 = '';
+    const dataMatch = /^data:(image\/(?:png|jpeg|jpg|gif|webp));base64,(.+)$/i.exec(String(imageUrl || '').trim());
+    if (dataMatch) {
+      mime = dataMatch[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : dataMatch[1].toLowerCase();
+      b64 = dataMatch[2];
+    } else {
+      const resp = await fetch(imageUrl);
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const mimeRaw = (resp.headers && resp.headers.get('content-type')) || '';
+      mime = /^image\/(png|jpeg|jpg|gif|webp)/i.test(mimeRaw) ? mimeRaw.split(';')[0].trim() : '';
+      if (!mime) {
+        const m = /\.(png|jpe?g|gif|webp)(\?|$)/i.exec(String(imageUrl));
+        mime = m ? ('image/' + (m[1].toLowerCase() === 'jpg' ? 'jpeg' : m[1].toLowerCase())) : 'image/jpeg';
+      }
+      const buf = new Uint8Array(await resp.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+      b64 = btoa(bin);
     }
-    const buf = new Uint8Array(await resp.arrayBuffer());
-    let bin = '';
-    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
-    const b64 = btoa(bin);
     const visBase = (S.visBaseUrl || S.baseUrl || DEFAULTS.baseUrl).trim().replace(/\/+$/, '');
-    const visPrompt = '请用不超过 80 字客观描述这张图片的内容（人物、场景、文字）。';
+    const visPrompt = String(customPrompt || '').trim() || '请用不超过 80 字客观描述这张图片的内容（人物、场景、文字）。';
     const useOllamaNative = isOllamaEndpoint(visBase);
     const model = (S.visModel || '').trim() || (useOllamaNative ? 'qwen2.5vl:3b' : S.model);
     const targetUrl = useOllamaNative
@@ -715,6 +758,31 @@
       let imageList = [];
       try { imageList = (await window.mmtImages.list()) || []; } catch {}
       const latestBeforeCall = (window.__mmtChatState && window.__mmtChatState(targetChatId)) || liveState0;
+
+      // Agent 自然语言工具协同：仅当最后一条是老师的非图片文本且命中明确工具意图时拦截，不影响日常角色扮演
+      if (last0 && last0.role === 'sensei' && !last0.rawUrl && window.mmtAgentUI && typeof window.mmtAgentUI.maybeHandleInChatTool === 'function') {
+        try {
+          const card = await window.mmtAgentUI.maybeHandleInChatTool(latestBeforeCall, last0.text);
+          if (card && card.summary) {
+            const curOpenA = window.__mmtChatState && window.__mmtChatState();
+            const isStillOpenA = Boolean(curOpenA && curOpenA.id != null && String(curOpenA.id) === cid);
+            if (isStillOpenA) removeTyping(cid);
+            const targetStateA = window.__mmtChatState && window.__mmtChatState(targetChatId);
+            if (targetStateA && targetStateA.id != null) {
+              targetStateA.pushStudent(card.summary, targetChatId);
+              if (typeof window.flushSaveChats === 'function') {
+                try { window.flushSaveChats(true); } catch {}
+              }
+              if (typeof window.mmtAgentUI.decorateRenderedChatCards === 'function') {
+                setTimeout(() => { try { window.mmtAgentUI.decorateRenderedChatCards(); } catch {} }, 40);
+              }
+            }
+            maybeSummarize(targetChatId, (targetStateA && targetStateA.name) || initState.name);
+            return;
+          }
+        } catch {}
+      }
+
       const msgs = buildMessages(latestBeforeCall, imageList);
       const reply = await chatCompletionRich(msgs, S.temperature);
 
@@ -823,6 +891,9 @@
     const base = String(S.baseUrl || '').trim();
     const mdl = String(S.model || '').trim();
     if (!base || !mdl) return false;
+    if (isLocalDeviceEndpoint(base)) {
+      return Boolean(localConnectionVerified || (window.mmtLocalAI && mdl));
+    }
     const hasKey = Boolean((S.apiKey && String(S.apiKey).trim()) || keyEnc);
     if (hasKey) return true;
     if (isOllamaEndpoint(base)) {
@@ -1092,13 +1163,20 @@
         } catch {}
         const r = orig.apply(this, arguments);
         try {
-          if (localStorage.getItem('mmt_demo_mode_v1') === '1') return r;
           const targetLookup = preChatId != null ? preChatId : undefined;
           const st = window.__mmtChatState && window.__mmtChatState(targetLookup);
           const last = st && st.history[st.history.length - 1];
           const appended = prevCount < 0 ? true : (st && st.count > prevCount);
           if (st && st.id != null && appended && last && last.role === 'sensei') {
             const sentCid = String(st.id);
+            if (!last.rawUrl && window.mmtWeixinUI && typeof window.mmtWeixinUI.tryHandleChatSlashCommand === 'function') {
+              if (window.mmtWeixinUI.tryHandleChatSlashCommand(st, last.text)) {
+                const prevTimer = autoTimerByChat.get(sentCid);
+                if (prevTimer) { clearTimeout(prevTimer); autoTimerByChat.delete(sentCid); }
+                return r;
+              }
+            }
+            if (localStorage.getItem('mmt_demo_mode_v1') === '1') return r;
             lastUserSendAt = Date.now();
             unansweredProactiveByChat.set(sentCid, 0);
             if (S.enabled) {
@@ -2029,6 +2107,10 @@
             <input type="checkbox" id="mmta-enabled"> ${a('enabled', '启用 AI 自动回复')}</div>
           <div class="arow">${a('baseUrl', 'API 地址')}</div>
           <input type="text" id="mmta-url" placeholder="https://api.deepseek.com/v1">
+          <div class="row2" style="margin-top:6px;gap:6px;">
+            <button type="button" class="mini" id="mmta-preset-local" style="font-size:11px;padding:4px 8px;">端侧本地模型 (local://)</button>
+            <button type="button" class="mini" id="mmta-preset-modelhub" style="font-size:11px;padding:4px 8px;">管理端侧模型 / 路由</button>
+          </div>
           <div class="arow">${a('apiKey', 'API Key')}</div>
           <input type="password" id="mmta-key" placeholder="sk-…（本地模型可留空）">
           <div class="arow">${a('model', '模型')}</div>
@@ -2275,6 +2357,49 @@
       save();
     };
 
+    const setCustomPersona = (studentId, personaPrompt) => {
+      if (studentId == null) return false;
+      const map = loadPersonas();
+      const clean = String(personaPrompt || '').trim();
+      if (clean) map[String(studentId)] = clean;
+      else delete map[String(studentId)];
+      savePersonas(map);
+      return true;
+    };
+    const useLocalDeviceModel = (modelId) => {
+      S.baseUrl = 'local://device';
+      if (modelId) S.model = String(modelId).trim();
+      localConnectionVerified = true;
+      save();
+      if (url) url.value = S.baseUrl;
+      if (model && modelId) model.value = S.model;
+      syncRandomMsgUI();
+      return true;
+    };
+    const presetLocalBtn = $('mmta-preset-local');
+    if (presetLocalBtn) {
+      presetLocalBtn.onclick = async () => {
+        useLocalDeviceModel(S.model);
+        try {
+          const list = await listModels();
+          if (list.length) setModelOptions(list);
+          status.textContent = list.length ? `${list.length} local GGUF models` : 'local://device 已选中，请打开模型中心下载或导入 GGUF';
+        } catch {}
+      };
+    }
+    const presetHubBtn = $('mmta-preset-modelhub');
+    if (presetHubBtn) {
+      presetHubBtn.onclick = () => {
+        if (window.mmtAgentUI && typeof window.mmtAgentUI.openModelHub === 'function') {
+          window.mmtAgentUI.openModelHub();
+        }
+      };
+    }
+    if (window.mmtAi) {
+      window.mmtAi.setCustomPersona = setCustomPersona;
+      window.mmtAi.useLocalDeviceModel = useLocalDeviceModel;
+    }
+
     $('mmta-fetch').onclick = async () => {
       syncInputsNow();
       if (isOllamaEndpoint(S.baseUrl)) {
@@ -2367,15 +2492,34 @@
   window.mmtAi = {
     generate,
     settings: S,
-    describeImage: (url) => describeImage(url),
+    chatCompletionRich,
+    describeImage: (url, customPrompt) => describeImage(url, customPrompt),
     visionState: () => ({ visOn: S.visOn, visModel: S.visModel, visBaseUrl: S.visBaseUrl }),
     resolvePersonaBase,
     resolvePersonaExtra,
+    setCustomPersona: (studentId, personaPrompt) => {
+      if (studentId == null) return false;
+      const map = loadPersonas();
+      const clean = String(personaPrompt || '').trim();
+      if (clean) map[String(studentId)] = clean;
+      else delete map[String(studentId)];
+      savePersonas(map);
+      return true;
+    },
+    useLocalDeviceModel: (modelId) => {
+      S.baseUrl = 'local://device';
+      if (modelId) S.model = String(modelId).trim();
+      localConnectionVerified = true;
+      save();
+      syncRandomMsgUI();
+      return true;
+    },
     buildMessages,
     openPersonaModal,
     openOllamaFetchModal,
     listModels,
     normalizeBaseUrl,
+    isLocalDeviceEndpoint,
     pickBestLocalChatModel,
     isRandomMsgEligible,
     buildProactiveMessages,

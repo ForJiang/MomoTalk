@@ -18,6 +18,21 @@ const DO_ANDROID = ARGV.includes('--android');
 const DO_PAGES = ARGV.includes('--pages');
 const DO_CHECK = ARGV.includes('--check');
 
+const CORE_AGENT_FILES = [
+  'agent-catalog.js',
+  'agent-tools.js',
+  'agent-router.js',
+  'agent-phase2.js',
+  'agent-mcp.js',
+  'agent-phase3.js',
+  'agent-media-index.js',
+  'agent-media-synth.js',
+  'agent-phase4.js',
+  'agent-react-loop.js',
+  'weixin-ilink.js',
+  'agent-openclaw.js',
+];
+
 function sha256File(p) {
   return crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 }
@@ -48,8 +63,8 @@ function syncAndroid() {
     console.warn('[sync] Android assets directory not found, skipping:', ANDROID_ASSETS_DIR);
     return;
   }
-  // Preserve android/ bridge directory while syncing shared extensions, www resources, cafe, and brand assets
-  for (const sub of ['resources', 'cafe', 'ext', '__fj', 'docs']) {
+  // Preserve android/ bridge directory while syncing shared extensions, www resources, cafe, core, and brand assets
+  for (const sub of ['resources', 'cafe', 'ext', 'core', '__fj', 'docs']) {
     fs.rmSync(path.join(ANDROID_ASSETS_DIR, sub), { recursive: true, force: true });
   }
   copyDir(path.join(PROJECT_DIR, 'www', 'resources'), path.join(ANDROID_ASSETS_DIR, 'resources'));
@@ -57,6 +72,12 @@ function syncAndroid() {
   fs.mkdirSync(path.join(ANDROID_ASSETS_DIR, 'ext'), { recursive: true });
   for (const f of EXTENSION_FILES) {
     fs.copyFileSync(path.join(PROJECT_DIR, f), path.join(ANDROID_ASSETS_DIR, 'ext', f));
+  }
+  fs.mkdirSync(path.join(ANDROID_ASSETS_DIR, 'core'), { recursive: true });
+  for (const cf of CORE_AGENT_FILES) {
+    if (fs.existsSync(path.join(PROJECT_DIR, 'core', cf))) {
+      fs.copyFileSync(path.join(PROJECT_DIR, 'core', cf), path.join(ANDROID_ASSETS_DIR, 'core', cf));
+    }
   }
   for (const [urlKey, meta] of Object.entries(FJ_ASSETS)) {
     const dst = path.join(ANDROID_ASSETS_DIR, urlKey.replace(/^\/+/, ''));
@@ -82,26 +103,30 @@ function syncPages() {
 
 function checkWebParity() {
   const mismatches = [];
-  for (const f of EXTENSION_FILES) {
-    const a = path.join(PROJECT_DIR, f);
-    const b = path.join(WEB_DIR, 'ext', f);
-    if (!fs.existsSync(b) || sha256File(a) !== sha256File(b)) {
-      mismatches.push(`ext/${f}`);
+  if (fs.existsSync(WEB_DIR)) {
+    for (const f of EXTENSION_FILES) {
+      const a = path.join(PROJECT_DIR, f);
+      const b = path.join(WEB_DIR, 'ext', f);
+      if (!fs.existsSync(b) || sha256File(a) !== sha256File(b)) {
+        mismatches.push(`ext/${f}`);
+      }
     }
-  }
-  for (const f of fs.readdirSync(path.join(PROJECT_DIR, 'core'))) {
-    const a = path.join(PROJECT_DIR, 'core', f);
-    const b = path.join(WEB_DIR, 'core', f);
-    if (!fs.existsSync(b) || sha256File(a) !== sha256File(b)) {
-      mismatches.push(`core/${f}`);
+    for (const f of fs.readdirSync(path.join(PROJECT_DIR, 'core'))) {
+      const a = path.join(PROJECT_DIR, 'core', f);
+      const b = path.join(WEB_DIR, 'core', f);
+      if (!fs.existsSync(b) || sha256File(a) !== sha256File(b)) {
+        mismatches.push(`core/${f}`);
+      }
     }
-  }
-  for (const f of ['cafe-engine.js', 'cafe-ai.js', 'cafe-assets.js', 'index.html']) {
-    const a = path.join(PROJECT_DIR, 'www', 'cafe', f);
-    const b = path.join(WEB_DIR, 'cafe', f);
-    if (!fs.existsSync(b) || sha256File(a) !== sha256File(b)) {
-      mismatches.push(`cafe/${f}`);
+    for (const f of ['cafe-engine.js', 'cafe-ai.js', 'cafe-assets.js', 'index.html']) {
+      const a = path.join(PROJECT_DIR, 'www', 'cafe', f);
+      const b = path.join(WEB_DIR, 'cafe', f);
+      if (!fs.existsSync(b) || sha256File(a) !== sha256File(b)) {
+        mismatches.push(`cafe/${f}`);
+      }
     }
+  } else {
+    console.log('[sync:check] Web/ sibling directory absent (standalone CI checkout), skipping Web/ check.');
   }
   if (mismatches.length) {
     console.error('[sync:check] Drift detected between project/ and Web/:', mismatches);

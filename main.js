@@ -17,6 +17,11 @@ const brandManifest = require('./core/brand-manifest');
 const cafePack = require('./core/cafe-pack');
 const ollamaCatalog = require('./core/ollama-catalog');
 const proxyCore = require('./core/proxy');
+const agentCatalog = require('./core/agent-catalog');
+const agentTools = require('./core/agent-tools');
+const agentMcp = require('./core/agent-mcp');
+const agentPhase4 = require('./core/agent-phase4');
+const openclawDesktop = require('./core/openclaw-desktop');
 
 const WWW_ROOT = path.join(__dirname, 'www');
 const IS_MAC = process.platform === 'darwin';
@@ -37,6 +42,37 @@ const CAFE_SRC = (() => {
 })();
 const WALLPAPER_SRC = (() => {
   try { return fs.readFileSync(path.join(__dirname, 'wallpaper-extension.js'), 'utf8'); } catch { return ''; }
+})();
+const AGENT_CORE_SRCS = [
+  'agent-catalog.js',
+  'agent-tools.js',
+  'agent-router.js',
+  'agent-phase2.js',
+  'agent-mcp.js',
+  'agent-phase3.js',
+  'agent-media-index.js',
+  'agent-media-synth.js',
+  'agent-phase4.js',
+  'agent-react-loop.js',
+  'weixin-ilink.js',
+  'agent-openclaw.js',
+].map((f) => {
+  try { return fs.readFileSync(path.join(__dirname, 'core', f), 'utf8'); } catch { return ''; }
+}).filter(Boolean);
+const AGENT_SRC = (() => {
+  try { return fs.readFileSync(path.join(__dirname, 'agent-extension.js'), 'utf8'); } catch { return ''; }
+})();
+const AGENT_P2_SRC = (() => {
+  try { return fs.readFileSync(path.join(__dirname, 'agent-phase2-extension.js'), 'utf8'); } catch { return ''; }
+})();
+const AGENT_P3_SRC = (() => {
+  try { return fs.readFileSync(path.join(__dirname, 'agent-phase3-extension.js'), 'utf8'); } catch { return ''; }
+})();
+const AGENT_P4_SRC = (() => {
+  try { return fs.readFileSync(path.join(__dirname, 'agent-phase4-extension.js'), 'utf8'); } catch { return ''; }
+})();
+const AGENT_P5_WEIXIN_SRC = (() => {
+  try { return fs.readFileSync(path.join(__dirname, 'weixin-agent-extension.js'), 'utf8'); } catch { return ''; }
 })();
 const LOCALE_JS = (() => {
   try { return fs.readFileSync(path.join(__dirname, 'mmt-locale.js'), 'utf8'); } catch { return ''; }
@@ -280,7 +316,7 @@ const SECURITY_HEADERS = Object.freeze({
   'Referrer-Policy': 'no-referrer',
   'X-Frame-Options': 'SAMEORIGIN',
 });
-const HTML_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://127.0.0.1:* https: http:; media-src 'self' data: blob: http://127.0.0.1:*; connect-src 'self' data: blob: http://127.0.0.1:* http://localhost:* https: http:; frame-src 'self'; frame-ancestors 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'";
+const HTML_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://127.0.0.1:* https: http:; media-src 'self' data: blob: http://127.0.0.1:*; connect-src 'self' data: blob: http://127.0.0.1:* http://localhost:* https: http:; frame-src 'self' blob: data:; frame-ancestors 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'";
 
 async function safeRealFileInside(rootDir, targetPath) {
   let rootReal;
@@ -571,6 +607,16 @@ function createWindow(url) {
 
   // 导航与弹窗安全隔离：阻止渲染进程跳转到外部站点或非令牌路径，外部链接交由系统浏览器
   const allowedBaseUrl = `http://127.0.0.1:${servingPort}${BASE}/`;
+  if (win.webContents && win.webContents.session && typeof win.webContents.session.setPermissionRequestHandler === 'function') {
+    win.webContents.session.setPermissionRequestHandler((wc, permission, callback, details) => {
+      const reqUrl = String((details && details.requestingUrl) || (wc && typeof wc.getURL === 'function' ? wc.getURL() : '') || '');
+      if (permission === 'media' && reqUrl.startsWith(allowedBaseUrl)) {
+        callback(true);
+        return;
+      }
+      callback(false);
+    });
+  }
   win.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
     try {
       const u = new URL(targetUrl);
@@ -602,11 +648,19 @@ function createWindow(url) {
 
   win.webContents.on('dom-ready', async () => {
     await win.webContents.insertCSS(FRAME_CSS);
+    for (const coreSrc of AGENT_CORE_SRCS) {
+      await win.webContents.executeJavaScript(coreSrc);
+    }
     if (VOICE_SRC) await win.webContents.executeJavaScript(VOICE_SRC);
     if (AI_SRC) await win.webContents.executeJavaScript(AI_SRC);
     if (FEATURES_SRC) await win.webContents.executeJavaScript(FEATURES_SRC);
     if (CAFE_SRC) await win.webContents.executeJavaScript(CAFE_SRC);
     if (WALLPAPER_SRC) await win.webContents.executeJavaScript(WALLPAPER_SRC);
+    if (AGENT_SRC) await win.webContents.executeJavaScript(AGENT_SRC);
+    if (AGENT_P2_SRC) await win.webContents.executeJavaScript(AGENT_P2_SRC);
+    if (AGENT_P3_SRC) await win.webContents.executeJavaScript(AGENT_P3_SRC);
+    if (AGENT_P4_SRC) await win.webContents.executeJavaScript(AGENT_P4_SRC);
+    if (AGENT_P5_WEIXIN_SRC) await win.webContents.executeJavaScript(AGENT_P5_WEIXIN_SRC);
     // 拖入 .json 文件直接走页面自身的导入管线
     await win.webContents.executeJavaScript(`
       (() => {
@@ -1677,6 +1731,574 @@ ipcMain.handle('mmt-voice:request', async (_e, { url, opts = {} }) => {
   return { status: out.status, mime: out.mime, text: out.text };
 });
 
+// ── Desktop LocalAI & Safe Agent Fetch IPC (Phase 1) ──────────────────────────────────
+function getLocalModelsDir() {
+  const d = path.join(app.getPath('userData'), 'local_models');
+  try { fs.mkdirSync(d, { recursive: true }); } catch {}
+  return d;
+}
+
+const activeDesktopDownloads = new Map();
+let activeDesktopSlot = null;
+
+ipcMain.handle('mmt-localai:capabilities', async () => {
+  const totalRamGB = Math.round((require('os').totalmem() / (1024 ** 3)) * 10) / 10;
+  return {
+    platform: 'electron',
+    nativeRuntime: true,
+    supportsDownload: true,
+    totalRamGB,
+    backendNote: '桌面端支持本地 GGUF 导入/下载与 Ollama (127.0.0.1:11434) 协同。',
+  };
+});
+
+ipcMain.handle('mmt-localai:list-installed', async () => {
+  const dir = getLocalModelsDir();
+  const out = [];
+  try {
+    for (const ent of await fsp.readdir(dir, { withFileTypes: true })) {
+      if (ent.isFile() && /\.gguf$/i.test(ent.name)) {
+        const fp = path.join(dir, ent.name);
+        const st = await fsp.stat(fp);
+        out.push({
+          id: ent.name.replace(/\.gguf$/i, ''),
+          name: ent.name,
+          path: fp,
+          sizeBytes: st.size,
+          format: 'gguf',
+          source: 'local_file',
+        });
+      }
+    }
+  } catch {}
+  // Also include local Ollama models if daemon is reachable
+  try {
+    const tags = await fetchLocalOllamaTags('http://127.0.0.1:11434', 1800);
+    if (tags && Array.isArray(tags.models)) {
+      for (const m of tags.models) {
+        if (!out.some((x) => x.id === m)) {
+          out.push({ id: m, name: m, path: `ollama://${m}`, sizeBytes: 0, format: 'ollama', source: 'ollama' });
+        }
+      }
+    }
+  } catch {}
+  return out;
+});
+
+ipcMain.handle('mmt-localai:active-slot', async () => activeDesktopSlot);
+
+ipcMain.handle('mmt-localai:load', async (_e, { modelId } = {}) => {
+  const id = String(modelId || '').trim();
+  if (!id) return { ok: false, error: 'modelId required' };
+  activeDesktopSlot = { loaded: true, modelId: id, engineKind: 'desktop', loadedAt: Date.now() };
+  return { ok: true, slot: activeDesktopSlot };
+});
+
+ipcMain.handle('mmt-localai:unload', async () => {
+  activeDesktopSlot = null;
+  return { ok: true };
+});
+
+ipcMain.handle('mmt-localai:acquire-creative-slot', async (_e, { kind, estimatedRamMB } = {}) => {
+  const unloadedPrevious = Boolean(activeDesktopSlot && activeDesktopSlot.loaded);
+  activeDesktopSlot = {
+    loaded: true,
+    modelId: String(kind || 'creative'),
+    engineKind: 'creative',
+    estimatedRamMB: Number(estimatedRamMB || 256),
+    loadedAt: Date.now(),
+  };
+  return { ok: true, unloadedPrevious, slot: activeDesktopSlot };
+});
+
+ipcMain.handle('mmt-localai:release-creative-slot', async () => {
+  if (activeDesktopSlot && activeDesktopSlot.engineKind === 'creative') {
+    activeDesktopSlot = null;
+  }
+  return { ok: true };
+});
+
+ipcMain.handle('mmt-localai:import-gguf', async (e) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const res = await dialog.showOpenDialog(win || undefined, {
+    title: '选择本地 GGUF 模型文件',
+    properties: ['openFile'],
+    filters: [{ name: 'GGUF Model', extensions: ['gguf'] }],
+  });
+  if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: false, canceled: true };
+  const srcPath = res.filePaths[0];
+  // Verify GGUF magic header ('GGUF' = 0x47 0x47 0x55 0x46)
+  const fd = await fsp.open(srcPath, 'r');
+  try {
+    const hdr = Buffer.alloc(4);
+    await fd.read(hdr, 0, 4, 0);
+    if (hdr.toString('ascii') !== 'GGUF') {
+      return { ok: false, error: '所选文件缺少有效的 GGUF 文件头标识' };
+    }
+  } finally {
+    await fd.close();
+  }
+  const safeBase = path.basename(srcPath).replace(/[^A-Za-z0-9._-]/g, '_');
+  const dstPath = path.join(getLocalModelsDir(), safeBase);
+  await fsp.copyFile(srcPath, dstPath);
+  const st = await fsp.stat(dstPath);
+  return { ok: true, modelId: safeBase.replace(/\.gguf$/i, ''), name: safeBase, path: dstPath, sizeBytes: st.size };
+});
+
+ipcMain.handle('mmt-localai:download', async (e, opts = {}) => {
+  const modelId = String(opts.modelId || '').replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.{2,}/g, '_').replace(/^[._]+|[._]+$/g, '');
+  if (!modelId) return { ok: false, error: 'invalid modelId' };
+  const catalogEntry = agentCatalog.getModelById(modelId);
+  const urls = Array.isArray(opts.urls) && opts.urls.length
+    ? opts.urls
+    : (catalogEntry ? agentCatalog.resolveDownloadUrls(catalogEntry, opts.mirror || 'modelscope') : []);
+  if (!urls.length) return { ok: false, error: '没有可用的下载地址' };
+
+  const targetDir = getLocalModelsDir();
+  const finalPath = path.join(targetDir, `${modelId}.gguf`);
+  const partPath = finalPath + '.part';
+  const ctrl = new AbortController();
+  activeDesktopDownloads.set(modelId, ctrl);
+  let lastEmit = 0;
+  const emitProg = (percent, downloaded, total) => {
+    const nowTs = Date.now();
+    if (nowTs - lastEmit < 100 && percent < 100) return;
+    lastEmit = nowTs;
+    try {
+      if (!e.sender.isDestroyed()) {
+        e.sender.send('mmt-localai:event', { type: 'download_progress', modelId, percent, downloaded, total });
+      }
+    } catch {}
+  };
+
+  try {
+    let lastErr = 'download failed';
+    for (const cand of urls) {
+      const urlStr = typeof cand === 'string' ? cand : cand.url;
+      const v = agentTools.validatePublicFetchUrl(urlStr);
+      if (!v.ok) { lastErr = v.reason; continue; }
+      try {
+        const resp = await net.fetch(v.url, { signal: ctrl.signal });
+        if (!resp.ok || !resp.body) { lastErr = `HTTP ${resp.status}`; continue; }
+        const total = Number(resp.headers.get('content-length') || 0);
+        let downloaded = 0;
+        const hash = crypto.createHash('sha256');
+        const ws = fs.createWriteStream(partPath);
+        const reader = resp.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          downloaded += value.byteLength;
+          hash.update(value);
+          ws.write(Buffer.from(value));
+          emitProg(total > 0 ? Math.min(99, Math.round((downloaded * 100) / total)) : 0, downloaded, total);
+        }
+        await new Promise((resWs, rejWs) => { ws.on('finish', resWs); ws.on('error', rejWs); ws.end(); });
+        const digest = hash.digest('hex');
+        const expectedSha = String(opts.sha256 || '').trim().toLowerCase();
+        if (expectedSha && agentCatalog.isValidSha256Hex(expectedSha) && digest !== expectedSha) {
+          try { await fsp.unlink(partPath); } catch {}
+          return { ok: false, error: `SHA-256 校验失败: expected ${expectedSha}, got ${digest}` };
+        }
+        await fsp.rename(partPath, finalPath);
+        emitProg(100, downloaded, total || downloaded);
+        return { ok: true, modelId, path: finalPath, sizeBytes: downloaded, sha256: digest };
+      } catch (err) {
+        lastErr = String(err && err.message || err);
+        if (ctrl.signal.aborted) break;
+      }
+    }
+    try { await fsp.unlink(partPath); } catch {}
+    return { ok: false, error: lastErr };
+  } finally {
+    activeDesktopDownloads.delete(modelId);
+  }
+});
+
+ipcMain.handle('mmt-localai:cancel-download', async (_e, { modelId } = {}) => {
+  const ctrl = activeDesktopDownloads.get(String(modelId || ''));
+  if (ctrl) { ctrl.abort(); return { ok: true }; }
+  return { ok: false };
+});
+
+ipcMain.handle('mmt-localai:delete-model', async (_e, { modelId } = {}) => {
+  const safeId = String(modelId || '').replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.{2,}/g, '_').replace(/^[._]+|[._]+$/g, '');
+  if (!safeId) return { ok: false };
+  const fp = path.join(getLocalModelsDir(), `${safeId}.gguf`);
+  try { await fsp.unlink(fp); } catch {}
+  try { await fsp.unlink(fp + '.part'); } catch {}
+  if (activeDesktopSlot && activeDesktopSlot.modelId === safeId) activeDesktopSlot = null;
+  return { ok: true };
+});
+
+ipcMain.handle('mmt-localai:chat', async (_e, opts = {}) => {
+  // Desktop forwards local:// chat seamlessly to local Ollama daemon when running
+  const mdl = String(opts.modelId || (activeDesktopSlot && activeDesktopSlot.modelId) || 'qwen2.5:7b');
+  const out = await proxyCore.executeProxiedFetch(net.fetch.bind(net), 'http://127.0.0.1:11434/v1/chat/completions', {
+    method: 'POST',
+    timeoutMs: 180000,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: mdl,
+      messages: Array.isArray(opts.messages) ? opts.messages : [],
+      temperature: Number.isFinite(Number(opts.temperature)) ? Number(opts.temperature) : 0.7,
+    }),
+  });
+  if (out.error || out.status < 200 || out.status >= 300 || !out.text) {
+    return { ok: false, error: out.error || `本地 Ollama 未就绪或缺少模型「${mdl}」` };
+  }
+  try {
+    const d = JSON.parse(out.text);
+    const txt = d?.choices?.[0]?.message?.content || d?.message?.content || '';
+    return { ok: true, text: String(txt || '').trim() };
+  } catch (err) {
+    return { ok: false, error: String(err && err.message || err) };
+  }
+});
+
+ipcMain.handle('mmt-agent:fetch-public-url', async (_e, { url } = {}) => {
+  const v = agentTools.validatePublicFetchUrl(url);
+  if (!v.ok) return { ok: false, error: v.reason };
+  const out = await proxyCore.executeProxiedFetch(net.fetch.bind(net), v.url, {
+    method: 'GET',
+    timeoutMs: 12000,
+    maxBytes: 2 * 1024 * 1024,
+  });
+  if (out.error || out.status < 200 || out.status >= 400) {
+    return { ok: false, error: out.error || `HTTP ${out.status}` };
+  }
+  const stripped = String(out.text || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1500);
+  return { ok: true, url: v.url, status: out.status, snippet: stripped };
+});
+
+ipcMain.handle('mmt-agent:mcp-request', async (_e, { url, headers = {}, body = {} } = {}) => {
+  const check = agentMcp.validateMcpServerUrl(url);
+  if (!check.ok) return { ok: false, error: check.reason };
+  const out = await proxyCore.executeProxiedFetch(net.fetch.bind(net), check.url, {
+    method: 'POST',
+    timeoutMs: 25000,
+    maxBytes: 2 * 1024 * 1024,
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      ...(headers && typeof headers === 'object' ? headers : {}),
+    },
+    body: typeof body === 'string' ? body : JSON.stringify(body || {}),
+  });
+  if (out.error || out.status < 200 || out.status >= 400) {
+    return { ok: false, status: out.status, error: out.error || `HTTP ${out.status}` };
+  }
+  return { ok: true, status: out.status, contentType: out.mime || '', text: out.text || '' };
+});
+
+ipcMain.handle('mmt-agent:device-tool', async (_e, { tool, args = {} } = {}) => {
+  const name = String(tool || '').trim();
+  const electron = require('electron');
+  const os = require('os');
+  if (name === 'termux_shell') {
+    return { ok: false, error: '桌面端不支持 Termux 命令执行' };
+  }
+  if (name === 'device_info') {
+    return {
+      ok: true,
+      result: {
+        platform: process.platform,
+        arch: process.arch,
+        localTime: new Date().toLocaleString(),
+        isoTime: new Date().toISOString(),
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        freeMemMB: Math.round(os.freemem() / (1024 * 1024)),
+        totalMemMB: Math.round(os.totalmem() / (1024 * 1024)),
+      },
+    };
+  }
+  if (name === 'clipboard_read') {
+    const txt = electron.clipboard ? electron.clipboard.readText() : '';
+    return { ok: true, result: txt };
+  }
+  if (name === 'clipboard_write') {
+    if (!electron.clipboard) return { ok: false, error: 'Clipboard unavailable' };
+    electron.clipboard.writeText(String(args.text || ''));
+    return { ok: true, result: '已写入系统剪贴板' };
+  }
+  if (name === 'set_reminder_alarm') {
+    const sec = Math.max(1, Math.min(86400, Number(args.seconds) || 60));
+    const msg = String(args.message || 'MomoTalk 提醒时间到了！').slice(0, 120);
+    setTimeout(() => {
+      try {
+        if (electron.Notification && electron.Notification.isSupported()) {
+          new electron.Notification({ title: 'MomoTalk 提醒', body: msg }).show();
+        }
+      } catch {}
+    }, sec * 1000);
+    return { ok: true, result: `已设置 ${sec} 秒倒计时提醒：${msg}` };
+  }
+  if (name === 'share_or_open_url') {
+    const v = agentTools.validatePublicFetchUrl(args.url);
+    if (!v.ok) return { ok: false, error: v.reason };
+    await shell.openExternal(v.url);
+    return { ok: true, result: `已在浏览器打开：${v.url}` };
+  }
+  return { ok: false, error: `未知设备工具: ${name}` };
+});
+
+ipcMain.handle('mmt-agent:speech-status', async () => ({
+  ok: true,
+  platform: 'electron',
+  speechRecognition: false,
+  systemTts: true,
+}));
+
+ipcMain.handle('mmt-agent:save-image-gallery', async (_e, { dataUrl, filename } = {}) => {
+  const m = String(dataUrl || '').match(/^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/i);
+  if (!m) return { ok: false, error: '无效的图片 base64 数据' };
+  const ext = m[1].toLowerCase() === 'jpeg' ? 'jpg' : m[1].toLowerCase();
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length > 32 * 1024 * 1024) return { ok: false, error: '图片体积超过 32 MiB 上限' };
+  const safeName = String(filename || `momotalk_${Date.now()}.${ext}`).replace(/[\\/:*?"<>|]/g, '_');
+  let picDir = '';
+  try { picDir = app.getPath('pictures'); } catch { picDir = app.getPath('desktop'); }
+  const targetWin = BrowserWindow.getFocusedWindow() || null;
+  const res = await dialog.showSaveDialog(targetWin, {
+    title: '保存图片至系统相册 / 图片目录',
+    defaultPath: path.join(picDir, safeName),
+    filters: [{ name: 'Image', extensions: ['png', 'jpg', 'webp'] }],
+  });
+  if (res.canceled || !res.filePath) return { ok: false, canceled: true, error: '已取消保存' };
+  fs.writeFileSync(res.filePath, buf);
+  return { ok: true, path: res.filePath };
+});
+
+ipcMain.handle('mmt-agent:pick-video-file', async () => {
+  const targetWin = BrowserWindow.getFocusedWindow() || null;
+  const res = await dialog.showOpenDialog(targetWin, {
+    title: '选择待检索裁剪的视频文件',
+    properties: ['openFile'],
+    filters: [{ name: 'Video', extensions: ['mp4', 'mov', 'webm', 'mkv', 'm4v'] }],
+  });
+  if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: false, canceled: true };
+  const p = res.filePaths[0];
+  return { ok: true, path: p, name: path.basename(p), url: require('url').pathToFileURL(p).href };
+});
+
+ipcMain.handle('mmt-agent:trim-export-video', async (_e, { path: rawPath, startSec, endSec, outputName } = {}) => {
+  const { execFile } = require('child_process');
+  const srcPath = String(rawPath || '').trim();
+  const s = Number(startSec);
+  const e = Number(endSec);
+  if (!Number.isFinite(s) || !Number.isFinite(e) || s < 0 || e <= s || (e - s) > 3600) {
+    return { ok: false, error: '裁剪时间区间不合法' };
+  }
+  const hasFfmpeg = await new Promise((resolve) => {
+    execFile('ffmpeg', ['-version'], { timeout: 3000 }, (err) => resolve(!err));
+  });
+  if (!hasFfmpeg || !srcPath || !fs.existsSync(srcPath)) {
+    return {
+      ok: false,
+      fallbackBrowserRecorder: true,
+      error: !hasFfmpeg ? '未检测到 ffmpeg，切换浏览器实时裁剪导出' : '未提供本地视频文件路径，切换浏览器导出',
+    };
+  }
+  const ext = path.extname(srcPath).toLowerCase();
+  if (!['.mp4', '.mov', '.webm', '.mkv', '.m4v'].includes(ext)) {
+    return { ok: false, error: '不支持的视频扩展名' };
+  }
+  const safeOut = String(outputName || `clip_${Date.now()}.mp4`).replace(/[\\/:*?"<>|]/g, '_');
+  let vidDir = '';
+  try { vidDir = app.getPath('videos'); } catch { vidDir = app.getPath('pictures'); }
+  const targetWin = BrowserWindow.getFocusedWindow() || null;
+  const dlg = await dialog.showSaveDialog(targetWin, {
+    title: '导出裁剪视频片段至系统目录',
+    defaultPath: path.join(vidDir, safeOut.endsWith('.mp4') ? safeOut : `${safeOut}.mp4`),
+    filters: [{ name: 'MP4 Video', extensions: ['mp4'] }],
+  });
+  if (dlg.canceled || !dlg.filePath) return { ok: false, canceled: true, error: '已取消导出' };
+
+  const dur = (e - s).toFixed(3);
+  await new Promise((resolve, reject) => {
+    execFile(
+      'ffmpeg',
+      ['-y', '-ss', s.toFixed(3), '-i', srcPath, '-t', dur, '-c', 'copy', '-movflags', '+faststart', dlg.filePath],
+      { timeout: 120000 },
+      (err) => (err ? reject(err) : resolve())
+    );
+  }).catch(() => new Promise((resolve, reject) => {
+    execFile(
+      'ffmpeg',
+      ['-y', '-ss', s.toFixed(3), '-i', srcPath, '-t', dur, '-c:v', 'libx264', '-preset', 'veryfast', '-c:a', 'aac', '-movflags', '+faststart', dlg.filePath],
+      { timeout: 180000 },
+      (err2) => (err2 ? reject(err2) : resolve())
+    );
+  }));
+  return { ok: true, path: dlg.filePath };
+});
+
+ipcMain.handle('mmt-agent:lan-creative-request', async (_e, { url, method = 'GET', headers = {}, body } = {}) => {
+  const check = agentPhase4.validateLanDesktopEndpoint(url);
+  if (!check.ok) return { ok: false, status: 0, error: check.reason };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 60000);
+  try {
+    const cleanMethod = String(method || 'GET').toUpperCase();
+    const fetchOpts = {
+      method: cleanMethod,
+      headers: headers && typeof headers === 'object' ? headers : {},
+      redirect: 'manual',
+      signal: ctrl.signal,
+    };
+    if (body !== undefined && cleanMethod !== 'GET' && cleanMethod !== 'HEAD') {
+      fetchOpts.body = typeof body === 'string' ? body : JSON.stringify(body);
+    }
+    const resp = await net.fetch(check.url, fetchOpts);
+    const ab = await resp.arrayBuffer();
+    if (ab.byteLength > 32 * 1024 * 1024) {
+      return { ok: false, status: resp.status, error: '响应体积超过 32 MiB 上限' };
+    }
+    const buf = Buffer.from(ab);
+    const mime = String(resp.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim();
+    const isBinary = mime.startsWith('image/') || mime.startsWith('audio/') || mime.startsWith('video/');
+    return {
+      ok: resp.ok,
+      status: resp.status,
+      mime,
+      b64: isBinary ? buf.toString('base64') : undefined,
+      text: isBinary ? undefined : buf.toString('utf8'),
+      error: resp.ok ? undefined : `HTTP ${resp.status}`,
+    };
+  } catch (err) {
+    return { ok: false, status: 0, error: String((err && err.message) || err) };
+  } finally {
+    clearTimeout(timer);
+  }
+});
+
+ipcMain.handle('mmt-agent:save-media-file', async (_e, { dataUrl, filename } = {}) => {
+  const m = String(dataUrl || '').match(/^data:(audio|video)\/(wav|mpeg|mp3|ogg|mp4|webm)(?:;[^;,]*)*;base64,([A-Za-z0-9+/=]+)$/i);
+  if (!m) return { ok: false, error: '无效的音视频 base64 数据' };
+  const buf = Buffer.from(m[3], 'base64');
+  if (buf.length > 32 * 1024 * 1024) return { ok: false, error: '媒体体积超过 32 MiB 上限' };
+  const ext = m[2].toLowerCase() === 'mpeg' ? 'mp3' : m[2].toLowerCase();
+  const safeName = String(filename || `momotalk_${Date.now()}.${ext}`).replace(/[\\/:*?"<>|]/g, '_');
+  let baseDir = '';
+  try {
+    baseDir = app.getPath(m[1].toLowerCase() === 'audio' ? 'music' : 'videos');
+  } catch {
+    baseDir = app.getPath('desktop');
+  }
+  const targetWin = BrowserWindow.getFocusedWindow() || null;
+  const dlg = await dialog.showSaveDialog(targetWin, {
+    title: m[1].toLowerCase() === 'audio' ? '保存生成音乐至系统目录' : '保存生成短视频至系统目录',
+    defaultPath: path.join(baseDir, safeName),
+  });
+  if (dlg.canceled || !dlg.filePath) return { ok: false, canceled: true, error: '已取消保存' };
+  fs.writeFileSync(dlg.filePath, buf);
+  return { ok: true, path: dlg.filePath };
+});
+
+// ── Phase 5: Desktop OpenClaw Companion & Direct Official WeChat iLink Bot ──
+async function weixinSafeEncrypt(plain) {
+  try {
+    if (!safeStorage || !(await safeAvail())) return '';
+    const buf = safeStorage.encryptStringAsync
+      ? await safeStorage.encryptStringAsync(String(plain))
+      : safeStorage.encryptString(String(plain));
+    return buf ? buf.toString('base64') : '';
+  } catch {
+    return '';
+  }
+}
+
+async function weixinSafeDecrypt(b64) {
+  try {
+    if (!safeStorage || !(await safeAvail())) return '';
+    const out = safeStorage.decryptStringAsync
+      ? await safeStorage.decryptStringAsync(Buffer.from(String(b64), 'base64'))
+      : safeStorage.decryptString(Buffer.from(String(b64), 'base64'));
+    if (typeof out === 'string') return out;
+    if (out && out.result != null) return String(out.result);
+    return String(out || '');
+  } catch {
+    return '';
+  }
+}
+
+function broadcastWeixinEvent(ev) {
+  try {
+    const wins = BrowserWindow && typeof BrowserWindow.getAllWindows === 'function'
+      ? BrowserWindow.getAllWindows()
+      : [];
+    for (const w of wins) {
+      if (w && !w.isDestroyed() && w.webContents) {
+        w.webContents.send('mmt-weixin:event', ev);
+      }
+    }
+  } catch {}
+}
+
+const desktopWeixinService = openclawDesktop.createDesktopWeixinIlinkService({
+  stateFile: path.join(app.getPath('userData'), 'weixin-ilink-state.json'),
+  encryptFn: weixinSafeEncrypt,
+  decryptFn: weixinSafeDecrypt,
+  emitEvent: broadcastWeixinEvent,
+  fetchFn: (...args) => net.fetch(...args),
+});
+let activeOpenClawInstall = null;
+
+ipcMain.handle('mmt-weixin:status', async () => desktopWeixinService.getStatus());
+ipcMain.handle('mmt-weixin:inspect-openclaw', async () => openclawDesktop.inspectOpenClawEnv((...args) => net.fetch(...args)));
+ipcMain.handle('mmt-weixin:run-openclaw-install', async (_e, opts = {}) => {
+  if (activeOpenClawInstall) {
+    try { activeOpenClawInstall.cancel(); } catch {}
+    activeOpenClawInstall = null;
+  }
+  activeOpenClawInstall = openclawDesktop.runOfficialWeixinInstall({
+    autoInstallOpenClaw: Boolean(opts && opts.autoInstallOpenClaw),
+    useChinaRegistry: !opts || opts.useChinaRegistry !== false,
+    onLog: (chunk, stream) => broadcastWeixinEvent({ type: 'install_log', chunk, stream }),
+    onQrUrl: (qrUrl) => broadcastWeixinEvent({ type: 'install_qr', qrUrl }),
+    onDone: (result) => {
+      activeOpenClawInstall = null;
+      broadcastWeixinEvent({ type: 'install_done', result });
+    },
+  });
+  return { ok: true, started: true };
+});
+ipcMain.handle('mmt-weixin:cancel-install', async () => {
+  if (activeOpenClawInstall) {
+    try { activeOpenClawInstall.cancel(); } catch {}
+    activeOpenClawInstall = null;
+  }
+  return { ok: true };
+});
+ipcMain.handle('mmt-weixin:sync-workspace', async (_e, opts = {}) => {
+  try {
+    return openclawDesktop.syncWorkspaceFiles(opts || {});
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) };
+  }
+});
+ipcMain.handle('mmt-weixin:start-direct-qr', async (_e, opts = {}) => desktopWeixinService.startQrLogin(opts || {}));
+ipcMain.handle('mmt-weixin:poll-direct-qr', async (_e, opts = {}) => {
+  const res = await desktopWeixinService.pollQrStatus(opts || {});
+  if (res && res.ok && res.status === 'confirmed') {
+    await desktopWeixinService.startPolling();
+  }
+  return res;
+});
+ipcMain.handle('mmt-weixin:connect-direct', async () => {
+  const res = await desktopWeixinService.startPolling();
+  return { ...res, status: await desktopWeixinService.getStatus() };
+});
+ipcMain.handle('mmt-weixin:disconnect', async (_e, opts = {}) => desktopWeixinService.disconnect(opts || {}));
+ipcMain.handle('mmt-weixin:unbind-owner', async () => desktopWeixinService.unbindOwner());
+ipcMain.handle('mmt-weixin:send-reply', async (_e, opts = {}) => desktopWeixinService.sendTextReply(opts || {}));
+
 app.setName('MomoTalk');
 if (IS_WIN && typeof app.setAppUserModelId === 'function') {
   app.setAppUserModelId('io.github.zakosensei.momotalk');
@@ -2045,7 +2667,11 @@ if (GOT_LOCK) {
   });
 }
 
-app.on('before-quit', () => { stopStaticServer(); });
+app.on('before-quit', () => {
+  try { desktopWeixinService.stopPolling(); } catch {}
+  try { if (activeOpenClawInstall) activeOpenClawInstall.cancel(); } catch {}
+  stopStaticServer();
+});
 app.on('window-all-closed', () => app.quit());
 
 module.exports = {

@@ -48,6 +48,12 @@ if (fs.existsSync(path.join(ROOT, 'www', 'cafe'))) {
 }
 if (INCLUDE_CORE) {
   copyDir(path.join(ROOT, 'core'), path.join(OUT, 'core'));
+} else {
+  for (const cf of ['agent-catalog.js', 'agent-tools.js', 'agent-router.js', 'agent-phase2.js', 'agent-mcp.js', 'agent-phase3.js', 'agent-media-index.js', 'agent-media-synth.js', 'agent-phase4.js', 'agent-react-loop.js', 'weixin-ilink.js', 'agent-openclaw.js']) {
+    if (fs.existsSync(path.join(ROOT, 'core', cf))) {
+      copyFile(path.join('core', cf), path.join('core', cf));
+    }
+  }
 }
 for (const f of EXTENSION_FILES) {
   copyFile(f, path.join('ext', f));
@@ -73,7 +79,7 @@ if (!rawHtml.includes(headTarget) || !rawHtml.includes(bodyTarget)) {
 const fjWebBrand = createFjBrand('.', `v${version} Web`);
 const webSecurityMeta =
   '<meta name="referrer" content="no-referrer">' +
-  '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\' \'wasm-unsafe-eval\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data: blob: https: http:; media-src \'self\' data: blob:; connect-src \'self\' data: blob: https: http:; frame-src \'self\'; worker-src \'self\' blob:; object-src \'none\'; base-uri \'self\'">';
+  '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\' \'wasm-unsafe-eval\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data: blob: https: http:; media-src \'self\' data: blob:; connect-src \'self\' data: blob: https: http:; frame-src \'self\' blob: data:; worker-src \'self\' blob:; object-src \'none\'; base-uri \'self\'">';
 const headSnippet =
   webSecurityMeta +
   '<style id="mmt-web-preboot">html,body{margin:0;padding:0;background:#fff}html.mmt-dark,html.mmt-dark body{background:#121214}html.mmt-booting .app-container{opacity:0!important;visibility:hidden!important}</style>' +
@@ -81,7 +87,7 @@ const headSnippet =
   '<script src="./web/web-bridge.js"></script><script src="./ext/mmt-locale.js"></script>';
 
 const bodySnippet =
-  '<script src="./ext/voice-extension.js"></script><script src="./ext/ai-extension.js"></script><script src="./ext/mmt-features.js"></script><script src="./ext/cafe-extension.js"></script><script src="./ext/wallpaper-extension.js"></script><script src="./web/web-post.js"></script>';
+  '<script src="./core/agent-catalog.js"></script><script src="./core/agent-tools.js"></script><script src="./core/agent-router.js"></script><script src="./core/agent-phase2.js"></script><script src="./core/agent-mcp.js"></script><script src="./core/agent-phase3.js"></script><script src="./core/agent-media-index.js"></script><script src="./core/agent-media-synth.js"></script><script src="./core/agent-phase4.js"></script><script src="./core/agent-react-loop.js"></script><script src="./core/weixin-ilink.js"></script><script src="./core/agent-openclaw.js"></script><script src="./ext/voice-extension.js"></script><script src="./ext/ai-extension.js"></script><script src="./ext/mmt-features.js"></script><script src="./ext/cafe-extension.js"></script><script src="./ext/wallpaper-extension.js"></script><script src="./ext/agent-extension.js"></script><script src="./ext/agent-phase2-extension.js"></script><script src="./ext/agent-phase3-extension.js"></script><script src="./ext/agent-phase4-extension.js"></script><script src="./ext/weixin-agent-extension.js"></script><script src="./web/web-post.js"></script>';
 
 const outHtml = rawHtml
   .replace(headTarget, () => headTarget + '\n' + headSnippet)

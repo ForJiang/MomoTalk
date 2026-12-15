@@ -634,46 +634,47 @@
 
   // ── Demo 模式(开关):上游网页版编辑体验——手动扮演师生双方 + 回复框/旁白/播放 ──
   // 切换全程静默(不跳页面、不弹选择器):后台加示例学生与种子对话,只切徽章显隐
-  // 示例学生未花:开启时若无则添加;关闭时保留学生与聊天(避免误删用户在体验中写的内容)
+  // 默认展示学生阿洛娜:开启时若无则添加;关闭时保留学生与聊天(避免误删用户在体验中写的内容)
   const DEMO_LS = 'mmt_demo_mode_v1';
-  const DEMO_STUDENT_CN = '圣园未花';
+  const DEMO_STUDENT_CN = '阿洛娜';
+  const DEMO_FALLBACK_CN = '圣园未花';
   const DEMO_LABELS = {
     'zh-CN': {
-      seed1: '未花，今天也超级可爱呢。',
-      seed2: '诶嘿嘿☆ 那是当然的！不愧是未花大人！',
+      seed1: '阿洛娜，今天也辛苦你帮忙整理日程啦。',
+      seed2: '嘿嘿，能帮上老师的忙阿洛娜最开心了！草莓牛奶也已经冰好啦～',
       replyTitle: '回复',
-      replyOpts: ['周末一起去逛街吧。', '下次再说吧。'],
-      seed3: '锵锵～☆ 已经决定和老师逛街了！输入框直接打字，或点上方「播放」看动画哦～',
+      replyOpts: ['先去处理联邦学生会的文件吧。', '一起喝杯草莓牛奶休息一下。'],
+      seed3: '收到啦老师！可以直接发消息对话，或者输入 /菜单 查看 MomoTalk Agent 与微信指令哦～',
       onToast: 'Demo 模式已开启（无 AI，可手动扮演师生双方，支持回复框/旁白/播放）',
       offToast: '已退出 Demo 模式（示例学生与聊天记录已保留，可长按联系人删除）',
       errToast: 'Demo 模式切换失败: ',
     },
     'zh-TW': {
-      seed1: '未花，今天也超級可愛呢。',
-      seed2: '欸嘿嘿☆ 那是當然的！不愧是未花大人！',
+      seed1: '阿洛娜，今天也辛苦妳幫忙整理日程啦。',
+      seed2: '嘿嘿，能幫上老師的忙阿洛娜最開心了！草莓牛奶也已經冰好啦～',
       replyTitle: '回覆',
-      replyOpts: ['週末一起去逛街吧。', '下次再說吧。'],
-      seed3: '鏘鏘～☆ 已經決定和老師逛街了！輸入框直接打字，或點上方「播放」看動畫哦～',
+      replyOpts: ['先去處理聯邦學生會的文件吧。', '一起喝杯草莓牛奶休息一下。'],
+      seed3: '收到啦老師！可以直接發訊息對話，或輸入 /菜单 查看 MomoTalk Agent 與微信指令喔～',
       onToast: 'Demo 模式已開啟（無 AI，可手動扮演師生雙方，支援回覆框/旁白/播放）',
       offToast: '已退出 Demo 模式（範例學生與聊天紀錄已保留，可長按聯絡人刪除）',
       errToast: 'Demo 模式切換失敗: ',
     },
     en: {
-      seed1: 'Mika, you look super cute today too.',
-      seed2: 'Ehehe☆ Of course! That’s Lady Mika for you!',
+      seed1: 'Thanks for organizing today’s schedule, Arona.',
+      seed2: 'Hehe, helping Sensei always makes Arona happiest! Strawberry milk is chilled and ready~',
       replyTitle: 'Reply',
-      replyOpts: ['Let’s go shopping together this weekend.', 'Maybe next time.'],
-      seed3: 'Ta-da~☆ Shopping date with Sensei confirmed! Type below or tap Play at the top for playback!',
+      replyOpts: ['Let’s review the Schale paperwork first.', 'Let’s take a strawberry milk break.'],
+      seed3: 'Roger, Sensei! Type below to chat, or send /菜单 to open the MomoTalk Agent command menu~',
       onToast: 'Demo Mode enabled (no AI — roleplay both Sensei & Student manually)',
       offToast: 'Exited Demo Mode (sample student and chat history kept)',
       errToast: 'Failed to toggle Demo Mode: ',
     },
     ja: {
-      seed1: 'ミカ、今日もすごく可愛いね。',
-      seed2: 'えへへ☆ 当然だよ！さすがミカ様って感じ！',
+      seed1: 'アロナ、今日もスケジュール整理ありがとうね。',
+      seed2: 'えへへ、先生のお手伝いができてアロナも嬉しいです！いちごミルクも冷やしておきましたよ～',
       replyTitle: '返信',
-      replyOpts: ['今度の週末、一緒に買い物に行こう。', 'また今度にしよう。'],
-      seed3: 'じゃじゃーん～☆ 先生とのお出かけ決定！入力欄から送信したり、上の再生ボタンで再生できるよ～',
+      replyOpts: ['まずはシャーレの書類から片付けよう。', 'いちごミルクを飲んで少し休憩しよう。'],
+      seed3: '了解です、先生！そのままメッセージを送るか、/菜单 で Agent コマンド一覧を見られますよ～',
       onToast: 'Demo モードを有効にしました（AI なし・先生と生徒を手動で演じられます）',
       offToast: 'Demo モードを終了しました（サンプル生徒と履歴は保持されます）',
       errToast: 'Demo モード切替に失敗しました: ',
@@ -681,13 +682,24 @@
   };
   function demoStudentId() {
     try {
-      return Object.keys(libraryById).find((id) => {
+      const ids = Object.keys(libraryById);
+      const isArona = (id) => {
         const s = libraryById[id] || {};
         if (s.skinName) return false;
         const cnFull = (((s.familyName && s.familyName.cn) || '') + ((s.givenName && s.givenName.cn) || '')).replace(/\s+/g, '');
-        if (cnFull === DEMO_STUDENT_CN) return true;
+        if (cnFull === DEMO_STUDENT_CN || cnFull === '阿罗娜') return true;
         const dn = String(s.displayName || '').replace(/\s+/g, '');
-        return dn === DEMO_STUDENT_CN || dn === '聖園彌香' || dn === '聖園未花' || dn === 'MisonoMika' || dn === '聖園ミカ';
+        return dn === DEMO_STUDENT_CN || dn === '阿罗娜' || dn === '彩奈' || dn === 'Arona' || dn === 'アロナ';
+      };
+      const aronaId = ids.find(isArona);
+      if (aronaId) return aronaId;
+      return ids.find((id) => {
+        const s = libraryById[id] || {};
+        if (s.skinName) return false;
+        const cnFull = (((s.familyName && s.familyName.cn) || '') + ((s.givenName && s.givenName.cn) || '')).replace(/\s+/g, '');
+        if (cnFull === DEMO_FALLBACK_CN) return true;
+        const dn = String(s.displayName || '').replace(/\s+/g, '');
+        return dn === DEMO_FALLBACK_CN || dn === '聖園彌香' || dn === '聖園未花' || dn === 'MisonoMika' || dn === '聖園ミカ';
       }) || null;
     } catch { return null; }
   }
@@ -760,6 +772,12 @@
     'mmt_cafe_model_bind_v1',
     'mmt_cafe_guide_dismissed_v1',
     'mmt_wallpaper_cfg_v1',
+    'mmt_agent_cfg_v1',
+    'mmt_agent_pctf_v1',
+    'mmt_agent_mcp_servers_v1',
+    'mmt_media_index_v1',
+    'mmt_video_index_v1',
+    'mmt_weixin_cfg_v1',
   ];
 
   function patchDesktopImportData() {

@@ -30,6 +30,28 @@
       'mmt-wechat-qr-overlay',
       'mmt-myavatar-overlay',
       'mmt-clear-overlay',
+      'mmt-toolbox-overlay',
+      'mmt-quickchat-overlay',
+      'mmt-modelhub-overlay',
+      'mmt-codecanvas-overlay',
+      'mmt-pctf-overlay',
+      'mmt-tool-writing_aid',
+      'mmt-tool-translate',
+      'mmt-tool-scam_detector',
+      'mmt-dictation-overlay',
+      'mmt-voicecall-overlay',
+      'mmt-camera-overlay',
+      'mmt-ttsreader-overlay',
+      'mmt-smartagent-overlay',
+      'mmt-upscale-overlay',
+      'mmt-rembg-overlay',
+      'mmt-eraser-overlay',
+      'mmt-mediasearch-overlay',
+      'mmt-videomoment-overlay',
+      'mmt-imggen-overlay',
+      'mmt-musicgen-overlay',
+      'mmt-videogen-overlay',
+      'mmt-weixin-overlay',
     ];
     for (const id of removeIds) {
       const el = document.getElementById(id);
@@ -87,6 +109,12 @@
     'mmt_cafe_remote_url_v1',
     'mmt_cafe_guide_dismissed_v1',
     'mmt_wallpaper_cfg_v1',
+    'mmt_agent_cfg_v1',
+    'mmt_agent_pctf_v1',
+    'mmt_agent_mcp_servers_v1',
+    'mmt_media_index_v1',
+    'mmt_video_index_v1',
+    'mmt_weixin_cfg_v1',
   ];
   function isSafeCafeRemoteUrl(raw) {
     const clean = String(raw || '').trim();

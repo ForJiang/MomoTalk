@@ -282,6 +282,7 @@
                         </button>
                         <div class="custom-student-fields">
                             <input type="text" class="form-input" id="custom-student-name" maxlength="20" autocomplete="off">
+                            <textarea class="form-input" id="custom-student-persona" rows="3" maxlength="2000" autocomplete="off" placeholder="人设描述（性格、口癖、身份背景，留空则使用默认人设）" style="margin-top:8px;resize:vertical;min-height:64px;line-height:1.5;font-family:inherit;"></textarea>
                             <div class="custom-id-row">
                                 <span class="custom-id-label" id="custom-id-label"></span>
                                 <span class="custom-id-value" id="custom-student-id"></span>
@@ -1469,7 +1470,8 @@ function normalizeCustomStudents(raw) {
         out.push({
             id: id,
             name: name,
-            avatar: pickString(item.avatar)
+            avatar: pickString(item.avatar),
+            persona: pickString(item.persona).slice(0, 2000)
         });
     });
     return out;
@@ -1505,7 +1507,7 @@ function customStudentToLibraryItem(rec) {
         displayName: name,
         shortName: name,
         avatar: rec.avatar || fallbackAvatar(name),
-        introduction: '',
+        introduction: rec.persona || '',
         familyName: {},
         givenName: {},
         gallery: [],
@@ -1582,21 +1584,35 @@ function addCustomStudent() {
         return;
     }
     const nameInput = document.getElementById('custom-student-name');
+    const personaInput = document.getElementById('custom-student-persona');
     const name = (nameInput && nameInput.value || '').trim();
+    const persona = (personaInput && personaInput.value || '').trim().slice(0, 2000);
     if (!name) {
         showToast(T('customStudentNameRequired', null, '请输入学生姓名'));
         return;
     }
     const id = nextCustomStudentId();
-    const rec = { id: id, name: name, avatar: pendingCustomAvatar || '' };
+    const rec = { id: id, name: name, avatar: pendingCustomAvatar || '', persona: persona };
     customStudents.push(rec);
     if (!saveCustomStudents()) {
         customStudents.pop();
         return;
     }
+    if (persona) {
+        if (window.mmtAi && typeof window.mmtAi.setCustomPersona === 'function') {
+            window.mmtAi.setCustomPersona(id, persona);
+        } else {
+            try {
+                const map = JSON.parse(localStorage.getItem('mmt_ai_persona_v1') || '{}');
+                map[String(id)] = persona;
+                localStorage.setItem('mmt_ai_persona_v1', JSON.stringify(map));
+            } catch {}
+        }
+    }
     mergeCustomStudentsIntoLibrary();
     addStudentToMyList(id);
     if (nameInput) nameInput.value = '';
+    if (personaInput) personaInput.value = '';
     resetCustomAvatarPreview();
     renderContactList();
     renderCustomStudentsUI();
@@ -1637,7 +1653,7 @@ function renderCustomStudentsUI() {
                          data-fallback="${escapeHtml(fallbackAvatar(rec.name))}" referrerpolicy="no-referrer" alt="">
                     <div class="custom-student-info">
                         <div class="custom-student-name">${escapeHtml(rec.name)}</div>
-                        <div class="custom-student-code">#${rec.id}</div>
+                        <div class="custom-student-code">#${rec.id}${rec.persona ? ' · ' + escapeHtml(rec.persona.slice(0, 28)) + (rec.persona.length > 28 ? '…' : '') : ''}</div>
                     </div>
                     <button type="button" class="box-edit-op danger" data-delete-custom="${rec.id}">${escapeHtml(T('itemDelete', null, '删除'))}</button>
                 </div>`;

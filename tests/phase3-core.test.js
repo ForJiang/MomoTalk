@@ -15,7 +15,12 @@ const ollamaCatalog = require('../core/ollama-catalog');
 const brandManifest = require('../core/brand-manifest');
 
 test('Phase 3.1: pure core/ modules work with zero Electron stubs & memoize async/sync pack scans (>20x warm speedup)', async () => {
-  assert.equal(brandManifest.EXTENSION_FILES.length, 6);
+  assert.equal(brandManifest.EXTENSION_FILES.length, 11);
+  assert.equal(brandManifest.EXTENSION_FILES.includes('agent-extension.js'), true);
+  assert.equal(brandManifest.EXTENSION_FILES.includes('agent-phase2-extension.js'), true);
+  assert.equal(brandManifest.EXTENSION_FILES.includes('agent-phase3-extension.js'), true);
+  assert.equal(brandManifest.EXTENSION_FILES.includes('agent-phase4-extension.js'), true);
+  assert.equal(brandManifest.EXTENSION_FILES.includes('weixin-agent-extension.js'), true);
   assert.equal(brandManifest.MIME_TYPES['.avif'], 'image/avif');
   assert.equal(brandManifest.MIME_TYPES['.glb'], 'model/gltf-binary');
   assert.equal(ollamaCatalog.resolveOllamaMirrorTarget('qwen2.5:7b', true).viaMirror, true);

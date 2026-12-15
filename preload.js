@@ -70,3 +70,67 @@ contextBridge.exposeInMainWorld('mmtCafe', {
   setDismissedGuide: (flag) => ipcRenderer.invoke('mmt-cafe:set-dismissed-guide', !!flag),
   setLayoutMode: (mode) => ipcRenderer.invoke('mmt-cafe:set-layout-mode', String(mode || 'chat')),
 });
+
+contextBridge.exposeInMainWorld('mmtLocalAI', {
+  capabilities: () => ipcRenderer.invoke('mmt-localai:capabilities'),
+  listInstalled: () => ipcRenderer.invoke('mmt-localai:list-installed'),
+  activeSlot: () => ipcRenderer.invoke('mmt-localai:active-slot'),
+  load: (modelId) => ipcRenderer.invoke('mmt-localai:load', { modelId }),
+  unload: () => ipcRenderer.invoke('mmt-localai:unload'),
+  acquireCreativeSlot: (opts) => ipcRenderer.invoke('mmt-localai:acquire-creative-slot', opts || {}),
+  releaseCreativeSlot: () => ipcRenderer.invoke('mmt-localai:release-creative-slot'),
+  importGguf: () => ipcRenderer.invoke('mmt-localai:import-gguf'),
+  download: (opts) => ipcRenderer.invoke('mmt-localai:download', opts || {}),
+  cancelDownload: (modelId) => ipcRenderer.invoke('mmt-localai:cancel-download', { modelId }),
+  deleteModel: (modelId) => ipcRenderer.invoke('mmt-localai:delete-model', { modelId }),
+  chat: (opts) => ipcRenderer.invoke('mmt-localai:chat', opts || {}),
+  onEvent: (cb) => {
+    if (typeof cb !== 'function') return () => {};
+    const fn = (_e, data) => { try { cb(data); } catch {} };
+    ipcRenderer.on('mmt-localai:event', fn);
+    return () => ipcRenderer.removeListener('mmt-localai:event', fn);
+  },
+});
+
+contextBridge.exposeInMainWorld('mmtAgent', {
+  fetchPublicUrl: (url) => ipcRenderer.invoke('mmt-agent:fetch-public-url', { url }),
+  mcpRequest: (opts) => ipcRenderer.invoke('mmt-agent:mcp-request', opts || {}),
+  runDeviceTool: (opts) => ipcRenderer.invoke('mmt-agent:device-tool', opts || {}),
+  speechStatus: () => ipcRenderer.invoke('mmt-agent:speech-status'),
+  setVoiceCallMode: () => Promise.resolve({ ok: true }),
+  saveImageToGallery: (opts) => ipcRenderer.invoke('mmt-agent:save-image-gallery', opts || {}),
+  resolveFilePath: (file) => {
+    try {
+      const { webUtils } = require('electron');
+      if (webUtils && typeof webUtils.getPathForFile === 'function' && file) {
+        return webUtils.getPathForFile(file);
+      }
+      return (file && file.path) || '';
+    } catch {
+      return (file && file.path) || '';
+    }
+  },
+  trimAndExportVideo: (opts) => ipcRenderer.invoke('mmt-agent:trim-export-video', opts || {}),
+  lanCreativeRequest: (opts) => ipcRenderer.invoke('mmt-agent:lan-creative-request', opts || {}),
+  saveMediaFile: (opts) => ipcRenderer.invoke('mmt-agent:save-media-file', opts || {}),
+});
+
+contextBridge.exposeInMainWorld('mmtWeixin', {
+  status: () => ipcRenderer.invoke('mmt-weixin:status'),
+  inspectOpenClaw: () => ipcRenderer.invoke('mmt-weixin:inspect-openclaw'),
+  runOpenClawInstall: (opts) => ipcRenderer.invoke('mmt-weixin:run-openclaw-install', opts || {}),
+  cancelInstall: () => ipcRenderer.invoke('mmt-weixin:cancel-install'),
+  syncWorkspace: (opts) => ipcRenderer.invoke('mmt-weixin:sync-workspace', opts || {}),
+  startDirectQr: (opts) => ipcRenderer.invoke('mmt-weixin:start-direct-qr', opts || {}),
+  pollDirectQr: (opts) => ipcRenderer.invoke('mmt-weixin:poll-direct-qr', opts || {}),
+  connectDirect: () => ipcRenderer.invoke('mmt-weixin:connect-direct'),
+  disconnect: (opts) => ipcRenderer.invoke('mmt-weixin:disconnect', opts || {}),
+  unbindOwner: () => ipcRenderer.invoke('mmt-weixin:unbind-owner'),
+  sendReply: (opts) => ipcRenderer.invoke('mmt-weixin:send-reply', opts || {}),
+  onEvent: (cb) => {
+    if (typeof cb !== 'function') return () => {};
+    const fn = (_e, data) => { try { cb(data); } catch {} };
+    ipcRenderer.on('mmt-weixin:event', fn);
+    return () => ipcRenderer.removeListener('mmt-weixin:event', fn);
+  },
+});

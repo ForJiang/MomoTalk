@@ -7,6 +7,11 @@ const EXTENSION_FILES = Object.freeze([
   'mmt-features.js',
   'cafe-extension.js',
   'wallpaper-extension.js',
+  'agent-extension.js',
+  'agent-phase2-extension.js',
+  'agent-phase3-extension.js',
+  'agent-phase4-extension.js',
+  'weixin-agent-extension.js',
 ]);
 
 const FJ_ASSETS = Object.freeze({
@@ -16,6 +21,7 @@ const FJ_ASSETS = Object.freeze({
   '/__fj/shiroya-wechat.jpg': { rel: ['build', 'contributors', 'shiroya', 'wechat-qr.jpg'], mime: 'image/jpeg' },
   '/__fj/shiroya-donate-alipay.jpg': { rel: ['build', 'contributors', 'shiroya', 'donate-alipay.jpg'], mime: 'image/jpeg' },
   '/__fj/shiroya-donate-wechat.png': { rel: ['build', 'contributors', 'shiroya', 'donate-wechat.png'], mime: 'image/png' },
+  '/__fj/weixin-clawbot-guide.jpg': { rel: ['build', 'weixin-clawbot-guide.jpg'], mime: 'image/jpeg' },
 });
 
 const MIME_TYPES = Object.freeze({
@@ -44,6 +50,7 @@ const MIME_TYPES = Object.freeze({
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
   '.bin': 'application/octet-stream',
+  '.gguf': 'application/octet-stream',
   '.wasm': 'application/wasm',
 });
 
@@ -52,6 +59,7 @@ function createFjBrand(assetPrefix, versionLabel) {
   return {
     name: 'ForJiang',
     avatar: pfx + '/__fj/avatar.jpg',
+    weixinClawBotGuide: pfx + '/__fj/weixin-clawbot-guide.jpg',
     url: 'https://forjiang.github.io',
     version: String(versionLabel || ''),
     contact: {
