@@ -1482,6 +1482,38 @@ async function fetchLocalOllamaTags(origin, timeoutMs = 2500) {
   }
 }
 
+function scanLocalOllamaManifests() {
+  const out = new Set();
+  try {
+    const modelsRoot = process.env.OLLAMA_MODELS || path.join(require('os').homedir(), '.ollama', 'models');
+    const manifestsDir = path.join(modelsRoot, 'manifests');
+    if (!fs.existsSync(manifestsDir)) return [];
+    const registries = fs.readdirSync(manifestsDir, { withFileTypes: true }).filter((d) => d.isDirectory());
+    for (const reg of registries) {
+      const regPath = path.join(manifestsDir, reg.name);
+      const namespaces = fs.readdirSync(regPath, { withFileTypes: true }).filter((d) => d.isDirectory());
+      for (const ns of namespaces) {
+        const nsPath = path.join(regPath, ns.name);
+        const repos = fs.readdirSync(nsPath, { withFileTypes: true }).filter((d) => d.isDirectory());
+        for (const repo of repos) {
+          const repoPath = path.join(nsPath, repo.name);
+          const tags = fs.readdirSync(repoPath, { withFileTypes: true }).filter((f) => f.isFile());
+          for (const tag of tags) {
+            if (reg.name === 'registry.ollama.ai' && ns.name === 'library') {
+              out.add(`${repo.name}:${tag.name}`);
+            } else if (reg.name === 'registry.ollama.ai') {
+              out.add(`${ns.name}/${repo.name}:${tag.name}`);
+            } else {
+              out.add(`${reg.name}/${ns.name}/${repo.name}:${tag.name}`);
+            }
+          }
+        }
+      }
+    }
+  } catch {}
+  return [...out];
+}
+
 async function inspectLocalOllama(baseUrl) {
   const origin = resolveLocalOllamaOrigin(baseUrl);
   const platform = IS_MAC ? 'mac' : (IS_WIN ? 'win' : process.platform);
@@ -1499,17 +1531,19 @@ async function inspectLocalOllama(baseUrl) {
       }
     } catch {}
   }
+  const diskModels = tagInfo.models.length ? [] : scanLocalOllamaManifests();
+  const mergedModels = [...new Set([...(tagInfo.models || []), ...diskModels])];
   return {
     platform,
     installCmd,
     installCmdCn: installCmd,
     installCmdOfficial,
-    installed: !!bin || tagInfo.reachable,
+    installed: !!bin || tagInfo.reachable || diskModels.length > 0,
     running: tagInfo.reachable,
     binPath: bin || '',
     origin,
     baseUrl: origin + '/v1',
-    models: tagInfo.models,
+    models: mergedModels,
   };
 }
 
@@ -1722,6 +1756,64 @@ ipcMain.handle('mmt-ollama:install-and-pull', async (e, { model, baseUrl, useChi
       : (models.find((m) => m === targetModel + ':latest' || m.startsWith(targetModel + ':')) || models[0] || activePullModel));
   emit('done', `已完成配置：${resolvedModel}`);
   return { ok: true, model: resolvedModel, pullModel: activePullModel, viaMirror: activeViaMirror, models, baseUrl: origin + '/v1' };
+});
+
+ipcMain.handle('mmt-ollama:start-and-run', async (e, { model, baseUrl } = {}) => {
+  const sender = e && e.sender;
+  const emit = (stage, text) => {
+    try { if (sender && !sender.isDestroyed()) sender.send('mmt-ollama:progress', { stage, text }); } catch {}
+  };
+  const targetModel = String(model || '').trim();
+  if (!targetModel) return { ok: false, error: '请先选择或填写要启动的模型名称' };
+  const origin = resolveLocalOllamaOrigin(baseUrl);
+  const bin = findOllamaBin();
+
+  let tagInfo = await fetchLocalOllamaTags(origin, 2000);
+  if (!tagInfo.reachable) {
+    if (!bin) {
+      return { ok: false, stage: 'serve', error: '未在本机找到 Ollama 可执行文件，请先安装 Ollama' };
+    }
+    emit('serve', '正在后台唤起 Ollama 服务…');
+    try { spawnHiddenBackground(bin, ['serve']); } catch {}
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 700));
+      tagInfo = await fetchLocalOllamaTags(origin, 1500);
+      if (tagInfo.reachable) break;
+    }
+  }
+  if (!tagInfo.reachable) {
+    return { ok: false, stage: 'serve', error: '无法启动本机 Ollama 服务，请手动运行 ollama serve 后重试' };
+  }
+
+  const matchedModel = tagInfo.models.includes(targetModel)
+    ? targetModel
+    : (tagInfo.models.find((m) => m === targetModel + ':latest' || m.startsWith(targetModel + ':')) || targetModel);
+
+  emit('run', `正在加载并启动本地模型：${matchedModel}…`);
+  try {
+    const r = await net.fetch(origin + '/api/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: matchedModel, prompt: '', keep_alive: '15m', stream: false }),
+      signal: AbortSignal.timeout(90000),
+    });
+    if (!r.ok) {
+      let detail = '';
+      try { detail = String((await r.json())?.error || ''); } catch {}
+      return { ok: false, stage: 'run', error: detail || `模型启动失败（HTTP ${r.status}）` };
+    }
+  } catch (err) {
+    return { ok: false, stage: 'run', error: String((err && err.message) || err) };
+  }
+
+  emit('done', `Ollama 已在后台运行并成功加载模型：${matchedModel}`);
+  return {
+    ok: true,
+    running: true,
+    model: matchedModel,
+    models: tagInfo.models,
+    baseUrl: origin + '/v1',
+  };
 });
 
 ipcMain.handle('mmt-voice:request', async (_e, { url, opts = {} }) => {

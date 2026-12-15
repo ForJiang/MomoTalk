@@ -1190,7 +1190,7 @@
         <div class="g-step"><span class="g-num">1</span><span><b>准备工作</b>：先在 MomoTalk 添加至少一名学生，并配置好可用的本地 Ollama / 端侧模型或云端 AI API。</span></div>
         <div class="g-step"><span class="g-num">2</span><span><b>触发二维码生成</b>：进入 <b>更多 → 微信 × OpenClaw 自主代理</b>（或聊天输入框 <code>✦</code> → 微信 / OpenClaw 自主代理）。选择<b>「极速直连微信」</b>点击<b>生成官方微信登录二维码</b>；或切换到<b>「完整 OpenClaw 托管」</b>一键运行内置命令 <code>npx -y @tencent-weixin/openclaw-weixin-cli@latest install</code>。</span></div>
         <div class="g-step"><span class="g-num">3</span><span><b>合适时机进行微信扫码（关键步骤）</b>：<b>请等待 MomoTalk 弹窗或命令行成功展示出登录二维码后</b>，再打开手机微信进入「微信 ClawBot」页面（如下图），点击底部<b>「开始扫一扫」</b>扫描屏幕上展示的二维码。<b>使用微信扫描展示的二维码，启用微信 ClawBot 插件后即可使用</b> OpenClaw 化的 MomoTalk。</span></div>
-        <div class="g-step"><span class="g-num">4</span><span><b>Agent 与微信指令菜单（聊天页与微信通用）</b>：连接微信时默认由<b>阿洛娜</b>值班；无论在桃信聊天页还是微信中直接发送以下指令，都会由 MomoTalk Agent 直接接管执行：<br>• <code>/菜单</code> — 查看全部可用快捷指令<br>• <code>/学生：“学生名字”</code> — 切换对话学生（若主页尚未添加会自动从学生库添加；找不到时会提示可自定义添加）<br>• <code>/自定义学生：“学生名”+“人设描述”</code> — 直接创建带人设的自定义学生并自动切换至其对话<br>• <code>/角色</code> — 查看已添加学生；<code>/draw</code>、<code>/music</code>、<code>/video</code>、<code>/translate</code>、<code>/write</code>、<code>/scam</code>、<code>/code</code> — 调用创作与实用工具；高危外部操作回复 <code>确认 #XXXX</code> 放行。</span></div>
+        <div class="g-step"><span class="g-num">4</span><span><b>中英双语 Agent 与微信指令菜单（聊天页与微信通用）</b>：连接微信时默认由<b>阿洛娜</b>值班；无论在桃信聊天页还是微信中发送以下中/英文指令，均直接由 MomoTalk Agent 接管执行：<br>• <code>/菜单</code> | <code>/menu</code> — 查看全部可用快捷指令<br>• <code>/学生：“学生名字”</code> | <code>/student:"Name"</code> — 切换对话学生（未添加时自动从学生库添加；找不到时提示可自定义添加）<br>• <code>/自定义学生：“学生名”+“人设描述”</code> | <code>/custom:"Name"+"Persona"</code> — 直接创建带人设的自定义学生并自动切换对话<br>• <code>/角色</code> | <code>/students</code> — 查看已添加学生；<code>/画图</code>|<code>/draw</code>、<code>/音乐</code>|<code>/music</code>、<code>/视频</code>|<code>/video</code>、<code>/翻译</code>|<code>/translate</code>、<code>/写作</code>|<code>/write</code>、<code>/防诈</code>|<code>/scam</code>、<code>/代码</code>|<code>/code</code>；<code>/状态</code>|<code>/status</code>；高危操作回复 <code>确认 #XXXX</code> | <code>confirm #XXXX</code> 放行。</span></div>
         <div class="g-img-box">
           <img src="${clawbotGuideImg}" alt="微信 ClawBot 扫码启用指引" loading="lazy">
           <div class="g-img-cap">图示：在屏幕出现二维码后，于微信 ClawBot 点击「开始扫一扫」，启用微信 ClawBot 插件后即可使用</div>
@@ -1225,7 +1225,7 @@
         <div class="g-title">微信 × OpenClaw 自主代理（微信 ClawBot 插件教學）</div>
         <div class="g-step"><span class="g-num">1</span><span>進入 <b>更多 → 微信 × OpenClaw 自主代理</b>，點選「生成官方微信登入二維碼」，或在「完整 OpenClaw 託管」執行內建指令 <code>npx -y @tencent-weixin/openclaw-weixin-cli@latest install</code>。</span></div>
         <div class="g-step"><span class="g-num">2</span><span><b>掃碼時機</b>：請<b>等待 MomoTalk 畫面或命令列展示出二維碼後</b>，再於手機微信「微信 ClawBot」點擊<b>「開始掃一掃」</b>掃描展示的二維碼，啟用微信 ClawBot 插件後即可使用 OpenClaw 化的 MomoTalk。</span></div>
-        <div class="g-step"><span class="g-num">3</span><span><b>Agent 指令選單（桃信與微信通用，預設由阿洛娜值班）</b>：<code>/菜单</code> 查看指令；<code>/学生：“學生名字”</code> 切換或自動新增學生；<code>/自定义学生：“學生名”+“人設描述”</code> 建立帶人設的自訂學生並自動進入對話。</span></div>
+        <div class="g-step"><span class="g-num">3</span><span><b>中英雙語 Agent 指令選單（預設由阿洛娜值班）</b>：<code>/菜单</code>|<code>/menu</code> 查看指令；<code>/学生：“學生名字”</code>|<code>/student:"Name"</code> 切換或自動新增學生；<code>/自定义学生：“學生名”+“人設描述”</code>|<code>/custom:"Name"+"Persona"</code> 建立帶人設的自訂學生並自動進入對話。</span></div>
         <div class="g-img-box">
           <img src="${clawbotGuideImg}" alt="微信 ClawBot 掃碼啟用指引" loading="lazy">
           <div class="g-img-cap">參考圖示：使用微信掃描展示的二維碼，啟用微信 ClawBot 插件後即可使用</div>
@@ -1252,7 +1252,7 @@
         <div class="g-title">WeChat × OpenClaw Autonomous Agent (WeChat ClawBot Setup)</div>
         <div class="g-step"><span class="g-num">1</span><span>Open <b>More → WeChat × OpenClaw Agent</b> and generate an official iLink login QR code, or run the built-in command <code>npx -y @tencent-weixin/openclaw-weixin-cli@latest install</code> under Managed OpenClaw.</span></div>
         <div class="g-step"><span class="g-num">2</span><span><b>When to Scan</b>: Wait until the QR code is displayed on screen, then open <b>WeChat ClawBot</b> on your phone (see illustration below), tap <b>Scan</b> to scan the displayed QR code, and enable the WeChat ClawBot plugin to start using OpenClaw-powered MomoTalk.</span></div>
-        <div class="g-step"><span class="g-num">3</span><span><b>Agent Command Menu (works in Chat &amp; WeChat, defaults to Arona)</b>: <code>/菜单</code> (or <code>/menu</code>) shows all commands; <code>/学生：“Name”</code> switches or auto-adds a student from the library; <code>/自定义学生：“Name”+“Persona”</code> creates a custom student with persona and opens chat automatically.</span></div>
+        <div class="g-step"><span class="g-num">3</span><span><b>Bilingual Agent Command Menu (Chat &amp; WeChat, defaults to Arona)</b>: <code>/menu</code> | <code>/菜单</code> shows all commands; <code>/student:"Name"</code> | <code>/学生：“名字”</code> switches or auto-adds a student; <code>/custom:"Name"+"Persona"</code> | <code>/自定义学生：“名”+“人设”</code> creates a custom student with persona &amp; switches chat; <code>/students</code>|<code>/角色</code>, <code>/draw</code>|<code>/画图</code>, <code>/music</code>|<code>/音乐</code>, <code>/video</code>|<code>/视频</code>, <code>/translate</code>|<code>/翻译</code>, <code>/write</code>|<code>/写作</code>, <code>/scam</code>|<code>/防诈</code>, <code>/code</code>|<code>/代码</code>, <code>/status</code>|<code>/状态</code>.</span></div>
         <div class="g-img-box">
           <img src="${clawbotGuideImg}" alt="WeChat ClawBot QR Scan Guide" loading="lazy">
           <div class="g-img-cap">Scan the displayed QR code in WeChat to enable the WeChat ClawBot plugin.</div>
@@ -1279,7 +1279,7 @@
         <div class="g-title">WeChat × OpenClaw 自律エージェント（微信 ClawBot 連携ガイド）</div>
         <div class="g-step"><span class="g-num">1</span><span><b>その他 → 微信 × OpenClaw</b> を開き、公式 QR コードを生成するか、内蔵コマンド <code>npx -y @tencent-weixin/openclaw-weixin-cli@latest install</code> を実行します。</span></div>
         <div class="g-step"><span class="g-num">2</span><span><b>スキャンのタイミング</b>：画面に QR コードが表示されたら、スマホ版 WeChat の「微信 ClawBot」画面から「開始掃一掃」でスキャンし、微信 ClawBot プラグインを有効化すると OpenClaw 化 MomoTalk を利用できます。</span></div>
-        <div class="g-step"><span class="g-num">3</span><span><b>Agent コマンドメニュー（チャット・WeChat 共通／既定はアロナ）</b>：<code>/菜单</code> で一覧表示、<code>/学生：“生徒名”</code> で切替・自動追加、<code>/自定义学生：“名前”+“性格設定”</code> でカスタム生徒作成＆自動切替。</span></div>
+        <div class="g-step"><span class="g-num">3</span><span><b>中英バイリンガル Agent コマンド（既定はアロナ）</b>：<code>/菜单</code>|<code>/menu</code> 一覧、<code>/学生：“生徒名”</code>|<code>/student:"Name"</code> 切替・自動追加、<code>/自定义学生：“名前”+“性格設定”</code>|<code>/custom:"Name"+"Persona"</code> カスタム生徒作成＆自動切替。</span></div>
         <div class="g-img-box">
           <img src="${clawbotGuideImg}" alt="微信 ClawBot スキャン手順" loading="lazy">
           <div class="g-img-cap">表示された QR コードを WeChat でスキャンし、ClawBot プラグインを有効化してください。</div>
@@ -1476,6 +1476,7 @@
       return {
         id: sid,
         studentId: Number.isFinite(stuId) ? stuId : null,
+        custom: !!(stu && stu.custom),
         name: stu ? stu.displayName : '',
         nameCn: stu ? cnNameOf(stu) : '',
         baseNameCn: stu ? baseCnNameOf(stu) : '',

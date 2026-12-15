@@ -12,6 +12,16 @@ const I18N = {
     title: 'Schale 3D 咖啡厅',
     starterBadge: '内置试用版',
     packBadge: '外置资源包',
+    unitStudents: '人',
+    unitItems: '件',
+    unitExclusive: '联动',
+    mountedPackFmt: '已挂载外置资源包：{dir}（{st} 名学生 / {fn} 件家具）',
+    catAll: '全部',
+    catSofaChair: '沙发/椅',
+    catTable: '桌/吧台',
+    catShelfDesk: '书架/展示',
+    catCarpetPool: '地毯/泳池',
+    catDecor: '装饰/摆件',
     modeBrowse: '观览互动',
     modeEdit: '装修布置',
     layoutCafe: '纯咖啡厅',
@@ -58,6 +68,16 @@ const I18N = {
     title: 'Schale 3D 咖啡廳',
     starterBadge: '內建試用版',
     packBadge: '外置資源包',
+    unitStudents: '人',
+    unitItems: '件',
+    unitExclusive: '聯動',
+    mountedPackFmt: '已掛載外置資源包：{dir}（{st} 名學生 / {fn} 件家具）',
+    catAll: '全部',
+    catSofaChair: '沙發/椅',
+    catTable: '桌/吧台',
+    catShelfDesk: '書架/展示',
+    catCarpetPool: '地毯/泳池',
+    catDecor: '裝飾/擺件',
     modeBrowse: '觀覽互動',
     modeEdit: '裝修佈置',
     layoutCafe: '純咖啡廳',
@@ -104,6 +124,16 @@ const I18N = {
     title: 'Schale 3D Cafe',
     starterBadge: 'Starter Pack',
     packBadge: 'External Pack',
+    unitStudents: ' students',
+    unitItems: ' items',
+    unitExclusive: ' scenes',
+    mountedPackFmt: 'External pack mounted: {dir} ({st} students / {fn} items)',
+    catAll: 'All',
+    catSofaChair: 'Sofas & Chairs',
+    catTable: 'Tables & Bars',
+    catShelfDesk: 'Shelves & Desks',
+    catCarpetPool: 'Rugs & Pools',
+    catDecor: 'Decor',
     modeBrowse: 'Interact',
     modeEdit: 'Decorate',
     layoutCafe: 'Cafe Only',
@@ -150,6 +180,16 @@ const I18N = {
     title: 'シャーレ 3D カフェ',
     starterBadge: '体験版',
     packBadge: '外部パック',
+    unitStudents: '名',
+    unitItems: '点',
+    unitExclusive: '連動',
+    mountedPackFmt: '外部パック読込済：{dir}（生徒 {st} 名 / 家具 {fn} 点）',
+    catAll: 'すべて',
+    catSofaChair: 'ソファ・椅子',
+    catTable: 'テーブル・バー',
+    catShelfDesk: '棚・デスク',
+    catCarpetPool: 'ラグ・プール',
+    catDecor: '装飾・小物',
     modeBrowse: '観覧・交流',
     modeEdit: '模様替え',
     layoutCafe: 'カフェのみ',
@@ -1585,7 +1625,7 @@ function renderTopBar() {
   const isExt = assetMgr.packStatus.state === 'external-ready';
   const badge = document.getElementById('pack-status-badge');
   badge.className = 'pack-pill ' + (isExt ? 'ext' : 'starter');
-  badge.textContent = `${isExt ? t('packBadge') : t('starterBadge')} · ${stCount}人 / ${fCount}件${isExt && exCount ? ` / ${exCount}联动` : ''}`;
+  badge.textContent = `${isExt ? t('packBadge') : t('starterBadge')} · ${stCount}${t('unitStudents')} / ${fCount}${t('unitItems')}${isExt && exCount ? ` / ${exCount}${t('unitExclusive')}` : ''}`;
 
   const btnBrowse = document.getElementById('btn-mode-browse');
   const btnEdit = document.getElementById('btn-mode-edit');
@@ -1827,13 +1867,13 @@ function renderDecorDrawer() {
   document.getElementById('drawer-title').textContent = t('btnDecor');
   const allF = assetMgr.getAllFurniture();
   const cats = [
-    ['all', '全部'],
+    ['all', t('catAll')],
     ['exclusive', t('exclusiveTab')],
-    ['sofa_chair', '沙发/椅'],
-    ['table', '桌/吧台'],
-    ['shelf_desk', '书架/展示'],
-    ['carpet_pool', '地毯/泳池'],
-    ['decor', '装饰/摆件'],
+    ['sofa_chair', t('catSofaChair')],
+    ['table', t('catTable')],
+    ['shelf_desk', t('catShelfDesk')],
+    ['carpet_pool', t('catCarpetPool')],
+    ['decor', t('catDecor')],
   ];
   const getExclusiveStudentNames = (f) => {
     const ex = f.exclusiveInteractions;
@@ -2154,7 +2194,10 @@ function renderOnboardingModal(forceOpen = false) {
   document.getElementById('pgm-desc').textContent = isMissing
     ? `${t('guideDescMissing')} ${st.configuredDir || ''}`
     : (st.state === 'external-ready'
-      ? `已挂载外置资源包：${st.packDir || st.packBaseUrl || '本地文件夹'}（${st.counts?.students || assetMgr.getAllStudents().length} 名学生 / ${st.counts?.furniture || assetMgr.getAllFurniture().length} 件家具）`
+      ? t('mountedPackFmt')
+          .replace('{dir}', st.packDir || st.packBaseUrl || (LOCALE === 'en' ? 'Local Folder' : '本地文件夹'))
+          .replace('{st}', String(st.counts?.students || assetMgr.getAllStudents().length))
+          .replace('{fn}', String(st.counts?.furniture || assetMgr.getAllFurniture().length))
       : t('guideDescStarter'));
 
   const extraBox = document.getElementById('pgm-extra-actions');

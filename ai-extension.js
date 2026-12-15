@@ -64,6 +64,7 @@
     visBaseUrl: '', // 留空时自动跟随 baseUrl
     randomMsgEnabled: false, // 默认关闭：需用户在通用设置确认额外 token 消耗后开启
     randomMsgPace: 'normal', // 'calm' | 'normal' | 'lively'
+    allowCardEdit: false, // 默认关闭：维持默认学生原设角色卡；用户开启后可修改所有角色卡的任何参数与人设
   };
   let S = { ...DEFAULTS };
   try { S = { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(LS_KEY) || '{}')) }; } catch {}
@@ -88,6 +89,7 @@
         visModel: S.visModel,
         randomMsgEnabled: !!S.randomMsgEnabled,
         randomMsgPace: S.randomMsgPace || 'normal',
+        allowCardEdit: !!S.allowCardEdit,
       }));
     } catch {}
   };
@@ -146,6 +148,19 @@
       randomWarnCancel: '取消',
       randomWarnConfirm: '確定開啟',
       randomIncoming: '💬 {name}：{text}',
+      allowCardEditLabel: '允許修改預設角色卡（人設與參數）',
+      allowCardEditHint: '預設關閉以維持學生原作人設；開啟後可自由修改任意預設角色卡的稱謂、學院、語氣風格、獨立溫度與人設。',
+      cardLockedHint: '目前已鎖定預設角色卡以維持學生原設。開啟上方「允許修改預設角色卡」開關即可修改任何參數與人設。',
+      cardAliasLabel: '角色稱謂 / 覆寫名稱',
+      cardAliasPh: '留空使用預設名稱',
+      cardSenseiLabel: '對老師稱呼',
+      cardSenseiPh: '例如：老師 / Sensei / 先生',
+      cardSchoolLabel: '所屬學院 / 社團背景',
+      cardSchoolPh: '例如：阿拜多斯對策委員會',
+      cardStyleLabel: '說話風格 / 口癖設定',
+      cardStylePh: '例如：慵懶、簡短、句尾常帶「～呐」',
+      cardTempLabel: '獨立溫度覆寫（0.0–1.5，留空跟隨全域）',
+      cardTempPh: '留空跟隨全域溫度',
     },
     en: {
       entry: 'AI', connTitle: 'Connection', genTitle2: 'Generation',
@@ -180,6 +195,19 @@
       randomWarnCancel: 'Cancel',
       randomWarnConfirm: 'Enable',
       randomIncoming: '💬 {name}: {text}',
+      allowCardEditLabel: 'Allow editing default character cards (persona & params)',
+      allowCardEditHint: 'Off by default to keep authentic student personas. Turn on to customize any default card’s alias, title, school, speech style, temperature, and persona.',
+      cardLockedHint: 'Default character card is locked to preserve the student’s original persona. Toggle "Allow editing default character cards" above to edit any parameter or persona.',
+      cardAliasLabel: 'Character Alias / Override Name',
+      cardAliasPh: 'Leave blank for default name',
+      cardSenseiLabel: 'How they address Sensei',
+      cardSenseiPh: 'e.g. Sensei / Teacher',
+      cardSchoolLabel: 'School / Club Background',
+      cardSchoolPh: 'e.g. Abydos Foreclosure Task Force',
+      cardStyleLabel: 'Speech Style / Verbal Quirks',
+      cardStylePh: 'e.g. relaxed, concise, playful catchphrases',
+      cardTempLabel: 'Per-card Temperature (0.0–1.5, blank = global)',
+      cardTempPh: 'Blank uses global temperature',
     },
     ja: {
       entry: 'AI', connTitle: '接続', genTitle2: '生成',
@@ -214,6 +242,19 @@
       randomWarnCancel: 'キャンセル',
       randomWarnConfirm: '有効にする',
       randomIncoming: '💬 {name}：{text}',
+      allowCardEditLabel: '既定キャラカードの編集を許可（人設とパラメータ）',
+      allowCardEditHint: '既定ではオフ（原作キャラ設定を維持）。オンにすると任意の既定生徒の呼称・学園・口調・温度・人設を自由に編集できます。',
+      cardLockedHint: '現在は既定キャラカードがロックされています（原作設定を維持）。上のスイッチをオンにすると全てのパラメータと人設を編集できます。',
+      cardAliasLabel: 'キャラ呼称 / 上書き名',
+      cardAliasPh: '空欄時は既定の名前を使用',
+      cardSenseiLabel: '先生への呼び方',
+      cardSenseiPh: '例：先生 / センセイ',
+      cardSchoolLabel: '所属学園 / 部活背景',
+      cardSchoolPh: '例：アビドス対策委員会',
+      cardStyleLabel: '口調 / 口癖スタイル',
+      cardStylePh: '例：のんびり、語尾に「〜だよ」',
+      cardTempLabel: '個別温度上書き（0.0–1.5、空欄は共通設定）',
+      cardTempPh: '空欄時は共通温度を使用',
     },
   };
   const AL = ALOCALES[window.__MMT_LOCALE] || {};
@@ -323,6 +364,130 @@
     return true;
   }
 
+  function isThinkingCapableModel(modelName) {
+    const m = String(modelName || '').trim().toLowerCase();
+    if (!m) return false;
+    return /(?:^|[\/:_-])(gemma[-_]?4|qwen3|deepseek[-_]?r1|deepseek[-_]?reasoner|qwq|gpt[-_]?oss|cogito|magistral|o1|o3|o4|gemini[-_]?2\.5|gemini[-_]?3|r1[-_]?distill|thinking|reasoner)/i.test(m);
+  }
+
+  function isDeepSeekApi(baseUrl) {
+    return /deepseek\.com/i.test(String(baseUrl || ''));
+  }
+
+  function isGoogleOpenAiApi(baseUrl) {
+    return /generativelanguage\.googleapis\.com/i.test(String(baseUrl || ''));
+  }
+
+  function extractThinkingAndText(data) {
+    const choice = data && data.choices && data.choices[0];
+    const msg = choice && choice.message;
+    const altMsg = data && data.message && data.message !== msg ? data.message : null;
+    const extraParts = [];
+    const addThink = (v) => {
+      if (v == null) return;
+      if (Array.isArray(v)) {
+        for (const item of v) {
+          if (typeof item === 'string') addThink(item);
+          else if (item && typeof item === 'object') {
+            addThink(item.thinking || item.thought || item.reasoning || item.reasoning_content || item.summary || item.text || item.content);
+          }
+        }
+        return;
+      }
+      const s = String(v).trim();
+      if (s && !extraParts.includes(s)) extraParts.push(s);
+    };
+
+    let rawText = '';
+    const collectContent = (contentVal) => {
+      if (typeof contentVal === 'string') return contentVal.trim();
+      if (Array.isArray(contentVal)) {
+        const textChunks = [];
+        for (const part of contentVal) {
+          if (typeof part === 'string') {
+            textChunks.push(part);
+          } else if (part && typeof part === 'object') {
+            const pt = String(part.type || '').toLowerCase();
+            if (pt === 'thinking' || pt === 'thought' || pt === 'reasoning' || part.thought === true) {
+              addThink(part.thinking || part.thought || part.reasoning || part.text || part.content);
+            } else if (part.text != null) {
+              textChunks.push(String(part.text));
+            } else if (part.content != null) {
+              textChunks.push(String(part.content));
+            }
+          }
+        }
+        return textChunks.join('').trim();
+      }
+      return '';
+    };
+
+    if (msg) {
+      rawText = collectContent(msg.content);
+      addThink(msg.reasoning_content);
+      addThink(msg.reasoning);
+      addThink(msg.thinking);
+      addThink(msg.thought);
+      addThink(msg.reasoning_details);
+      if (msg.extra_content && msg.extra_content.google) {
+        addThink(msg.extra_content.google.thought || msg.extra_content.google.thinking);
+      }
+    }
+    if (choice) {
+      addThink(choice.reasoning_content);
+      addThink(choice.reasoning);
+      addThink(choice.thinking);
+    }
+    if (altMsg) {
+      if (!rawText) rawText = collectContent(altMsg.content);
+      addThink(altMsg.reasoning_content);
+      addThink(altMsg.reasoning);
+      addThink(altMsg.thinking);
+      addThink(altMsg.thought);
+      addThink(altMsg.reasoning_details);
+    }
+    if (!rawText && data && typeof data.response === 'string') {
+      rawText = data.response.trim();
+    }
+    if (data && data.thinking) addThink(data.thinking);
+
+    let stripped = rawText;
+    // 1) 标准 XML 风格标签：<think>, <thought>, <reasoning>
+    stripped = stripped.replace(/<(think|thought|reasoning)>([\s\S]*?)<\/\1>/gi, (_m, _tag, inner) => {
+      addThink(inner);
+      return '';
+    });
+    // 2) Gemma 4 / 特殊通道令牌：<|channel>thought\n...<channel|> 与 <|thought|>...<|/thought|> / <|thought|>
+    stripped = stripped.replace(/<\|channel>thought\b[\r\n]*([\s\S]*?)<channel\|>/gi, (_m, inner) => {
+      addThink(inner);
+      return '';
+    });
+    stripped = stripped.replace(/<\|thought\|>([\s\S]*?)(?:<\|\/thought\|>|<\|thought\|>)/gi, (_m, inner) => {
+      addThink(inner);
+      return '';
+    });
+    // 3) Mistral Magistral / 推理模型方括号令牌：[THINK]...[/THINK]
+    stripped = stripped.replace(/\[THINK\]([\s\S]*?)\[\/THINK\]/gi, (_m, inner) => {
+      addThink(inner);
+      return '';
+    });
+    // 4) 容错：某些接口漏掉起始 <think>，只保留结束 </think> 或 <channel|>
+    if (!extraParts.length) {
+      const strayClose = /^([\s\S]+?)(?:<\/(?:think|thought|reasoning)>|<channel\|>)\s*([\s\S]*)$/i.exec(stripped);
+      if (strayClose && strayClose[2].trim()) {
+        addThink(strayClose[1]);
+        stripped = strayClose[2];
+      }
+    }
+    stripped = stripped.trim();
+
+    const text = stripped || rawText;
+    const thinking = stripped
+      ? extraParts.join('\n\n').trim()
+      : extraParts.filter((x) => !rawText.includes(x)).join('\n\n').trim();
+    return { text, thinking };
+  }
+
   async function chatCompletionRich(messages, temperature, overrides) {
     const ov = overrides && typeof overrides === 'object' ? overrides : {};
     const base = normalizeBaseUrl(ov.baseUrl || S.baseUrl);
@@ -345,16 +510,68 @@
       if (!res || res.ok === false || !res.text) {
         throw new Error((res && res.error) || '端侧模型未返回内容，请确认已在模型中心下载并加载模型');
       }
-      return { text: String(res.text).trim(), thinking: String(res.thinking || '').trim() };
+      const parsedLocal = extractThinkingAndText({
+        message: { content: String(res.text), thinking: String(res.thinking || '') },
+      });
+      return { text: parsedLocal.text || String(res.text).trim(), thinking: parsedLocal.thinking };
     }
 
     const url = /\/chat\/completions$/i.test(base) ? base : (base + '/chat/completions');
     const isOllama = isOllamaEndpoint(base);
+    const isDeepSeek = isDeepSeekApi(base);
+    const isGoogle = isGoogleOpenAiApi(base);
+
+    // Ollama 思考型模型（Gemma 4 / Qwen3 / DeepSeek-R1 / QwQ 等）优先走原生 /api/chat + think:true，确保完整拿到 message.thinking
+    if (isOllama && isThinkingCapableModel(activeModel) && !/\/chat\/completions$/i.test(String(ov.baseUrl || ''))) {
+      try {
+        let origin = 'http://127.0.0.1:11434';
+        try { origin = new URL(base).origin; } catch {}
+        const nativeRes = await window.mmtVoiceBridge.request(origin + '/api/chat', {
+          method: 'POST',
+          timeoutMs: 180000,
+          headers: {
+            'Content-Type': 'application/json',
+            ...(activeKey ? { Authorization: 'Bearer ' + activeKey } : {}),
+          },
+          body: JSON.stringify({
+            model: activeModel,
+            messages,
+            stream: false,
+            think: true,
+            options: { temperature: safeTemp, num_ctx: 8192 },
+          }),
+        });
+        if (nativeRes && nativeRes.status >= 200 && nativeRes.status < 300 && nativeRes.text) {
+          const nd = JSON.parse(nativeRes.text);
+          const parsedNative = extractThinkingAndText(nd);
+          if (parsedNative.text) return parsedNative;
+        }
+      } catch {}
+    }
+
     let lastErr = null;
     let localRetried = false;
+    let extraThinkDisabled = false;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        if (attempt > 0 && !localRetried) await new Promise((r) => setTimeout(r, 800));
+        if (attempt > 0 && !localRetried && !extraThinkDisabled) await new Promise((r) => setTimeout(r, 800));
+        const curModel = String(ov.model || S.model || '').trim();
+        const reqPayload = {
+          model: curModel,
+          messages,
+          temperature: safeTemp,
+        };
+        if (isOllama) {
+          reqPayload.options = { num_ctx: 8192 };
+        }
+        if (!extraThinkDisabled) {
+          if (isDeepSeek && /^deepseek-chat$/i.test(curModel)) {
+            // DeepSeek V3.2 混合思考模式：开启后返回 reasoning_content，不支持的旧代理自动回退重试
+            reqPayload.thinking = { type: 'enabled' };
+          } else if (isGoogle && isThinkingCapableModel(curModel)) {
+            reqPayload.reasoning_effort = 'medium';
+          }
+        }
         const r = await window.mmtVoiceBridge.request(url, {
           method: 'POST',
           timeoutMs: isOllama ? 180000 : 60000,
@@ -362,15 +579,16 @@
             'Content-Type': 'application/json',
             ...(activeKey ? { Authorization: 'Bearer ' + activeKey } : {}),
           },
-          body: JSON.stringify(Object.assign({
-            model: String(ov.model || S.model || '').trim(),
-            messages,
-            temperature: safeTemp,
-          }, isOllama ? { options: { num_ctx: 8192 } } : {})), // 仅向 Ollama 端点附加 num_ctx
+          body: JSON.stringify(reqPayload),
         });
         if (isOllama && r.status === 0) {
           lastErr = new Error(a('ollamaOffline', '无法连接本机 Ollama（127.0.0.1:11434），请先安装并启动 Ollama（详见「更多 → 教程」）'));
           break;
+        }
+        if ((r.status === 400 || r.status === 422) && !extraThinkDisabled && (reqPayload.thinking || reqPayload.reasoning_effort)) {
+          extraThinkDisabled = true;
+          attempt = -1; // 端点不接受思考扩展字段，立即无扩展字段重试一次
+          continue;
         }
         if (isOllama && r.status === 404 && !localRetried) {
           localRetried = true;
@@ -398,35 +616,9 @@
           throw new Error('HTTP ' + r.status + (detail ? ' ' + detail : ''));
         }
         const data = JSON.parse(r.text);
-        const msg = data && data.choices && data.choices[0] && data.choices[0].message;
-        const rawText = msg
-          ? String(msg.content || '').trim()
-          : String((data && data.message && data.message.content) || '').trim();
-        const extraParts = [];
-        const addThink = (v) => {
-          const s = String(v == null ? '' : v).trim();
-          if (s && !extraParts.includes(s)) extraParts.push(s);
-        };
-        if (msg) {
-          addThink(msg.reasoning);
-          addThink(msg.reasoning_content);
-          addThink(msg.thinking);
-        }
-        if (data && data.message && data.message !== msg) {
-          addThink(data.message.reasoning);
-          addThink(data.message.reasoning_content);
-          addThink(data.message.thinking);
-        }
-        const stripped = rawText.replace(/<(think|thought)>([\s\S]*?)<\/\1>/gi, (_m, _tag, inner) => {
-          addThink(inner);
-          return '';
-        }).trim();
-        const text = stripped || rawText;
-        const thinking = stripped
-          ? extraParts.join('\n\n').trim()
-          : extraParts.filter((x) => !rawText.includes(x)).join('\n\n').trim();
-        if (!text) throw new Error('empty response');
-        return { text, thinking };
+        const parsed = extractThinkingAndText(data);
+        if (!parsed.text) throw new Error('empty response');
+        return parsed;
       } catch (e) {
         lastErr = e;
         if (/HTTP 40[0134]|HTTP 422/.test(String(lastErr))) break;
@@ -484,6 +676,17 @@
   // ── 上下文与回复写入 ─────────────────────────────────────
   const PERSONA_KEY = 'mmt_ai_persona_v1';
   const PERSONA_EXTRA_KEY = 'mmt_ai_persona_extra_v1';
+  const CARD_OVERRIDES_KEY = 'mmt_ai_card_overrides_v1';
+  function isCustomStudent(state) {
+    if (!state) return false;
+    if (state.custom === true) return true;
+    const sid = Number(state.studentId != null ? state.studentId : state.id);
+    if (Number.isFinite(sid) && sid >= 900000) return true;
+    return false;
+  }
+  function canEditStudentCard(state) {
+    return !!S.allowCardEdit || isCustomStudent(state);
+  }
   function loadPersonas() {
     return readCachedJsonMap(PERSONA_KEY);
   }
@@ -504,8 +707,43 @@
       _jsonMapCache[PERSONA_EXTRA_KEY] = { raw, val: { ...map } };
     } catch {}
   }
-  function resolvePersonaExtra(state) {
+  function loadCardOverrides() {
+    return readCachedJsonMap(CARD_OVERRIDES_KEY);
+  }
+  function saveCardOverrides(map) {
+    try {
+      const raw = JSON.stringify(map);
+      localStorage.setItem(CARD_OVERRIDES_KEY, raw);
+      _jsonMapCache[CARD_OVERRIDES_KEY] = { raw, val: { ...map } };
+    } catch {}
+  }
+  function resolveCardOverrides(state, opts) {
+    if (!state || state.id == null) return null;
+    const ignoreLock = !!(opts && opts.ignoreLock);
+    if (!ignoreLock && !canEditStudentCard(state)) return null;
+    const all = loadCardOverrides();
+    const raw = all[String(state.id)] || (state.studentId != null ? all[String(state.studentId)] : null);
+    if (!raw || typeof raw !== 'object') return null;
+    const out = {
+      aliasName: String(raw.aliasName || '').trim(),
+      senseiTitle: String(raw.senseiTitle || '').trim(),
+      school: String(raw.school || '').trim(),
+      speechStyle: String(raw.speechStyle || '').trim(),
+      temperature: null,
+    };
+    if (raw.temperature !== '' && raw.temperature != null) {
+      const t = Number(raw.temperature);
+      if (Number.isFinite(t) && t >= 0 && t <= 1.5) out.temperature = t;
+    }
+    if (!out.aliasName && !out.senseiTitle && !out.school && !out.speechStyle && out.temperature == null) {
+      return null;
+    }
+    return out;
+  }
+  function resolvePersonaExtra(state, opts) {
     if (!state || state.id == null) return '';
+    const ignoreLock = !!(opts && opts.ignoreLock);
+    if (!ignoreLock && !canEditStudentCard(state)) return '';
     const extras = loadPersonaExtras();
     return String(extras[state.id] || '').trim();
   }
@@ -566,7 +804,7 @@
     return String(d.message?.content || d.choices?.[0]?.message?.content || '').trim();
   }
 
-  function resolvePersonaBase(state) {
+  function resolvePersonaBase(state, opts) {
     const personas = loadPersonas();
     const pname = (state && (state.nameCn || state.name)) || '';
     // 先精确匹配含形态后缀名（如 小鸟游星野（泳装）），未命中再剥离括号/星号回退基础角色
@@ -574,21 +812,37 @@
     const noParen = exact.replace(/（[^）]*）|\([^)]*\)/g, '');
     const baseStar = noParen.split('*')[0];
     const builtin = BUILT_IN_PERSONAS[exact] || BUILT_IN_PERSONAS[noParen] || BUILT_IN_PERSONAS[baseStar] || '';
-    const custom = state && state.id != null
+    const rawCustom = state && state.id != null
       ? (personas[state.id] || (state.studentId != null ? personas[state.studentId] : '') || '')
       : '';
+    const ignoreLock = !!(opts && opts.ignoreLock);
+    const unlocked = ignoreLock || canEditStudentCard(state);
+    const custom = unlocked ? rawCustom : '';
     const defaultText = builtin || S.prompt || DEFAULT_PROMPT;
     return {
       text: custom || defaultText,
       defaultText,
       builtin,
+      locked: !canEditStudentCard(state),
       source: custom ? 'custom' : (builtin ? 'builtin' : 'global'),
     };
   }
 
   function buildMessages(state, imageList) {
+    const cardOv = resolveCardOverrides(state);
     const base = resolvePersonaBase(state).text;
-    let sys = String(base).replace(/\{name\}/g, state.name || '学生');
+    const effectiveName = (cardOv && cardOv.aliasName) || (state && state.name) || '学生';
+    let sys = String(base).replace(/\{name\}/g, effectiveName);
+    if (cardOv) {
+      const cardLines = [];
+      if (cardOv.aliasName) cardLines.push(`- 角色名称/自称：${cardOv.aliasName}`);
+      if (cardOv.senseiTitle) cardLines.push(`- 对老师的称呼：${cardOv.senseiTitle}`);
+      if (cardOv.school) cardLines.push(`- 所属学院/社团背景：${cardOv.school}`);
+      if (cardOv.speechStyle) cardLines.push(`- 说话风格/口癖：${cardOv.speechStyle}`);
+      if (cardLines.length) {
+        sys += '\n\n【角色卡自定义参数（已由用户开启修改并优先应用）】\n' + cardLines.join('\n');
+      }
+    }
     const extra = resolvePersonaExtra(state);
     if (extra) {
       sys += '\n\n【补充设定与当前情境（请严格遵守，不要出戏）】\n' + extra;
@@ -784,7 +1038,9 @@
       }
 
       const msgs = buildMessages(latestBeforeCall, imageList);
-      const reply = await chatCompletionRich(msgs, S.temperature);
+      const cardOvGen = resolveCardOverrides(latestBeforeCall);
+      const effectiveTemp = (cardOvGen && cardOvGen.temperature != null) ? cardOvGen.temperature : S.temperature;
+      const reply = await chatCompletionRich(msgs, effectiveTemp);
 
       const curOpen = window.__mmtChatState && window.__mmtChatState();
       const isStillOpen = Boolean(curOpen && curOpen.id != null && String(curOpen.id) === cid);
@@ -994,7 +1250,9 @@
       let imageList = [];
       try { imageList = (await window.mmtImages.list()) || []; } catch {}
       const msgs = buildProactiveMessages(targetState, imageList);
-      const reply = await chatCompletionRich(msgs, Math.min(1.1, Math.max(0.65, Number(S.temperature) || 0.85)));
+      const cardOvRand = resolveCardOverrides(targetState);
+      const baseRandTemp = (cardOvRand && cardOvRand.temperature != null) ? cardOvRand.temperature : (Number(S.temperature) || 0.85);
+      const reply = await chatCompletionRich(msgs, Math.min(1.1, Math.max(0.65, baseRandTemp)));
       const activeState1 = window.__mmtChatState && window.__mmtChatState();
       const isCurrentOpen = Boolean(activeState1 && String(activeState1.id) === cidKey);
       if (isCurrentOpen) removeTyping(cidKey);
@@ -1255,7 +1513,32 @@
           <button type="button" class="mmt-pclose" aria-label="${escHtml(a('personaClose', '关闭'))}">✕</button>
         </div>
         <div class="mmt-pbody">
-          <div class="arow" style="margin-top:0;">${escHtml(a('personaBaseLabel', '角色人设'))}</div>
+          <label class="mmt-card-edit-toggle" id="mmta-modal-allow-row">
+            <input type="checkbox" id="mmta-modal-allow-card-edit">
+            <span>${escHtml(a('allowCardEditLabel', '允许修改默认角色卡（人设与参数）'))}</span>
+          </label>
+          <div class="mmt-card-lock-banner mmt-hide" id="mmta-card-lock-hint">${escHtml(a('cardLockedHint', '当前已锁定默认角色卡以维持学生原设。开启上方「允许修改默认角色卡」开关即可修改任何参数与人设。'))}</div>
+          <div class="mmt-card-grid">
+            <div>
+              <div class="arow" style="margin-top:4px;">${escHtml(a('cardAliasLabel', '角色称谓 / 覆写名称'))}</div>
+              <input type="text" id="mmta-card-alias" placeholder="${escHtml(a('cardAliasPh', '留空使用默认名称'))}">
+            </div>
+            <div>
+              <div class="arow" style="margin-top:4px;">${escHtml(a('cardSenseiLabel', '对老师称呼'))}</div>
+              <input type="text" id="mmta-card-sensei" placeholder="${escHtml(a('cardSenseiPh', '例如：老师 / Sensei'))}">
+            </div>
+            <div>
+              <div class="arow" style="margin-top:4px;">${escHtml(a('cardSchoolLabel', '所属学院 / 社团背景'))}</div>
+              <input type="text" id="mmta-card-school" placeholder="${escHtml(a('cardSchoolPh', '例如：阿拜多斯对策委员会'))}">
+            </div>
+            <div>
+              <div class="arow" style="margin-top:4px;">${escHtml(a('cardTempLabel', '独立温度覆盖（0.0–1.5，留空跟随全局）'))}</div>
+              <input type="number" id="mmta-card-temp" min="0" max="1.5" step="0.1" placeholder="${escHtml(a('cardTempPh', '留空跟随全局温度'))}">
+            </div>
+          </div>
+          <div class="arow">${escHtml(a('cardStyleLabel', '说话风格 / 口癖设定'))}</div>
+          <input type="text" id="mmta-card-style" placeholder="${escHtml(a('cardStylePh', '例如：慵懒、简短、句尾常带“～呐”'))}">
+          <div class="arow">${escHtml(a('personaBaseLabel', '角色人设'))}</div>
           <textarea id="mmta-persona" rows="5" placeholder="${escHtml(a('personaHint', '可为此学生单独编辑基础人设'))}"></textarea>
           <div class="arow">${escHtml(a('personaExtraLabel', '补充设定 / 当前情境（注入对话上下文）'))}</div>
           <textarea id="mmta-persona-extra" rows="3" placeholder="${escHtml(a('personaExtraPlaceholder', '例如：当前所在场景、关系进展、口癖要求、禁止出戏事项…保存后立即注入后续对话上下文'))}"></textarea>
@@ -1275,10 +1558,20 @@
     const q = (id) => ov.querySelector('#' + id);
     const personaTa = q('mmta-persona');
     const extraTa = q('mmta-persona-extra');
+    const aliasInput = q('mmta-card-alias');
+    const senseiInput = q('mmta-card-sensei');
+    const schoolInput = q('mmta-card-school');
+    const styleInput = q('mmta-card-style');
+    const tempInput = q('mmta-card-temp');
+    const allowChk = q('mmta-modal-allow-card-edit');
+    const allowRow = q('mmta-modal-allow-row');
+    const lockHint = q('mmta-card-lock-hint');
+    const saveBtn = q('mmta-psave');
     const pname = q('mmta-pname');
     const psrc = q('mmta-psrc');
     const pextraTag = q('mmta-pextra-tag');
     const memStatus = q('mmta-mem');
+    const editableControls = [personaTa, extraTa, aliasInput, senseiInput, schoolInput, styleInput, tempInput];
 
     const refreshMem = () => {
       const cur = window.__mmtChatState && window.__mmtChatState();
@@ -1294,23 +1587,50 @@
     const fillModal = () => {
       const cur = window.__mmtChatState && window.__mmtChatState();
       if (!cur || cur.id == null) return;
+      const customStu = isCustomStudent(cur);
+      const unlocked = canEditStudentCard(cur);
+      if (allowRow) allowRow.classList.toggle('mmt-hide', customStu);
+      if (allowChk) allowChk.checked = !!S.allowCardEdit;
+      if (lockHint) lockHint.classList.toggle('mmt-hide', unlocked);
+
       const resolved = resolvePersonaBase(cur);
       const extra = resolvePersonaExtra(cur);
+      const cardOv = resolveCardOverrides(cur);
+
       personaTa.value = resolved.text;
-      personaTa.disabled = false;
       extraTa.value = extra;
-      extraTa.disabled = false;
+      if (aliasInput) aliasInput.value = (cardOv && cardOv.aliasName) || '';
+      if (senseiInput) senseiInput.value = (cardOv && cardOv.senseiTitle) || '';
+      if (schoolInput) schoolInput.value = (cardOv && cardOv.school) || '';
+      if (styleInput) styleInput.value = (cardOv && cardOv.speechStyle) || '';
+      if (tempInput) tempInput.value = (cardOv && cardOv.temperature != null) ? String(cardOv.temperature) : '';
+
+      for (const ctrl of editableControls) {
+        if (ctrl) ctrl.disabled = !unlocked;
+      }
+      if (saveBtn) saveBtn.disabled = !unlocked;
+
       pname.textContent = cur.name || '';
       if (psrc) {
         psrc.textContent = srcLabels[resolved.source] || '';
         psrc.classList.remove('mmt-hide');
       }
       if (pextraTag) {
-        pextraTag.classList.toggle('mmt-hide', !extra);
+        pextraTag.classList.toggle('mmt-hide', !(extra || cardOv));
       }
       refreshMem();
     };
     fillModal();
+
+    if (allowChk) {
+      allowChk.onchange = () => {
+        S.allowCardEdit = !!allowChk.checked;
+        save();
+        const genChk = document.getElementById('mmta-allow-card-edit');
+        if (genChk) genChk.checked = !!S.allowCardEdit;
+        fillModal();
+      };
+    }
 
     const closeModal = () => ov.remove();
     ov.querySelector('.mmt-pclose').onclick = closeModal;
@@ -1330,9 +1650,13 @@
     q('mmta-psave').onclick = () => {
       const cur = window.__mmtChatState && window.__mmtChatState();
       if (!cur || cur.id == null) return;
+      if (!canEditStudentCard(cur)) {
+        toast(a('cardLockedHint', '当前已锁定默认角色卡，请先开启上方「允许修改默认角色卡」开关'), false);
+        return;
+      }
       const personas = loadPersonas();
       const v = personaTa.value.trim();
-      const resolved = resolvePersonaBase(cur);
+      const resolved = resolvePersonaBase(cur, { ignoreLock: true });
       if (v && v !== resolved.defaultText) personas[cur.id] = v;
       else {
         delete personas[cur.id];
@@ -1345,6 +1669,28 @@
       if (ev) extras[cur.id] = ev;
       else delete extras[cur.id];
       savePersonaExtras(extras);
+
+      const overrides = loadCardOverrides();
+      const rawTemp = tempInput ? tempInput.value.trim() : '';
+      let parsedTemp = null;
+      if (rawTemp !== '') {
+        const numT = Number(rawTemp);
+        if (Number.isFinite(numT)) parsedTemp = Math.max(0, Math.min(1.5, Math.round(numT * 10) / 10));
+      }
+      const nextOv = {
+        aliasName: aliasInput ? aliasInput.value.trim() : '',
+        senseiTitle: senseiInput ? senseiInput.value.trim() : '',
+        school: schoolInput ? schoolInput.value.trim() : '',
+        speechStyle: styleInput ? styleInput.value.trim() : '',
+        temperature: parsedTemp,
+      };
+      if (nextOv.aliasName || nextOv.senseiTitle || nextOv.school || nextOv.speechStyle || nextOv.temperature != null) {
+        overrides[String(cur.id)] = nextOv;
+      } else {
+        delete overrides[String(cur.id)];
+        if (cur.studentId != null) delete overrides[String(cur.studentId)];
+      }
+      saveCardOverrides(overrides);
 
       closeModal();
       toast(a('personaSaved', '已保存人设与补充设定，后续对话立即生效'), true);
@@ -1361,6 +1707,11 @@
         const extras = loadPersonaExtras();
         delete extras[cur.id];
         savePersonaExtras(extras);
+
+        const overrides = loadCardOverrides();
+        delete overrides[String(cur.id)];
+        if (cur.studentId != null) delete overrides[String(cur.studentId)];
+        saveCardOverrides(overrides);
       }
       fillModal();
       toast(a('personaResetToast', '已恢复默认人设'), true);
@@ -1467,6 +1818,12 @@
       successReady: '已完成！已自动为您配置本地模型「{m}」，开启本地聊天体验。',
       failed: '操作失败：',
       webHint: '浏览器网页版无法直接执行本机安装命令，请复制下方命令在终端运行安装并拉取，完成后点击「重新检测」。',
+      btnStartRun: '唤起 Ollama 并运行此模型',
+      daemonRunning: 'Ollama 后台运行中 · 可点击下方按钮立即加载并运行选定模型',
+      daemonStopped: '检测到本机已有该模型，但 Ollama 未在后台运行 — 请点击下方按钮直接唤起并运行',
+      startRunWorking: '正在唤起本机 Ollama 并加载模型「{m}」…',
+      startRunOk: 'Ollama 已在后台启动并运行模型「{m}」，现在可以直接聊天！',
+      startRunWebOffline: '浏览器无法直接拉起桌面进程，请在终端运行 ollama serve && ollama run {m} 或使用桌面端一键唤起。',
     },
     'zh-TW': {
       title: 'Ollama 本地模型設定',
@@ -1504,6 +1861,12 @@
       successReady: '已完成！已自動為您設定本地模型「{m}」。',
       failed: '操作失敗：',
       webHint: '網頁版無法直接執行本機安裝指令，請複製下方指令於終端機執行後再點「重新偵測」。',
+      btnStartRun: '喚起 Ollama 並執行此模型',
+      daemonRunning: 'Ollama 背景執行中 · 可點擊下方按鈕立即載入並執行選定模型',
+      daemonStopped: '偵測到本機已有此模型，但 Ollama 未在背景執行 — 請點擊下方按鈕直接喚起並執行',
+      startRunWorking: '正在喚起本機 Ollama 並載入模型「{m}」…',
+      startRunOk: 'Ollama 已在背景啟動並執行模型「{m}」，現在可以直接聊天！',
+      startRunWebOffline: '瀏覽器無法直接喚起本機程序，請於終端機執行 ollama serve && ollama run {m} 或使用桌面版一鍵喚起。',
     },
     en: {
       title: 'Local Ollama Setup',
@@ -1541,6 +1904,12 @@
       successReady: 'All set! Configured local model "{m}" for MomoTalk chat.',
       failed: 'Failed: ',
       webHint: 'Browsers cannot run local installers directly. Copy the command below to install & pull in your terminal, then click Re-check.',
+      btnStartRun: 'Launch Ollama & Run Model',
+      daemonRunning: 'Ollama service is running · Click below to warm up and run the selected model',
+      daemonStopped: 'Local model detected, but Ollama is not running in the background — click below to launch & run it',
+      startRunWorking: 'Launching local Ollama and loading "{m}"…',
+      startRunOk: 'Ollama is running with "{m}" loaded and ready to chat!',
+      startRunWebOffline: 'Browsers cannot launch local processes directly. Run `ollama serve` / `ollama run {m}` in terminal or use the desktop app.',
     },
     ja: {
       title: 'ローカル Ollama セットアップ',
@@ -1578,6 +1947,12 @@
       successReady: '完了しました！ローカルモデル「{m}」を自動設定しました。',
       failed: '失敗：',
       webHint: 'Web 版はローカルインストーラを直接実行できません。下のコマンドをターミナルで実行後「再検出」を押してください。',
+      btnStartRun: 'Ollama を起動してこのモデルを実行',
+      daemonRunning: 'Ollama はバックグラウンドで稼働中 · 下のボタンで選択モデルを即時ロード・実行できます',
+      daemonStopped: 'ローカルモデルを検出しましたが Ollama が未起動です — 下のボタンから直接起動・実行できます',
+      startRunWorking: 'ローカル Ollama を起動してモデル「{m}」を読み込み中…',
+      startRunOk: 'Ollama を起動しモデル「{m}」の実行準備が完了しました！',
+      startRunWebOffline: 'ブラウザからローカルプロセスは起動できません。ターミナルで ollama serve / ollama run {m} を実行してください。',
     },
   };
   const ou = (k, vars) => {
@@ -1773,14 +2148,20 @@
       const models = Array.isArray(info.models) ? info.models : [];
       const useCnInit = getCnMirrorPref();
 
-      // 分支 A：用户已安装 Ollama 且已拥有本地模型 → 默认直接使用已有模型
+      // 分支 A：用户已安装 Ollama 且已拥有本地模型 → 默认直接使用已有模型，并提供「唤起 Ollama 并运行此模型」按钮
       if (models.length > 0) {
-        const preferred = models.includes(S.model) ? S.model : (pickBestLocalChatModel(models) || models[0]);
-        applyLocalChatConfig(preferred, models, info.baseUrl, setModelOptions, statusEl);
+        let selectedModel = models.includes(S.model) ? S.model : (pickBestLocalChatModel(models) || models[0]);
+        applyLocalChatConfig(selectedModel, models, info.baseUrl, setModelOptions, statusEl);
+        const daemonClass = info.running ? 'mmt-odaemon running' : 'mmt-odaemon stopped';
+        const daemonText = info.running ? ou('daemonRunning') : ou('daemonStopped');
         bodyEl.innerHTML = `
-          <div class="mmt-op mmt-ook">${escHtml(ou('foundReady'))} <b>${escHtml(preferred)}</b></div>
+          <div class="mmt-op mmt-ook">${escHtml(ou('foundReady'))} <b id="mmto-selected-name">${escHtml(selectedModel)}</b></div>
+          <div class="${daemonClass}" id="mmto-daemon-state">${escHtml(daemonText)}</div>
           <div class="mmt-ochips" id="mmto-chips">
-            ${models.map((m) => `<button type="button" class="mmt-ochip ${m === preferred ? 'active' : ''}" data-model="${escHtml(m)}">${escHtml(m)}</button>`).join('')}
+            ${models.map((m) => `<button type="button" class="mmt-ochip ${m === selectedModel ? 'active' : ''}" data-model="${escHtml(m)}">${escHtml(m)}</button>`).join('')}
+          </div>
+          <div class="mmt-ostart-bar">
+            <button type="button" class="mmt-obtn primary" id="mmto-start-run">${escHtml(ou('btnStartRun'))} (${escHtml(selectedModel)})</button>
           </div>
           <div class="mmt-ohint">${escHtml(ou('foundPickHint'))}</div>
           ${hasNative ? `
@@ -1790,21 +2171,107 @@
               <button type="button" class="mmt-obtn primary" id="mmto-pull-more" style="flex:none;padding:8px 12px;">${escHtml(ou('btnPullMore'))}</button>
             </div>
             ${renderMirrorSectionHtml(useCnInit)}
-            <div class="mmt-olog mmt-hide" id="mmto-log"></div>
-          ` : ''}`;
+          ` : ''}
+          <div class="mmt-olog mmt-hide" id="mmto-log"></div>`;
+
+        const startRunBtn = bodyEl.querySelector('#mmto-start-run');
+        const selectedNameEl = bodyEl.querySelector('#mmto-selected-name');
+        const daemonEl = bodyEl.querySelector('#mmto-daemon-state');
+        const logElA = bodyEl.querySelector('#mmto-log');
+
+        const updateSelectedModel = (m) => {
+          selectedModel = m;
+          applyLocalChatConfig(m, models, info.baseUrl, setModelOptions, statusEl);
+          if (selectedNameEl) selectedNameEl.textContent = m;
+          if (startRunBtn) startRunBtn.textContent = `${ou('btnStartRun')} (${m})`;
+          bodyEl.querySelectorAll('#mmto-chips .mmt-ochip').forEach((b) => b.classList.toggle('active', b.dataset.model === m));
+        };
+
         bodyEl.querySelectorAll('#mmto-chips .mmt-ochip').forEach((btn) => {
           btn.onclick = () => {
             const m = btn.dataset.model;
             if (!m) return;
-            applyLocalChatConfig(m, models, info.baseUrl, setModelOptions, statusEl);
-            bodyEl.querySelectorAll('#mmto-chips .mmt-ochip').forEach((b) => b.classList.toggle('active', b.dataset.model === m));
+            updateSelectedModel(m);
           };
         });
+
         const pullMoreBtn = bodyEl.querySelector('#mmto-pull-more');
         if (pullMoreBtn) {
           const getMirrorFlagA = bindMirrorControls(true, info);
-          pullMoreBtn.onclick = () => startNativeInstallOrPull(bodyEl.querySelector('#mmto-model-input'), bodyEl.querySelector('#mmto-log'), [pullMoreBtn], getMirrorFlagA);
+          pullMoreBtn.onclick = () => startNativeInstallOrPull(bodyEl.querySelector('#mmto-model-input'), logElA, [pullMoreBtn, startRunBtn], getMirrorFlagA);
         }
+
+        if (startRunBtn) {
+          startRunBtn.onclick = async () => {
+            if (busy) return;
+            busy = true;
+            startRunBtn.disabled = true;
+            if (pullMoreBtn) pullMoreBtn.disabled = true;
+            logElA.classList.remove('mmt-hide', 'err', 'ok');
+            logElA.textContent = ou('startRunWorking', { m: selectedModel });
+            if (typeof offProgress === 'function') { try { offProgress(); } catch {} offProgress = null; }
+            if (window.mmtOllama && typeof window.mmtOllama.onProgress === 'function') {
+              offProgress = window.mmtOllama.onProgress((ev) => {
+                if (ev && ev.text) logElA.textContent = ev.text;
+              });
+            }
+            try {
+              if (window.mmtOllama && typeof window.mmtOllama.startAndRun === 'function') {
+                const res = await window.mmtOllama.startAndRun({ model: selectedModel, baseUrl: info.baseUrl });
+                if (res && res.ok) {
+                  const finalModel = res.model || selectedModel;
+                  const finalList = Array.isArray(res.models) && res.models.length ? res.models : models;
+                  applyLocalChatConfig(finalModel, finalList, res.baseUrl || info.baseUrl, setModelOptions, statusEl);
+                  localConnectionVerified = true;
+                  syncRandomMsgUI();
+                  if (daemonEl) {
+                    daemonEl.className = 'mmt-odaemon running';
+                    daemonEl.textContent = ou('daemonRunning');
+                  }
+                  logElA.classList.add('ok');
+                  logElA.textContent = ou('startRunOk', { m: finalModel });
+                  toast(ou('startRunOk', { m: finalModel }), true);
+                } else {
+                  logElA.classList.add('err');
+                  logElA.textContent = ou('failed') + ((res && res.error) || 'unknown error');
+                }
+              } else {
+                let origin = 'http://127.0.0.1:11434';
+                try { origin = new URL(normalizeBaseUrl(info.baseUrl)).origin; } catch {}
+                const wr = await window.mmtVoiceBridge.request(origin + '/api/generate', {
+                  method: 'POST',
+                  timeoutMs: 90000,
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ model: selectedModel, prompt: '', keep_alive: '15m', stream: false }),
+                });
+                if (wr && wr.status >= 200 && wr.status < 300) {
+                  applyLocalChatConfig(selectedModel, models, info.baseUrl, setModelOptions, statusEl);
+                  localConnectionVerified = true;
+                  syncRandomMsgUI();
+                  if (daemonEl) {
+                    daemonEl.className = 'mmt-odaemon running';
+                    daemonEl.textContent = ou('daemonRunning');
+                  }
+                  logElA.classList.add('ok');
+                  logElA.textContent = ou('startRunOk', { m: selectedModel });
+                  toast(ou('startRunOk', { m: selectedModel }), true);
+                } else {
+                  logElA.classList.add('err');
+                  logElA.textContent = ou('startRunWebOffline', { m: selectedModel });
+                }
+              }
+            } catch (err) {
+              logElA.classList.add('err');
+              logElA.textContent = ou('failed') + String((err && err.message) || err);
+            } finally {
+              if (typeof offProgress === 'function') { try { offProgress(); } catch {} offProgress = null; }
+              busy = false;
+              startRunBtn.disabled = false;
+              if (pullMoreBtn) pullMoreBtn.disabled = false;
+            }
+          };
+        }
+
         footEl.innerHTML = `<button type="button" class="mmt-obtn primary" id="mmto-done-btn">${escHtml(ou('btnDone'))}</button>`;
         footEl.querySelector('#mmto-done-btn').onclick = cleanupAndClose;
         return;
@@ -1969,11 +2436,22 @@
       #more-general .about-section-title{margin-bottom:6px;}
       #more-general .arow,#mmt-persona-overlay .arow{display:block;margin:12px 0 4px;color:#5a5060;font-size:11.5px;font-weight:500;}
       #more-general .arow:first-of-type{margin-top:2px;}
-      #more-general input[type=text],#more-general input[type=password],#more-general textarea,#mmt-persona-overlay textarea{
+      #more-general input[type=text],#more-general input[type=password],#more-general textarea,#mmt-persona-overlay textarea,#mmt-persona-overlay input[type=text],#mmt-persona-overlay input[type=number]{
         width:100%;border:1px solid #eee0e5;border-radius:9px;padding:7px 10px;font-size:12.5px;
         font-family:inherit;box-sizing:border-box;background:#fff;color:#2b2230;transition:border-color .15s;
         user-select:text !important;-webkit-user-select:text !important;}
-      #more-general input:focus,#more-general textarea:focus,#mmt-persona-overlay textarea:focus{outline:none;border-color:#f0a4b4;}
+      #more-general input:focus,#more-general textarea:focus,#mmt-persona-overlay textarea:focus,#mmt-persona-overlay input:focus{outline:none;border-color:#f0a4b4;}
+      #mmt-persona-overlay textarea:disabled,#mmt-persona-overlay input:disabled{background:#f7f3f5;color:#8e8494;cursor:not-allowed;}
+      #mmt-persona-overlay .mmt-card-edit-toggle{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:#fdf4f6;border:1px solid #f0dbe2;font-size:12.5px;font-weight:600;color:#4a4150;cursor:pointer;margin-bottom:8px;}
+      #mmt-persona-overlay .mmt-card-edit-toggle input{accent-color:#e56d84;cursor:pointer;width:auto;}
+      #mmt-persona-overlay .mmt-card-lock-banner{font-size:11.5px;line-height:1.55;padding:8px 10px;border-radius:9px;background:#fff8eb;border:1px solid #f3dcad;color:#8b5d12;margin-bottom:8px;}
+      #mmt-persona-overlay .mmt-card-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;margin-bottom:4px;}
+      @media (max-width:440px){#mmt-persona-overlay .mmt-card-grid{grid-template-columns:1fr;}}
+      #mmt-persona-overlay .mmt-psave-primary:disabled{opacity:.5;cursor:not-allowed;}
+      #mmt-ollama-overlay .mmt-odaemon{font-size:12px;line-height:1.55;padding:7px 10px;border-radius:9px;border:1px solid #e6e6ee;}
+      #mmt-ollama-overlay .mmt-odaemon.running{background:#eefaf2;border-color:#b2e2c4;color:#23824c;}
+      #mmt-ollama-overlay .mmt-odaemon.stopped{background:#fff8eb;border-color:#f3dcad;color:#8b5d12;}
+      #mmt-ollama-overlay .mmt-ostart-bar{display:flex;gap:8px;}
       #more-general textarea{height:68px;resize:vertical;line-height:1.6;}
       #mmt-persona-overlay textarea{min-height:86px;resize:vertical;line-height:1.6;}
       #mmt-persona-extra{min-height:72px !important;}
@@ -2131,7 +2609,10 @@
             <div class="about-section-title" style="opacity:0;height:0;">.</div>
             <div class="arow">${a('temperature', '温度')} <span id="mmta-temp-v"></span></div>
             <input type="range" id="mmta-temp" min="0" max="1.5" step="0.1">
-            <div class="row2" style="margin-top:14px;">
+            <div class="arow" id="mmta-allow-card-edit-row" style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:10px;">
+              <input type="checkbox" id="mmta-allow-card-edit"><span>${a('allowCardEditLabel', '允许修改默认角色卡（人设与参数）')}</span></div>
+            <div class="hint" style="margin-top:2px;">${a('allowCardEditHint', '默认关闭以维持学生原作人设；开启后可自由修改任意默认角色卡的称谓、学院、语气风格、独立温度与人设。')}</div>
+            <div class="row2" style="margin-top:12px;">
               <button class="mini" id="mmta-test" style="flex:1;">${a('test', '测试连接')}</button>
             </div>
           </div>
@@ -2216,6 +2697,19 @@
     model.onchange = () => { S.model = model.value.trim() || DEFAULTS.model; save(); syncRandomMsgUI(); };
     prompt.onchange = () => { S.prompt = prompt.value; save(); };
     temp.oninput = () => { S.temperature = Number(temp.value); tempV.textContent = S.temperature.toFixed(1); save(); };
+    const allowCardChk = $('mmta-allow-card-edit');
+    if (allowCardChk) {
+      allowCardChk.checked = !!S.allowCardEdit;
+      allowCardChk.onchange = () => { S.allowCardEdit = !!allowCardChk.checked; save(); };
+      const allowCardRow = $('mmta-allow-card-edit-row');
+      if (allowCardRow) {
+        allowCardRow.addEventListener('click', (e) => {
+          if (e.target === allowCardChk) return;
+          allowCardChk.checked = !allowCardChk.checked;
+          allowCardChk.dispatchEvent(new Event('change'));
+        });
+      }
+    }
     const visOn = $('mmta-vis-on'), visUrl = $('mmta-vis-url'), visModel = $('mmta-vis-model');
     visOn.checked = S.visOn !== false;
     if (visUrl) { visUrl.value = S.visBaseUrl || ''; visUrl.onchange = () => { S.visBaseUrl = visUrl.value.trim(); save(); }; }
@@ -2493,10 +2987,20 @@
     generate,
     settings: S,
     chatCompletionRich,
+    extractThinkingAndText,
+    isThinkingCapableModel,
     describeImage: (url, customPrompt) => describeImage(url, customPrompt),
     visionState: () => ({ visOn: S.visOn, visModel: S.visModel, visBaseUrl: S.visBaseUrl }),
     resolvePersonaBase,
     resolvePersonaExtra,
+    resolveCardOverrides,
+    setAllowCardEdit: (flag) => {
+      S.allowCardEdit = !!flag;
+      save();
+      const chk = typeof document !== 'undefined' && document.getElementById('mmta-allow-card-edit');
+      if (chk) chk.checked = !!S.allowCardEdit;
+      return S.allowCardEdit;
+    },
     setCustomPersona: (studentId, personaPrompt) => {
       if (studentId == null) return false;
       const map = loadPersonas();

@@ -405,46 +405,46 @@
     const text = String(rawText || '').trim();
     if (!text) return null;
 
-    // 1. Explicit slash commands
-    const slashMatch = text.match(/^\/(write|polish|rewrite|translate|tr|scam|check|code|html|python|py|pctf|dictate|call|camera|read|agent|mcp|upscale|rembg|erase|media|moment|draw|imagine|img|music|bgm|song|video|clip|mv)\b\s*([\s\S]*)$/i);
+    // 1. Explicit slash commands (Bilingual Chinese + English)
+    const slashMatch = text.match(/^\/(write|polish|rewrite|写作|润色|translate|tr|翻译|scam|check|防诈|诈骗|code|html|python|py|代码|pctf|dictate|听写|call|语音通话|camera|相机|read|朗读|agent|mcp|代理|upscale|超分|rembg|去背景|erase|消除|media|搜图|moment|视频查找|draw|imagine|img|画图|绘画|music|bgm|song|音乐|作曲|video|clip|mv|视频)(?:[\s:：]+([\s\S]*)|$)/i);
     if (slashMatch) {
       const cmd = slashMatch[1].toLowerCase();
       const arg = (slashMatch[2] || '').trim();
-      if (cmd === 'write' || cmd === 'polish' || cmd === 'rewrite') {
+      if (cmd === 'write' || cmd === 'polish' || cmd === 'rewrite' || cmd === '写作' || cmd === '润色') {
         return { toolId: 'writing_aid', params: { action: cmd === 'rewrite' ? 'rewrite' : 'polish' }, inputText: arg || text };
       }
-      if (cmd === 'translate' || cmd === 'tr') {
+      if (cmd === 'translate' || cmd === 'tr' || cmd === '翻译') {
         return { toolId: 'translate', params: { targetLang: /[\u4e00-\u9fa5]/.test(arg) ? 'en' : 'zh-CN' }, inputText: arg || text };
       }
-      if (cmd === 'scam' || cmd === 'check') {
+      if (cmd === 'scam' || cmd === 'check' || cmd === '防诈' || cmd === '诈骗') {
         return { toolId: 'scam_detector', params: {}, inputText: arg || text };
       }
-      if (cmd === 'code' || cmd === 'html' || cmd === 'python' || cmd === 'py') {
+      if (cmd === 'code' || cmd === 'html' || cmd === 'python' || cmd === 'py' || cmd === '代码') {
         return { toolId: 'code_sandbox', params: { language: (cmd === 'python' || cmd === 'py') ? 'python' : 'html' }, inputText: arg || text };
       }
       if (cmd === 'pctf') {
         return { toolId: 'custom_ai_persona', params: {}, inputText: arg || text };
       }
-      if (cmd === 'dictate') return { toolId: 'dictation', params: { openModal: true }, inputText: arg };
-      if (cmd === 'call') return { toolId: 'voice_chat', params: { openModal: true }, inputText: arg };
-      if (cmd === 'camera') return { toolId: 'live_camera', params: { openModal: true }, inputText: arg };
-      if (cmd === 'read') return { toolId: 'tts_read', params: { openModal: true }, inputText: arg };
-      if (cmd === 'agent' || cmd === 'mcp') return { toolId: 'smart_agent', params: { openModal: true }, inputText: arg };
-      if (cmd === 'upscale') {
+      if (cmd === 'dictate' || cmd === '听写') return { toolId: 'dictation', params: { openModal: true }, inputText: arg };
+      if (cmd === 'call' || cmd === '语音通话') return { toolId: 'voice_chat', params: { openModal: true }, inputText: arg };
+      if (cmd === 'camera' || cmd === '相机') return { toolId: 'live_camera', params: { openModal: true }, inputText: arg };
+      if (cmd === 'read' || cmd === '朗读') return { toolId: 'tts_read', params: { openModal: true }, inputText: arg };
+      if (cmd === 'agent' || cmd === 'mcp' || cmd === '代理') return { toolId: 'smart_agent', params: { openModal: true }, inputText: arg };
+      if (cmd === 'upscale' || cmd === '超分') {
         const scale = /4x|4倍/i.test(arg) ? 4 : 2;
         return { toolId: 'image_upscale', params: { inChat: true, scale }, inputText: arg };
       }
-      if (cmd === 'rembg') return { toolId: 'bg_remove', params: { inChat: true }, inputText: arg };
-      if (cmd === 'erase') return { toolId: 'object_eraser', params: { inChat: true, openModal: true }, inputText: arg };
-      if (cmd === 'media') return { toolId: 'media_search', params: { openModal: true, query: arg }, inputText: arg };
-      if (cmd === 'moment') return { toolId: 'video_moment', params: { openModal: true, query: arg }, inputText: arg };
-      if (cmd === 'draw' || cmd === 'imagine' || cmd === 'img') {
+      if (cmd === 'rembg' || cmd === '去背景') return { toolId: 'bg_remove', params: { inChat: true }, inputText: arg };
+      if (cmd === 'erase' || cmd === '消除') return { toolId: 'object_eraser', params: { inChat: true, openModal: true }, inputText: arg };
+      if (cmd === 'media' || cmd === '搜图') return { toolId: 'media_search', params: { openModal: true, query: arg }, inputText: arg };
+      if (cmd === 'moment' || cmd === '视频查找') return { toolId: 'video_moment', params: { openModal: true, query: arg }, inputText: arg };
+      if (cmd === 'draw' || cmd === 'imagine' || cmd === 'img' || cmd === '画图' || cmd === '绘画') {
         return { toolId: 'image_gen', params: { inChat: true }, inputText: arg || '樱花黄昏的浪漫插画' };
       }
-      if (cmd === 'music' || cmd === 'bgm' || cmd === 'song') {
+      if (cmd === 'music' || cmd === 'bgm' || cmd === 'song' || cmd === '音乐' || cmd === '作曲') {
         return { toolId: 'music_gen', params: { inChat: true }, inputText: arg || '温柔放松的 Lo-Fi 钢琴配乐' };
       }
-      if (cmd === 'video' || cmd === 'clip' || cmd === 'mv') {
+      if (cmd === 'video' || cmd === 'clip' || cmd === 'mv' || cmd === '视频') {
         return { toolId: 'video_gen', params: { inChat: true }, inputText: arg || '海边晚霞与微风分镜短片' };
       }
     }

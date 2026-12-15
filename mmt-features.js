@@ -760,6 +760,7 @@
   const DESKTOP_RESTORE_KEYS = [
     'mmt_ai_persona_v1',
     'mmt_ai_persona_extra_v1',
+    'mmt_ai_card_overrides_v1',
     'mmt_ai_memory_v1',
     'mmt_voice_map_v1',
     'mmt_gptsovits_map_v1',

@@ -52,6 +52,7 @@ contextBridge.exposeInMainWorld('mmtOllama', {
   inspect: (baseUrl) => ipcRenderer.invoke('mmt-ollama:inspect', { baseUrl }),
   checkModel: (model, opts) => ipcRenderer.invoke('mmt-ollama:check-model', { model, ...(opts || {}) }),
   installAndPull: (opts) => ipcRenderer.invoke('mmt-ollama:install-and-pull', opts || {}),
+  startAndRun: (opts) => ipcRenderer.invoke('mmt-ollama:start-and-run', opts || {}),
   onProgress: (cb) => {
     if (typeof cb !== 'function') return () => {};
     const fn = (_e, data) => { try { cb(data); } catch {} };

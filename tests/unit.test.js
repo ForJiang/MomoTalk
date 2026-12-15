@@ -1644,25 +1644,42 @@ test('ai-extension.js: persona editor moved to chat dialog & injects base + supp
   // 2. 聊天顶栏工具区精简：不再注入 #mmt-persona-btn（仅保留播放与截图），人设弹窗通过展开栏 openPersonaModal 打开
   assert.equal(doc.getElementById('mmt-persona-btn'), null);
 
-  // 3. 打开弹窗，基础人设与补充设定框均可正常输入（disabled === false）
+  // 3. 打开弹窗：默认角色卡编辑开关关闭时锁定默认学生角色卡以维持原设；开启开关后解锁所有参数与人设
   windowObj.mmtAi.openPersonaModal();
   const ov = doc.getElementById('mmt-persona-overlay');
   assert.ok(ov);
   const ta = doc.getElementById('mmta-persona');
   const extraTa = doc.getElementById('mmta-persona-extra');
-  assert.ok(ta && extraTa);
+  const allowChk = doc.getElementById('mmta-modal-allow-card-edit');
+  const senseiInp = doc.getElementById('mmta-card-sensei');
+  const tempInp = doc.getElementById('mmta-card-temp');
+  assert.ok(ta && extraTa && allowChk && senseiInp && tempInp);
+  assert.equal(allowChk.checked, false);
+  assert.equal(ta.disabled, true);
+  assert.equal(extraTa.disabled, true);
+  assert.equal(senseiInp.disabled, true);
+  assert.match(ta.value, /阿拜多斯/);
+
+  // 开启「允许修改默认角色卡」开关后所有字段解锁
+  allowChk.checked = true;
+  allowChk.onchange();
+  assert.equal(windowObj.mmtAi.settings.allowCardEdit, true);
   assert.equal(ta.disabled, false);
   assert.equal(extraTa.disabled, false);
-  assert.match(ta.value, /阿拜多斯/);
+  assert.equal(senseiInp.disabled, false);
 
   ta.value = '你是加班中的小鸟游星野，语气温柔慵懒。';
   extraTa.value = '当前情境：在阿拜多斯天台一起喝冰咖啡，严格称呼对方为“老师”，绝对不要提及AI或系统提示词。';
+  senseiInp.value = '老师大人';
+  tempInp.value = '0.5';
   doc.getElementById('mmta-psave').click();
 
   assert.equal(doc.getElementById('mmt-persona-overlay'), null);
   assert.equal(windowObj.mmtAi.resolvePersonaExtra(curState), '当前情境：在阿拜多斯天台一起喝冰咖啡，严格称呼对方为“老师”，绝对不要提及AI或系统提示词。');
+  assert.equal(windowObj.mmtAi.resolveCardOverrides(curState).senseiTitle, '老师大人');
+  assert.equal(windowObj.mmtAi.resolveCardOverrides(curState).temperature, 0.5);
 
-  // 4. 生成回复时，基础人设与补充设定全部注入到系统上下文 messages[0]
+  // 4. 生成回复时，基础人设、角色卡参数与补充设定全部注入到系统上下文 messages[0]，并应用独立温度
   Object.assign(windowObj.mmtAi.settings, {
     enabled: true,
     baseUrl: 'https://cloud.example.com/v1',
@@ -1672,15 +1689,25 @@ test('ai-extension.js: persona editor moved to chat dialog & injects base + supp
   await windowObj.mmtAi.generate();
   assert.ok(sentPayload && Array.isArray(sentPayload.messages));
   assert.equal(sentPayload.messages[0].role, 'system');
+  assert.equal(sentPayload.temperature, 0.5);
   assert.match(sentPayload.messages[0].content, /你是加班中的小鸟游星野/);
+  assert.match(sentPayload.messages[0].content, /老师大人/);
   assert.match(sentPayload.messages[0].content, /在阿拜多斯天台一起喝冰咖啡/);
 
-  // 5. 恢复默认后同时清空自定义人设与补充设定
+  // 关闭开关后自动恢复默认原设（不丢失已保存数据，重开可继续生效）
+  windowObj.mmtAi.setAllowCardEdit(false);
+  assert.equal(windowObj.mmtAi.resolvePersonaExtra(curState), '');
+  assert.equal(windowObj.mmtAi.resolveCardOverrides(curState), null);
+  assert.match(windowObj.mmtAi.resolvePersonaBase(curState).text, /阿拜多斯/);
+
+  // 重新开启并恢复默认后同时清空自定义人设、角色卡参数与补充设定
+  windowObj.mmtAi.setAllowCardEdit(true);
   windowObj.mmtAi.openPersonaModal();
   assert.equal(doc.getElementById('mmta-persona-extra').value.includes('冰咖啡'), true);
   doc.getElementById('mmta-pclear').click();
   assert.equal(doc.getElementById('mmta-persona-extra').value, '');
   assert.equal(JSON.parse(localStorage.getItem('mmt_ai_persona_extra_v1') || '{}')[curState.id], undefined);
+  assert.equal(JSON.parse(localStorage.getItem('mmt_ai_card_overrides_v1') || '{}')[String(curState.id)], undefined);
 });
 
 test('mmt-locale.js & mmt-features.js: contributor 星野白夜 card + WeChat QR modal & donate folders (forjiang / 星野白夜)', async () => {
@@ -2685,7 +2712,8 @@ test('v1.33.0: realistic random proactive messaging in General Settings (eligibi
   assert.equal(randomPaceWrap.classList.contains('mmt-hide'), false);
   assert.equal(localStorage.getItem('mmt_demo_mode_v1'), '0');
 
-  // 7. 为学生写入自定义补充设定后触发随机主动发信：必须同时携带人设 + 补充设定 + 历史上下文，且后台对话自动累加未读角标
+  // 7. 开启默认角色卡编辑开关并为学生写入自定义补充设定后触发随机主动发信：必须同时携带人设 + 补充设定 + 历史上下文，且后台对话自动累加未读角标
+  windowObj.mmtAi.setAllowCardEdit(true);
   localStorage.setItem('mmt_ai_persona_extra_v1', JSON.stringify({
     [chatIdA]: '补充情境：星野正靠在阿拜多斯天台栏杆旁吹风，语气慵懒亲切。',
   }));
@@ -2719,7 +2747,7 @@ test('v1.33.0: realistic random proactive messaging in General Settings (eligibi
 
 test('v1.33.1: collapsible model thinking (Gemma4 reasoning), exit-safe per-chat AI queue + typing-dot animation, About layout/version, and unified peach favicon', async () => {
   // 1. 验证网页与静态资产配置中的版本号、About 排版顺序、及标题栏图标统一为图1圆角桃子图标
-  assert.ok(typeof PKG_JSON.version === 'string' && /^1\.33\./.test(PKG_JSON.version));
+  assert.ok(typeof PKG_JSON.version === 'string' && /^1\.(3[3-9]|[4-9]\d)\./.test(PKG_JSON.version));
   const htmlSrc = fs.readFileSync(path.join(ROOT, 'www', 'index.html'), 'utf8');
   const cafeHtmlSrc = fs.readFileSync(path.join(ROOT, 'www', 'cafe', 'index.html'), 'utf8');
   assert.match(cafeHtmlSrc, /rel="icon"[^>]+href="\.\.\/resources\/MomoTalk_favicon\.png"/);
@@ -3353,10 +3381,10 @@ test('v1.33.4: wallpaper crop math, animated WebP skip, avatar HTTPS upgrade & b
   assert.equal(modalCalls, 0, 'broken student avatar should degrade quietly without blocking modal');
 
   // 3. v1.33.4 历史版本与打包/Release 说明核对
-  assert.match(PKG_JSON.version, /^1\.33\.\d+$/);
+  assert.match(PKG_JSON.version, /^1\.(3[3-9]|[4-9]\d)\.\d+$/);
   const pkgLock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
-  assert.match(pkgLock.version, /^1\.33\.\d+$/);
-  assert.match(RUNNING_DATAS.about.version, /^v1\.33\.\d+$/);
+  assert.match(pkgLock.version, /^1\.(3[3-9]|[4-9]\d)\.\d+$/);
+  assert.match(RUNNING_DATAS.about.version, /^v1\.(3[3-9]|[4-9]\d)\.\d+$/);
   const v1334Notes = fs.readFileSync(path.join(ROOT, 'docs', 'releases', 'v1.33.4.md'), 'utf8');
   assert.match(v1334Notes, /^## MomoTalk v1\.33\.4/);
   assert.match(v1334Notes, /MomoTalk-1\.33\.4-windows-x64\.exe/);
@@ -3481,11 +3509,7 @@ test('v1.33.5: ForJiang donate label, seamless theme btn, stacked vision model c
   const webBridgeSrc = fs.readFileSync(path.join(ROOT, 'web', 'web-bridge.js'), 'utf8');
   assert.match(webBridgeSrc, /window\.mmtBackup\s*=/);
 
-  // 7. v1.33.5 版本号与全平台 Release 说明校验（禁含逆向/解包字段）
-  assert.equal(PKG_JSON.version, '1.33.5');
-  const pkgLock5 = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
-  assert.equal(pkgLock5.version, '1.33.5');
-  assert.equal(RUNNING_DATAS.about.version, 'v1.33.5');
+  // 7. v1.33.5 Release 文档规范校验（版本号升级至 v1.34.5 在下方独立用例中校验）
   const v1335Notes = fs.readFileSync(path.join(ROOT, 'docs', 'releases', 'v1.33.5.md'), 'utf8');
   assert.match(v1335Notes, /^## MomoTalk v1\.33\.5/);
   assert.match(v1335Notes, /MomoTalk-1\.33\.5-windows-x64\.exe/);
@@ -3494,4 +3518,154 @@ test('v1.33.5: ForJiang donate label, seamless theme btn, stacked vision model c
   assert.match(v1335Notes, /MomoTalk-1\.33\.5-android\.apk/);
   assert.match(v1335Notes, /MomoTalk-1\.33\.5-web\.zip/);
   assert.equal(/逆向|解包|拆包|Blue Archive|\bBA\b/i.test(v1335Notes), false);
+});
+
+test('v1.34.5 fixes: card edit toggle, cafe EN badge, Gemma/DeepSeek thinking, Ollama start-and-run, remove append-btn, bilingual commands', async () => {
+  // 1. 版本号与 Release Notes 校验
+  assert.equal(PKG_JSON.version, '1.34.5');
+  const pkgLock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
+  assert.equal(pkgLock.version, '1.34.5');
+  assert.equal(RUNNING_DATAS.about.version, 'v1.34.5');
+  const v1345Notes = fs.readFileSync(path.join(ROOT, 'docs', 'releases', 'v1.34.5.md'), 'utf8');
+  assert.match(v1345Notes, /^## MomoTalk v1\.34\.5/);
+  assert.match(v1345Notes, /MomoTalk-1\.34\.5-windows-x64\.exe/);
+  assert.match(v1345Notes, /MomoTalk-1\.34\.5-web\.zip/);
+  assert.equal(/逆向|解包|拆包|Blue Archive|\bBA\b/i.test(v1345Notes), false);
+
+  // 2. 移除聊天输入区右下角「追加」按钮，且 normalizeItem 保留 thinking 字段
+  const htmlSrc = fs.readFileSync(path.join(ROOT, 'www', 'index.html'), 'utf8');
+  assert.equal(/<button[^>]*id="append-btn"/.test(htmlSrc), false);
+  assert.match(htmlSrc, /const thinking = pickString\(raw\.thinking\);/);
+
+  // 3. 咖啡厅英文模式无残留中文（0 students / 3 items）
+  const cafeSrc = fs.readFileSync(path.join(ROOT, 'www', 'cafe', 'cafe-engine.js'), 'utf8');
+  assert.match(cafeSrc, /unitStudents:\s*' students'/);
+  assert.match(cafeSrc, /unitItems:\s*' items'/);
+
+  // 4. 中英双语指令解析（weixin-ilink.js + agent-tools.js）
+  const weixinCore = require(path.join(ROOT, 'core', 'weixin-ilink.js'));
+  assert.equal(weixinCore.parseWeixinCommand('/menu').type, 'menu');
+  assert.equal(weixinCore.parseWeixinCommand('/菜单').type, 'menu');
+  assert.equal(weixinCore.parseWeixinCommand('/student:"Arona"').targetName, 'Arona');
+  assert.equal(weixinCore.parseWeixinCommand('/学生：“小鸟游星野”').targetName, '小鸟游星野');
+  const customEn = weixinCore.parseWeixinCommand('/custom:"Plana"+"Calm assistant of Shittim Chest"');
+  assert.equal(customEn.type, 'create_custom_student');
+  assert.equal(customEn.name, 'Plana');
+  assert.match(customEn.persona, /Shittim Chest/);
+  assert.equal(weixinCore.parseWeixinCommand('/students').type, 'list_students');
+  assert.equal(weixinCore.parseWeixinCommand('/status').type, 'status');
+  const menuTxt = weixinCore.buildCommandMenuText();
+  assert.match(menuTxt, /\/menu/);
+  assert.match(menuTxt, /\/student:/);
+  assert.match(menuTxt, /\/custom:/);
+
+  const agentTools = require(path.join(ROOT, 'core', 'agent-tools.js'));
+  assert.equal(agentTools.detectNaturalToolIntent('/draw a blue sky').toolId, 'image_gen');
+  assert.equal(agentTools.detectNaturalToolIntent('/画图 一片蔚蓝天空').toolId, 'image_gen');
+  assert.equal(agentTools.detectNaturalToolIntent('/translate hello world').toolId, 'translate');
+  assert.equal(agentTools.detectNaturalToolIntent('/music lo-fi chill').toolId, 'music_gen');
+  assert.equal(agentTools.detectNaturalToolIntent('/音乐 治愈钢琴曲').toolId, 'music_gen');
+
+  // 5. Gemma & DeepSeek 思考过程提取 + 请求参数 + Ollama 唤起并运行按钮
+  const env = createDomSandbox('http://127.0.0.1:18086/tok/index.html');
+  const { windowObj, doc } = env;
+  const moreGen = doc.createElement('div');
+  moreGen.id = 'more-general';
+  doc.body.appendChild(moreGen);
+
+  const calls = [];
+  windowObj.mmtVoiceBridge = {
+    request: async (url, opts) => {
+      calls.push({ url, body: opts && opts.body ? JSON.parse(opts.body) : null });
+      if (url.endsWith('/api/chat')) {
+        return {
+          status: 200,
+          text: JSON.stringify({
+            message: {
+              thinking: '先思考老师的问题，再保持阿洛娜的元气语气回复。',
+              content: '老师早上好呀！今天的日程已经整理好啦～',
+            },
+          }),
+        };
+      }
+      if (url.includes('api.deepseek.com')) {
+        return {
+          status: 200,
+          text: JSON.stringify({
+            choices: [{
+              message: {
+                reasoning_content: '分析老师提出的问题要点。',
+                content: '明白，老师！我马上处理。',
+              },
+            }],
+          }),
+        };
+      }
+      return { status: 200, text: JSON.stringify({ choices: [{ message: { content: 'ok' } }] }) };
+    },
+  };
+  let startAndRunArgs = null;
+  windowObj.mmtOllama = {
+    inspect: async () => ({
+      platform: 'win',
+      installed: true,
+      running: false,
+      models: ['gemma4:e4b', 'qwen2.5:7b'],
+      baseUrl: 'http://127.0.0.1:11434/v1',
+    }),
+    startAndRun: async (arg) => {
+      startAndRunArgs = arg;
+      return { ok: true, model: arg.model, models: ['gemma4:e4b', 'qwen2.5:7b'], baseUrl: 'http://127.0.0.1:11434/v1' };
+    },
+    onProgress: () => () => {},
+  };
+  windowObj.mmtSafe = { encrypt: async (s) => 'enc:' + s, decrypt: async (s) => s, storeKey: () => {}, loadKey: async () => '' };
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'ai-extension.js'), 'utf8'), env.ctx);
+
+  // 5a) Gemma 4 / Ollama thinking via native /api/chat + think:true
+  calls.length = 0;
+  const gemmaRes = await windowObj.mmtAi.chatCompletionRich(
+    [{ role: 'user', content: '早安' }],
+    0.7,
+    { baseUrl: 'http://127.0.0.1:11434/v1', model: 'gemma4:e4b' }
+  );
+  assert.equal(gemmaRes.thinking, '先思考老师的问题，再保持阿洛娜的元气语气回复。');
+  assert.equal(gemmaRes.text, '老师早上好呀！今天的日程已经整理好啦～');
+  const gemmaCall = calls.find((c) => c.url === 'http://127.0.0.1:11434/api/chat');
+  assert.ok(gemmaCall, 'Ollama Gemma4 应优先调用原生 /api/chat');
+  assert.equal(gemmaCall.body.think, true);
+
+  // 5b) DeepSeek API (deepseek-chat) sends thinking:{type:'enabled'} and parses reasoning_content
+  const dsRes = await windowObj.mmtAi.chatCompletionRich(
+    [{ role: 'user', content: '帮我安排日程' }],
+    0.7,
+    { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', apiKey: 'sk-test' }
+  );
+  assert.equal(dsRes.thinking, '分析老师提出的问题要点。');
+  assert.equal(dsRes.text, '明白，老师！我马上处理。');
+  const dsCall = calls.find((c) => c.url.includes('api.deepseek.com'));
+  assert.ok(dsCall);
+  assert.deepEqual(dsCall.body.thinking, { type: 'enabled' });
+
+  // 5c) Gemma 4 inline <|channel>thought...<channel|> and <|thought|>...<|thought|> extraction
+  const chParsed = windowObj.mmtAi.extractThinkingAndText({
+    choices: [{ message: { content: '<|channel>thought\nLet me plan the answer.<channel|>Hello Sensei!' } }],
+  });
+  assert.equal(chParsed.thinking, 'Let me plan the answer.');
+  assert.equal(chParsed.text, 'Hello Sensei!');
+
+  const tokParsed = windowObj.mmtAi.extractThinkingAndText({
+    choices: [{ message: { content: '<|thought|>Check schedule first.<|thought|>All clear, Sensei!' } }],
+  });
+  assert.equal(tokParsed.thinking, 'Check schedule first.');
+  assert.equal(tokParsed.text, 'All clear, Sensei!');
+
+  // 5d) Ollama 弹窗检测到本机存在模型但未后台运行时，提供「唤起 Ollama 并运行此模型」按钮并可一键启动
+  await windowObj.mmtAi.openOllamaFetchModal(() => {}, doc.createElement('div'));
+  const startRunBtn = doc.getElementById('mmto-start-run');
+  assert.ok(startRunBtn, '应渲染 #mmto-start-run 唤起并运行按钮');
+  assert.match(doc.getElementById('mmto-daemon-state').textContent, /未在后台运行/);
+  await startRunBtn.onclick();
+  assert.ok(startAndRunArgs && startAndRunArgs.model);
+  assert.match(doc.getElementById('mmto-daemon-state').textContent, /后台运行中/);
 });

@@ -229,14 +229,14 @@
 
   function buildCommandMenuText() {
     return [
-      '【MomoTalk 指令菜单】',
-      '1. /菜单 — 查看全部可用指令',
-      '2. /学生：“学生名字” — 切换对话学生（若未添加将自动从学生库添加；找不到时可自定义添加）',
-      '3. /自定义学生：“学生名”+“人设描述” — 直接创建带人设的自定义学生并自动切换对话',
-      '4. /角色 — 查看当前已添加的学生列表',
-      '5. /draw <画面> · /music <风格> · /video <主题> — 创作图片、音乐或短视频',
-      '6. /translate <文本> · /write <需求> · /scam <链接或文本> · /code <需求> — 翻译、写作、防诈或代码',
-      '7. 确认 #XXXX / 取消 — 审批或拒绝受保护的外部操作（/status 查看当前状态）',
+      '【MomoTalk 指令菜单 / Command Menu】',
+      '1. /菜单 | /menu — 查看全部可用指令 / Show all commands',
+      '2. /学生：“学生名字” | /student:"Name" — 切换或自动从学生库添加学生 / Switch or auto-add student',
+      '3. /自定义学生：“学生名”+“人设描述” | /custom:"Name"+"Persona" — 创建带人设的自定义学生并自动切换 / Create custom student with persona & switch',
+      '4. /角色 | /students — 查看当前已添加的学生列表 / List added students',
+      '5. /画图 | /draw · /音乐 | /music · /视频 | /video — 创作图片、音乐或短视频 / Create image, music, or video',
+      '6. /翻译 | /translate · /写作 | /write · /防诈 | /scam · /代码 | /code — 翻译、写作、防诈或代码 / Translate, write, scam check, or code',
+      '7. /状态 | /status · 确认 #XXXX | confirm #XXXX · 取消 | cancel — 状态与外部操作审批 / Status & remote approval',
     ].join('\n');
   }
 
@@ -244,7 +244,7 @@
     var text = String(rawText || '').trim();
     if (!text) return null;
 
-    // 1. Remote approval confirmation or cancel: `确认 #1234`, `同意 1234`, `取消`
+    // 1. Remote approval confirmation or cancel (Bilingual): `确认 #1234`, `confirm #1234`, `取消`, `cancel`
     var aprMatch = text.match(/^(?:确认|同意|批准|confirm|approve)\s*#?(\d{4})$/i);
     if (aprMatch) {
       return { type: 'approval', approve: true, code: aprMatch[1] };
@@ -253,13 +253,14 @@
       return { type: 'approval', approve: false, code: '' };
     }
 
-    // 2. Command menu: `/菜单` / `/menu`
+    // 2. Command menu (Bilingual): `/菜单` | `/menu`
     if (/^\/(?:菜单|menu)$/i.test(text)) {
       return { type: 'menu' };
     }
 
-    // 3. Create custom student with persona: `/自定义学生：“学生名”+“人设描述”` (supports multiline +)
-    var customMatch = text.match(/^\/自定义学生(?:[:：\s]+)([\s\S]+)$/i);
+    // 3. Create custom student with persona (Bilingual, single-line & multiline +):
+    //    `/自定义学生：“学生名”+“人设描述”` | `/custom:"Name"+"Persona"` | `/custom-student:"Name"+"Persona"`
+    var customMatch = text.match(/^\/(?:自定义学生|custom(?:[-_]?student)?)(?:[:：\s]+)([\s\S]+)$/i);
     if (customMatch) {
       var body = customMatch[1].trim();
       var plusIdx = body.search(/[+＋]/);
@@ -272,8 +273,9 @@
       };
     }
 
-    // 4. Switch or auto-add student: `/学生：“学生名字”`, `/switch 白子`, `/切换 星野`, `/角色 星野`
-    var stuMatch = text.match(/^\/学生(?:[:：\s]+)([\s\S]+)$/i);
+    // 4. Switch or auto-add student (Bilingual):
+    //    `/学生：“学生名字”` | `/student:"Name"` | `/switch Name` | `/切换 名字`
+    var stuMatch = text.match(/^\/(?:学生|student)(?:[:：\s]+)([\s\S]+)$/i);
     if (stuMatch) {
       return { type: 'switch_student', targetName: stripMatchingQuotes(stuMatch[1]) };
     }
@@ -285,8 +287,8 @@
       return { type: 'list_students' };
     }
 
-    // 5. Status & help
-    if (/^\/status$/i.test(text)) return { type: 'status' };
+    // 5. Status & help (Bilingual)
+    if (/^\/(?:状态|status)$/i.test(text)) return { type: 'status' };
     if (/^\/(?:help|帮助)$/i.test(text)) return { type: 'help' };
 
     return null;

@@ -87,7 +87,6 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z"/></svg>
                 </button>
                 <button class="send-btn" id="send-btn" onclick="sendMessage('new')"></button>
-                <button class="append-btn" id="append-btn" onclick="sendMessage('append')"></button>
             </div>
             <div class="chat-more-panel" id="more-panel">
                 <div class="more-tiles" id="more-tiles">
@@ -2107,6 +2106,8 @@ function normalizeItem(raw) {
         const text = pickString(raw.text != null ? raw.text : raw.content);
         if (!text) return null;
         it.text = text;
+        const thinking = pickString(raw.thinking);
+        if (thinking) it.thinking = thinking;
     } else if (type === 'reply') {
         let options = Array.isArray(raw.options)
             ? raw.options.map(x => pickString(x)).filter(Boolean)
@@ -3517,7 +3518,8 @@ function startPlayback() {
     document.getElementById('chat-input-area').classList.add('disabled');
     document.getElementById('chat-input').disabled = true;
     document.getElementById('send-btn').disabled = true;
-    document.getElementById('append-btn').disabled = true;
+    const appendBtnEl = document.getElementById('append-btn');
+    if (appendBtnEl) appendBtnEl.disabled = true;
     document.getElementById('btn-more').disabled = true;
     updatePlaybackProgress();
     playbackNext();
