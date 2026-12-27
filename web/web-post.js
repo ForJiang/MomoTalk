@@ -56,7 +56,13 @@
     for (const id of removeIds) {
       const el = document.getElementById(id);
       if (el && el.style.display !== 'none') {
-        el.remove();
+        if (typeof el._close === 'function') {
+          el._close();
+        } else {
+          const closeBtn = el.querySelector('.mmt-agent-close');
+          if (closeBtn && typeof closeBtn.click === 'function') closeBtn.click();
+          else el.remove();
+        }
         e.preventDefault();
         return;
       }

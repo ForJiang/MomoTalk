@@ -6,6 +6,24 @@ const dns = require('node:dns');
 const ALLOWED_PROXY_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
 const DEFAULT_MAX_RESP_BYTES = 32 * 1024 * 1024;
 const SENSITIVE_REDIRECT_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie', 'x-api-key']);
+const DNS_CACHE_TTL_MS = 30000;
+const DNS_CACHE_MAX = 256;
+const dnsLookupCache = new Map();
+
+function isPrivateOrReservedIpv4Octets(oct) {
+  if (!oct) return false;
+  const [a, b, c, d] = oct;
+  if (a === 0) return true; // 0.0.0.0/8
+  if (a === 10) return true; // 10.0.0.0/8
+  if (a === 127) return true; // 127.0.0.0/8 loopback
+  if (a === 169 && b === 254) return true; // link-local / cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT + 100.100.100.200
+  if (a === 192 && b === 0 && c === 0 && d === 192) return true; // Oracle Cloud metadata
+  if (a >= 224) return true; // Multicast & reserved
+  return false;
+}
 
 function parseIpv4Octets(ip) {
   const parts = String(ip || '').split('.');
@@ -90,11 +108,12 @@ function isBlockedSsrfHost(rawHost) {
     if (g[0] === 0xfd00 && g[1] === 0x0ec2 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0 && g[6] === 0 && g[7] === 0x0254) {
       return true; // fd00:ec2::254 AWS IMDSv2 IPv6
     }
-    // Check embedded IPv4 in IPv4-mapped (::ffff:a.b.c.d), IPv4-translated (::ffff:0:a.b.c.d), or IPv4-compatible (::a.b.c.d)
+    // Check embedded IPv4 in IPv4-mapped (::ffff:a.b.c.d), IPv4-translated (::ffff:0:a.b.c.d), IPv4-compatible (::a.b.c.d), or NAT64 (64:ff9b::/96)
     const isMapped = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff;
     const isTranslated = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0xffff && g[5] === 0;
     const isCompat = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0 && !(g[6] === 0 && g[7] === 1);
-    if (isMapped || isTranslated || isCompat) {
+    const isNat64 = g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0;
+    if (isMapped || isTranslated || isCompat || isNat64) {
       const v4 = `${(g[6] >> 8) & 0xff}.${g[6] & 0xff}.${(g[7] >> 8) & 0xff}.${g[7] & 0xff}`;
       if (isBlockedIpv4(v4)) return true;
     }
@@ -102,26 +121,101 @@ function isBlockedSsrfHost(rawHost) {
   return false;
 }
 
-async function checkResolvedSsrf(rawUrl, lookupImpl) {
+function isNonPublicHost(rawHost) {
+  const h = String(rawHost || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '').split('%')[0];
+  if (!h) return true;
+  if (isBlockedSsrfHost(h)) return true;
+  if (
+    h === 'localhost' ||
+    h.endsWith('.localhost') ||
+    h.endsWith('.local') ||
+    h.endsWith('.internal')
+  ) {
+    return true;
+  }
+  const oct = parseIpv4Octets(h);
+  if (oct && isPrivateOrReservedIpv4Octets(oct)) return true;
+  const g = parseIpv6Groups(h);
+  if (g) {
+    if (g.every((v) => v === 0)) return true;
+    if (g.slice(0, 7).every((v) => v === 0) && g[7] === 1) return true; // ::1
+    if ((g[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+    if ((g[0] & 0xffc0) === 0xfe80) return true; // fe80::/10
+    if ((g[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+    const isMapped = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff;
+    const isTranslated = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0xffff && g[5] === 0;
+    const isCompat = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0;
+    const isNat64 = g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0;
+    if (isMapped || isTranslated || isCompat || isNat64) {
+      const embedded = [(g[6] >> 8) & 0xff, g[6] & 0xff, (g[7] >> 8) & 0xff, g[7] & 0xff];
+      if (isPrivateOrReservedIpv4Octets(embedded)) return true;
+    }
+  }
+  return false;
+}
+
+async function cachedDnsLookup(host, lookupImpl, signal) {
+  if (lookupImpl) {
+    return await lookupImpl(host, { all: true, verbatim: true });
+  }
+  const nowTs = Date.now();
+  const hit = dnsLookupCache.get(host);
+  if (hit && hit.expiresAt > nowTs) return hit.records;
+  const lookupPromise = dns.promises.lookup(host, { all: true, verbatim: true });
+  let records;
+  if (signal) {
+    if (signal.aborted) {
+      const abortErr = new Error('DNS lookup aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+    records = await new Promise((resolve, reject) => {
+      const onAbort = () => {
+        const abortErr = new Error('DNS lookup aborted');
+        abortErr.name = 'AbortError';
+        reject(abortErr);
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      lookupPromise.then(
+        (res) => { signal.removeEventListener('abort', onAbort); resolve(res); },
+        (err) => { signal.removeEventListener('abort', onAbort); reject(err); }
+      );
+    });
+  } else {
+    records = await lookupPromise;
+  }
+  if (dnsLookupCache.size >= DNS_CACHE_MAX) {
+    const oldestKey = dnsLookupCache.keys().next().value;
+    dnsLookupCache.delete(oldestKey);
+  }
+  dnsLookupCache.set(host, { records, expiresAt: nowTs + DNS_CACHE_TTL_MS });
+  return records;
+}
+
+async function checkResolvedSsrf(rawUrl, lookupImpl, opts = {}) {
   let u;
   try {
     u = new URL(String(rawUrl || ''));
   } catch {
     return null;
   }
+  const publicOnly = Boolean(opts && opts.publicOnly);
   const h = String(u.hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
-  if (!h || h === 'localhost' || net.isIP(h) !== 0) return null;
-  const doLookup = lookupImpl || ((host, opts) => dns.promises.lookup(host, opts));
+  if (!h || (!publicOnly && h === 'localhost') || net.isIP(h) !== 0) {
+    if (publicOnly && h && isNonPublicHost(h)) return 'blocked resolved host: ' + h;
+    return null;
+  }
   try {
-    const records = await doLookup(h, { all: true, verbatim: true });
+    const records = await cachedDnsLookup(h, lookupImpl, opts && opts.signal);
     const list = Array.isArray(records) ? records : (records ? [records] : []);
     for (const rec of list) {
       const addr = typeof rec === 'string' ? rec : (rec && rec.address);
-      if (addr && isBlockedSsrfHost(addr)) {
+      if (addr && (publicOnly ? isNonPublicHost(addr) : isBlockedSsrfHost(addr))) {
         return 'blocked resolved host: ' + addr;
       }
     }
-  } catch {
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw err;
     // Allow system-proxy / offline fetch handlers to surface real transport errors when DNS fails locally
   }
   return null;
@@ -145,7 +239,12 @@ function validateProxyRequest(rawUrl, opts = {}) {
   if (u.protocol !== 'http:' && u.protocol !== 'https:') {
     return 'blocked protocol: ' + u.protocol;
   }
-  if (isBlockedSsrfHost(u.hostname)) {
+  if (opts.publicOnly) {
+    if (u.username || u.password) return 'blocked credentials in URL';
+    if (isNonPublicHost(u.hostname)) {
+      return 'blocked host: ' + (u.hostname || '').toLowerCase();
+    }
+  } else if (isBlockedSsrfHost(u.hostname)) {
     return 'blocked host: ' + (u.hostname || '').toLowerCase();
   }
   const method = String(opts.method || 'GET').toUpperCase();
@@ -198,12 +297,22 @@ function isBinaryMime(mime) {
 }
 
 async function executeProxiedFetch(fetchImpl, rawUrl, opts = {}, maxBytes = DEFAULT_MAX_RESP_BYTES) {
+  const capBytes = Number(opts.maxBytes) > 0 ? Math.min(DEFAULT_MAX_RESP_BYTES, Number(opts.maxBytes)) : maxBytes;
+  const publicOnly = Boolean(opts.publicOnly);
   const errMsg = validateProxyRequest(rawUrl, opts);
   if (errMsg) return { status: 0, error: errMsg, validationError: true };
 
   const timeoutMs = Math.max(500, Math.min(300000, Number(opts.timeoutMs) || 30000));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  const cancelBody = async (resp) => {
+    try {
+      if (resp && resp.body && typeof resp.body.cancel === 'function') {
+        await resp.body.cancel();
+      }
+    } catch {}
+  };
 
   try {
     let currentUrl = String(rawUrl);
@@ -220,7 +329,7 @@ async function executeProxiedFetch(fetchImpl, rawUrl, opts = {}, maxBytes = DEFA
 
     let r = null;
     for (let hop = 0; hop <= 5; hop++) {
-      const dnsErr = await checkResolvedSsrf(currentUrl, opts.lookupImpl);
+      const dnsErr = await checkResolvedSsrf(currentUrl, opts.lookupImpl, { publicOnly, signal: controller.signal });
       if (dnsErr) return { status: 0, error: dnsErr, validationError: true };
 
       r = await fetchImpl(currentUrl, {
@@ -233,6 +342,7 @@ async function executeProxiedFetch(fetchImpl, rawUrl, opts = {}, maxBytes = DEFA
       if ([301, 302, 303, 307, 308].includes(r.status)) {
         const loc = r.headers && r.headers.get('location');
         if (!loc) break;
+        await cancelBody(r);
         if (hop === 5) return { status: 0, error: 'blocked redirect: too many hops' };
         let nextUrl;
         try {
@@ -240,7 +350,7 @@ async function executeProxiedFetch(fetchImpl, rawUrl, opts = {}, maxBytes = DEFA
         } catch {
           return { status: 0, error: 'blocked redirect URL' };
         }
-        const redirErr = validateProxyRequest(nextUrl, { method });
+        const redirErr = validateProxyRequest(nextUrl, { method, publicOnly });
         if (redirErr) return { status: 0, error: 'blocked redirect: ' + redirErr };
         try {
           if (new URL(nextUrl).origin !== new URL(currentUrl).origin) {
@@ -259,10 +369,11 @@ async function executeProxiedFetch(fetchImpl, rawUrl, opts = {}, maxBytes = DEFA
 
     const mime = (r.headers && r.headers.get('content-type')) || '';
     const lenHdr = Number((r.headers && r.headers.get('content-length')) || 0);
-    if (lenHdr > maxBytes) {
+    if (lenHdr > capBytes) {
+      await cancelBody(r);
       return { status: 0, error: 'response too large', tooLarge: true };
     }
-    const buf = await readResponseBufferCapped(r, maxBytes);
+    const buf = await readResponseBufferCapped(r, capBytes);
     if (isBinaryMime(mime)) {
       return { status: r.status, mime, text: '', b64: buf.toString('base64') };
     }
@@ -284,6 +395,7 @@ module.exports = {
   ALLOWED_PROXY_METHODS,
   DEFAULT_MAX_RESP_BYTES,
   isBlockedSsrfHost,
+  isNonPublicHost,
   validateProxyRequest,
   checkResolvedSsrf,
   readResponseBufferCapped,

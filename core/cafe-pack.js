@@ -17,15 +17,21 @@ function setPackScanCache(key, val) {
   }
 }
 
+const packRealpathCache = new Map();
 function invalidateCafePackCache(packDir) {
   if (!packDir) {
     packScanCache.clear();
+    packRealpathCache.clear();
     return;
   }
   try {
-    packScanCache.delete(path.resolve(packDir));
+    const res = path.resolve(packDir);
+    packScanCache.delete(res);
+    packRealpathCache.delete(packDir);
+    packRealpathCache.delete(res);
   } catch {
     packScanCache.clear();
+    packRealpathCache.clear();
   }
 }
 
@@ -157,6 +163,52 @@ function safeResolvePackFile(packRoot, relUrlPath) {
     if (!fs.statSync(candReal).isFile()) return { ok: false, reason: 'not_file' };
   } catch { return { ok: false, reason: 'not_found' }; }
   return { ok: true, filePath: candReal, ext };
+}
+
+async function safeResolvePackFileAsync(packRoot, relUrlPath) {
+  if (!packRoot || !relUrlPath) return { ok: false, reason: 'empty' };
+  const raw = String(relUrlPath);
+  if (raw.includes('\0') || raw.includes('\\')) return { ok: false, reason: 'invalid_chars' };
+  let decoded;
+  try { decoded = decodeURIComponent(raw); } catch { return { ok: false, reason: 'bad_uri' }; }
+  if (decoded.includes('\0') || decoded.includes('\\')) return { ok: false, reason: 'invalid_chars' };
+  const stripped = decoded.replace(/^\/+/, '');
+  if (!stripped) return { ok: false, reason: 'empty' };
+  const parts = stripped.split('/');
+  for (const seg of parts) {
+    if (!seg || seg === '.' || seg === '..' || seg.includes(':')) {
+      return { ok: false, reason: 'traversal' };
+    }
+  }
+  const ext = path.extname(parts[parts.length - 1]).toLowerCase();
+  if (!CAFE_PACK_EXTS.has(ext)) return { ok: false, reason: 'ext_not_allowed' };
+  let packReal = packRealpathCache.get(packRoot);
+  if (!packReal) {
+    try {
+      packReal = await fsp.realpath(packRoot);
+      if (packRealpathCache.size > 16) packRealpathCache.clear();
+      packRealpathCache.set(packRoot, packReal);
+    } catch {
+      return { ok: false, reason: 'missing_root' };
+    }
+  }
+  const packPrefix = packReal.endsWith(path.sep) ? packReal : packReal + path.sep;
+  const candidate = path.resolve(packReal, ...parts);
+  if (!candidate.startsWith(packPrefix)) return { ok: false, reason: 'escape' };
+  let candReal;
+  try {
+    candReal = await fsp.realpath(candidate);
+  } catch (e) {
+    return { ok: false, reason: e && e.code === 'ENOENT' ? 'not_found' : 'forbidden', candidate };
+  }
+  if (!candReal.startsWith(packPrefix)) return { ok: false, reason: 'symlink_escape' };
+  try {
+    const st = await fsp.stat(candReal);
+    if (!st.isFile()) return { ok: false, reason: 'not_file' };
+    return { ok: true, filePath: candReal, ext, size: st.size, mtimeMs: st.mtimeMs };
+  } catch {
+    return { ok: false, reason: 'not_found' };
+  }
 }
 
 function makeSafeModelSlug(rawStem) {
@@ -521,6 +573,7 @@ module.exports = {
   resolveCandidatePackRoot,
   initPackDirectory,
   safeResolvePackFile,
+  safeResolvePackFileAsync,
   makeSafeModelSlug,
   looksLikeFurnitureEntry,
   scanCafePack,

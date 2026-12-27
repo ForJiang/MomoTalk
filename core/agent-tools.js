@@ -316,7 +316,8 @@
       const isMapped = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff;
       const isTranslated = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0xffff && g[5] === 0;
       const isCompat = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0;
-      if (isMapped || isTranslated || isCompat) {
+      const isNat64 = g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0;
+      if (isMapped || isTranslated || isCompat || isNat64) {
         const embedded = [(g[6] >> 8) & 0xff, g[6] & 0xff, (g[7] >> 8) & 0xff, g[7] & 0xff];
         if (isPrivateOrReservedIpv4(embedded)) {
           return { ok: false, reason: `禁止内嵌私有 IPv4 地址: ${embedded.join('.')}` };
@@ -545,8 +546,8 @@
       if (!/<html[\s>]/i.test(base)) {
         runnableHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${cssExtra}</head><body>${base}\n${jsExtra}</body></html>`;
       } else {
-        if (cssExtra && !base.includes(cssExtra)) base = base.replace(/<\/head>/i, `${cssExtra}\n</head>`);
-        if (jsExtra && !base.includes(jsExtra)) base = base.replace(/<\/body>/i, `${jsExtra}\n</body>`);
+        if (cssExtra && !base.includes(cssExtra)) base = base.replace(/<\/head>/i, () => `${cssExtra}\n</head>`);
+        if (jsExtra && !base.includes(jsExtra)) base = base.replace(/<\/body>/i, () => `${jsExtra}\n</body>`);
         runnableHtml = base;
       }
     } else if (cssBlocks.length || jsBlocks.length) {
@@ -566,11 +567,44 @@
     const heur = evaluateScamHeuristics(inputText, url);
     let parsed = null;
     const raw = String(rawText || '').trim();
-    const jsonMatch = raw.match(/```json\s*([\s\S]*?)```/i) || raw.match(/\{[\s\S]*"riskLevel"[\s\S]*\}/);
-    if (jsonMatch) {
-      try {
-        parsed = JSON.parse(jsonMatch[1] || jsonMatch[0]);
-      } catch {}
+    const fenceMatch = raw.match(/```json\s*([\s\S]*?)```/i);
+    if (fenceMatch) {
+      try { parsed = JSON.parse(fenceMatch[1]); } catch {}
+    }
+    if (!parsed) {
+      // Extract the balanced JSON object containing "riskLevel" rather than a greedy regex across multiple blocks
+      const anchor = raw.indexOf('"riskLevel"');
+      if (anchor >= 0) {
+        for (let start = raw.lastIndexOf('{', anchor); start >= 0; start = raw.lastIndexOf('{', start - 1)) {
+          let depth = 0;
+          let inStr = false;
+          let esc = false;
+          for (let i = start; i < raw.length; i++) {
+            const ch = raw[i];
+            if (inStr) {
+              if (esc) esc = false;
+              else if (ch === '\\') esc = true;
+              else if (ch === '"') inStr = false;
+              continue;
+            }
+            if (ch === '"') inStr = true;
+            else if (ch === '{') depth++;
+            else if (ch === '}') {
+              depth--;
+              if (depth === 0) {
+                try {
+                  const cand = JSON.parse(raw.slice(start, i + 1));
+                  if (cand && typeof cand === 'object' && Object.prototype.hasOwnProperty.call(cand, 'riskLevel')) {
+                    parsed = cand;
+                  }
+                } catch {}
+                break;
+              }
+            }
+          }
+          if (parsed) break;
+        }
+      }
     }
 
     if (parsed && typeof parsed === 'object') {

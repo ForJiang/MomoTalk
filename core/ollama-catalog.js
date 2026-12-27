@@ -14,7 +14,8 @@ const OLLAMA_CN_SH_MIRRORS = Object.freeze([
 ]);
 
 const buildOllamaWinInstallCmd = (baseUrl) => `$env:OLLAMA_DOWNLOAD_URL='${baseUrl}'; irm '${baseUrl}/install.ps1' | iex`;
-const buildOllamaMacInstallCmd = (shUrl, baseUrl) => `curl -fsSL '${shUrl}' | sed 's|https://ollama.com/download|${baseUrl}|g' | sh`;
+const buildOllamaMacInstallCmd = (shUrl, baseUrl) =>
+  `tmp="$(mktemp)" && curl -fsSL '${shUrl}' -o "$tmp" && [ -s "$tmp" ] && sed 's|https://ollama.com/download|${baseUrl}|g' "$tmp" > "$tmp.sh" && sh "$tmp.sh"; rc=$?; rm -f "$tmp" "$tmp.sh"; exit $rc`;
 const OLLAMA_INSTALL_CMD_WIN = buildOllamaWinInstallCmd(OLLAMA_CN_MIRROR_BASES[1]);
 const OLLAMA_INSTALL_CMD_MAC = buildOllamaMacInstallCmd(OLLAMA_CN_SH_MIRRORS[1], OLLAMA_CN_MIRROR_BASES[1]);
 
@@ -107,6 +108,7 @@ async function checkOllamaModelExists(rawModel, fetchImpl, opts = {}) {
         },
         signal: AbortSignal.timeout(12000),
       });
+      try { if (mr && mr.body && typeof mr.body.cancel === 'function') await mr.body.cancel(); } catch {}
       if (mr.status === 200) {
         return { ok: true, exists: true, model: target.requested, pullModel: target.pullModel, viaMirror: true, registry: 'modelscope' };
       }

@@ -45,24 +45,73 @@
     return false;
   }
 
+  function parseIpv6Groups(raw) {
+    var addr = String(raw || '').toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+    if (!addr || addr.indexOf(':') < 0) return null;
+    if (addr.indexOf('.') >= 0) {
+      var lastColon = addr.lastIndexOf(':');
+      var oct = parseNumericIpv4(addr.slice(lastColon + 1));
+      if (!oct) return null;
+      addr = addr.slice(0, lastColon + 1) + ((oct[0] << 8) | oct[1]).toString(16) + ':' + ((oct[2] << 8) | oct[3]).toString(16);
+    }
+    var dbl = addr.indexOf('::');
+    var groups;
+    if (dbl >= 0) {
+      if (addr.indexOf('::', dbl + 2) >= 0) return null;
+      var left = addr.slice(0, dbl) ? addr.slice(0, dbl).split(':') : [];
+      var right = addr.slice(dbl + 2) ? addr.slice(dbl + 2).split(':') : [];
+      var missing = 8 - (left.length + right.length);
+      if (missing < 1) return null;
+      groups = left.concat(new Array(missing).fill('0'), right);
+    } else {
+      groups = addr.split(':');
+      if (groups.length !== 8) return null;
+    }
+    var nums = [];
+    for (var i = 0; i < groups.length; i++) {
+      if (!/^[0-9a-f]{1,4}$/.test(groups[i])) return null;
+      nums.push(parseInt(groups[i], 16));
+    }
+    return nums.length === 8 ? nums : null;
+  }
+
+  function isBlockedIpv4Octets(oct) {
+    if (!oct) return false;
+    if (oct[0] === 0) return true;
+    if (oct[0] === 169 && oct[1] === 254) return true; // AWS/GCP/Azure metadata / link-local
+    if (oct[0] === 100 && oct[1] === 100 && oct[2] === 100 && oct[3] === 200) return true; // Alibaba IMDS
+    if (oct[0] === 192 && oct[1] === 0 && oct[2] === 0 && oct[3] === 192) return true; // Oracle IMDS
+    return false;
+  }
+
   function isBlockedMetadataOrUnspecified(host) {
-    var clean = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
+    var clean = String(host || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '').split('%')[0];
     if (!clean) return true;
-    if (clean === '::' || clean === '0:0:0:0:0:0:0:0' || clean === '0.0.0.0') return true;
-    if (clean.indexOf('fe80:') === 0 || clean.indexOf('fec0:') === 0) return true;
-    if (clean === 'metadata.google.internal' || clean === 'metadata.goog' || clean.endsWith('.metadata.google.internal')) {
+    if (
+      clean === 'metadata.google.internal' ||
+      clean === 'metadata.goog' ||
+      clean === 'metadata.azure.internal' ||
+      clean.endsWith('.metadata.google.internal')
+    ) {
       return true;
     }
-    if (clean.indexOf('::ffff:') === 0) {
-      var mapped = clean.slice(7);
-      var octMapped = parseNumericIpv4(mapped);
-      if (octMapped) return octMapped[0] === 169 && octMapped[1] === 254 || octMapped[0] === 0;
-      if (mapped.indexOf('a9fe:') === 0) return true;
-    }
     var oct = parseNumericIpv4(clean);
-    if (oct) {
-      if (oct[0] === 169 && oct[1] === 254) return true; // Cloud metadata / link-local
-      if (oct[0] === 0) return true;
+    if (oct && isBlockedIpv4Octets(oct)) return true;
+    var g = parseIpv6Groups(clean);
+    if (g) {
+      if (g.every(function (v) { return v === 0; })) return true;
+      if ((g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xffc0) === 0xfec0) return true;
+      if (g[0] === 0xfd00 && g[1] === 0x0ec2 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0 && g[6] === 0 && g[7] === 0x0254) {
+        return true; // AWS IMDSv2 IPv6
+      }
+      var isMapped = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff;
+      var isTranslated = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0xffff && g[5] === 0;
+      var isCompat = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0 && !(g[6] === 0 && g[7] === 1);
+      var isNat64 = g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0;
+      if (isMapped || isTranslated || isCompat || isNat64) {
+        var emb = [(g[6] >> 8) & 0xff, g[6] & 0xff, (g[7] >> 8) & 0xff, g[7] & 0xff];
+        if (isBlockedIpv4Octets(emb)) return true;
+      }
     }
     return false;
   }
@@ -88,7 +137,7 @@
       return { ok: false, reason: '地址不得包含内嵌用户名或密码' };
     }
 
-    var host = String(u.hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+    var host = String(u.hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '').split('%')[0];
     if (isBlockedMetadataOrUnspecified(host)) {
       return { ok: false, reason: '禁止访问云元数据 (169.254.x.x)、链路本地或未指定地址' };
     }

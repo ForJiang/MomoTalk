@@ -100,6 +100,7 @@ contextBridge.exposeInMainWorld('mmtAgent', {
   speechStatus: () => ipcRenderer.invoke('mmt-agent:speech-status'),
   setVoiceCallMode: () => Promise.resolve({ ok: true }),
   saveImageToGallery: (opts) => ipcRenderer.invoke('mmt-agent:save-image-gallery', opts || {}),
+  pickVideoFile: () => ipcRenderer.invoke('mmt-agent:pick-video-file'),
   resolveFilePath: (file) => {
     try {
       const { webUtils } = require('electron');

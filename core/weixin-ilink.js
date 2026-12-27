@@ -29,15 +29,19 @@
     } catch (_) {
       return { ok: false, reason: 'iLink 服务地址格式无效' };
     }
-    var host = String(u.hostname || '').toLowerCase();
+    if (u.username || u.password) {
+      return { ok: false, reason: 'iLink 服务地址不得包含内嵌账号密码' };
+    }
+    var host = String(u.hostname || '').toLowerCase().replace(/\.$/, '');
+    var origin = u.origin;
     if (allowLocalTest && u.protocol === 'http:' && (host === '127.0.0.1' || host === 'localhost')) {
-      return { ok: true, url: trimmed, host: host };
+      return { ok: true, url: origin, host: host };
     }
     if (u.protocol !== 'https:') {
       return { ok: false, reason: '微信 iLink 协议仅允许 HTTPS 官方接口' };
     }
     if (host === 'ilinkai.weixin.qq.com' || host.endsWith('.weixin.qq.com')) {
-      return { ok: true, url: trimmed, host: host };
+      return { ok: true, url: origin, host: host };
     }
     return { ok: false, reason: '仅允许官方 *.weixin.qq.com 域名，防止 bot_token 泄露' };
   }
@@ -122,22 +126,24 @@
 
   function createLruDedup(limit) {
     var cap = Math.max(50, Number(limit || 500));
-    var order = [];
-    var set = Object.create(null);
+    var map = new Map();
     return {
       seen: function (key) {
         var k = String(key || '');
         if (!k) return false;
-        if (set[k]) return true;
-        set[k] = true;
-        order.push(k);
-        if (order.length > cap) {
-          var drop = order.shift();
-          delete set[drop];
+        if (map.has(k)) {
+          map.delete(k);
+          map.set(k, true);
+          return true;
+        }
+        map.set(k, true);
+        if (map.size > cap) {
+          var oldest = map.keys().next().value;
+          map.delete(oldest);
         }
         return false;
       },
-      size: function () { return order.length; },
+      size: function () { return map.size; },
     };
   }
 

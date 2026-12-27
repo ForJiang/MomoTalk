@@ -27,22 +27,30 @@ const WWW_ROOT = path.join(__dirname, 'www');
 const IS_MAC = process.platform === 'darwin';
 const IS_WIN = process.platform === 'win32';
 const IS_LINUX = process.platform === 'linux';
+const SELF_TEST = process.argv.includes('--self-test');
+const CLI_LOCALE = (process.argv.find((a) => a.startsWith('--locale=')) || '').split('=')[1];
+
+// 单实例锁前置：若已有实例在运行则直接退出，避免重复实例同步读取 ~1.1MB 扩展源码
+const GOT_LOCK = SELF_TEST || app.requestSingleInstanceLock();
+if (!GOT_LOCK) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const w = BrowserWindow.getAllWindows()[0];
+    if (w) { if (w.isMinimized()) w.restore(); w.focus(); }
+  });
+}
+
+const readExtSrc = (filePath) => {
+  if (!GOT_LOCK) return '';
+  try { return fs.readFileSync(filePath, 'utf8'); } catch { return ''; }
+};
 const VOICE_STUDIO_DIR = process.env.MMT_VOICE_STUDIO_DIR || '';
-const VOICE_SRC = (() => {
-  try { return fs.readFileSync(path.join(__dirname, 'voice-extension.js'), 'utf8'); } catch { return ''; }
-})();
-const AI_SRC = (() => {
-  try { return fs.readFileSync(path.join(__dirname, 'ai-extension.js'), 'utf8'); } catch { return ''; }
-})();
-const FEATURES_SRC = (() => {
-  try { return fs.readFileSync(path.join(__dirname, 'mmt-features.js'), 'utf8'); } catch { return ''; }
-})();
-const CAFE_SRC = (() => {
-  try { return fs.readFileSync(path.join(__dirname, 'cafe-extension.js'), 'utf8'); } catch { return ''; }
-})();
-const WALLPAPER_SRC = (() => {
-  try { return fs.readFileSync(path.join(__dirname, 'wallpaper-extension.js'), 'utf8'); } catch { return ''; }
-})();
+const VOICE_SRC = readExtSrc(path.join(__dirname, 'voice-extension.js'));
+const AI_SRC = readExtSrc(path.join(__dirname, 'ai-extension.js'));
+const FEATURES_SRC = readExtSrc(path.join(__dirname, 'mmt-features.js'));
+const CAFE_SRC = readExtSrc(path.join(__dirname, 'cafe-extension.js'));
+const WALLPAPER_SRC = readExtSrc(path.join(__dirname, 'wallpaper-extension.js'));
 const AGENT_CORE_SRCS = [
   'agent-catalog.js',
   'agent-tools.js',
@@ -56,29 +64,13 @@ const AGENT_CORE_SRCS = [
   'agent-react-loop.js',
   'weixin-ilink.js',
   'agent-openclaw.js',
-].map((f) => {
-  try { return fs.readFileSync(path.join(__dirname, 'core', f), 'utf8'); } catch { return ''; }
-}).filter(Boolean);
-const AGENT_SRC = (() => {
-  try { return fs.readFileSync(path.join(__dirname, 'agent-extension.js'), 'utf8'); } catch { return ''; }
-})();
-const AGENT_P2_SRC = (() => {
-  try { return fs.readFileSync(path.join(__dirname, 'agent-phase2-extension.js'), 'utf8'); } catch { return ''; }
-})();
-const AGENT_P3_SRC = (() => {
-  try { return fs.readFileSync(path.join(__dirname, 'agent-phase3-extension.js'), 'utf8'); } catch { return ''; }
-})();
-const AGENT_P4_SRC = (() => {
-  try { return fs.readFileSync(path.join(__dirname, 'agent-phase4-extension.js'), 'utf8'); } catch { return ''; }
-})();
-const AGENT_P5_WEIXIN_SRC = (() => {
-  try { return fs.readFileSync(path.join(__dirname, 'weixin-agent-extension.js'), 'utf8'); } catch { return ''; }
-})();
-const LOCALE_JS = (() => {
-  try { return fs.readFileSync(path.join(__dirname, 'mmt-locale.js'), 'utf8'); } catch { return ''; }
-})();
-const SELF_TEST = process.argv.includes('--self-test');
-const CLI_LOCALE = (process.argv.find((a) => a.startsWith('--locale=')) || '').split('=')[1];
+].map((f) => readExtSrc(path.join(__dirname, 'core', f))).filter(Boolean);
+const AGENT_SRC = readExtSrc(path.join(__dirname, 'agent-extension.js'));
+const AGENT_P2_SRC = readExtSrc(path.join(__dirname, 'agent-phase2-extension.js'));
+const AGENT_P3_SRC = readExtSrc(path.join(__dirname, 'agent-phase3-extension.js'));
+const AGENT_P4_SRC = readExtSrc(path.join(__dirname, 'agent-phase4-extension.js'));
+const AGENT_P5_WEIXIN_SRC = readExtSrc(path.join(__dirname, 'weixin-agent-extension.js'));
+const LOCALE_JS = readExtSrc(path.join(__dirname, 'mmt-locale.js'));
 
 const SUPPORTED_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja'];
 let SHELL_LOCALE = 'zh-CN';
@@ -93,24 +85,15 @@ try {
   TOKEN = fs.readFileSync(tokenFile, 'utf8').trim();
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(TOKEN)) throw new Error('invalid token file');
 } catch {
-  TOKEN = require('crypto').randomBytes(18).toString('base64url');
-  try {
-    fs.mkdirSync(app.getPath('userData'), { recursive: true });
-    fs.writeFileSync(path.join(app.getPath('userData'), 'server-token'), TOKEN, { mode: 0o600 });
-  } catch {}
+  TOKEN = crypto.randomBytes(18).toString('base64url');
+  if (GOT_LOCK) {
+    try {
+      fs.mkdirSync(app.getPath('userData'), { recursive: true });
+      fs.writeFileSync(path.join(app.getPath('userData'), 'server-token'), TOKEN, { mode: 0o600 });
+    } catch {}
+  }
 }
 const BASE = '/' + TOKEN;
-
-// 单实例锁：避免两个实例同时读写同一份聊天数据（自测模式豁免）
-const GOT_LOCK = SELF_TEST || app.requestSingleInstanceLock();
-if (!GOT_LOCK) {
-  app.quit();
-} else {
-  app.on('second-instance', () => {
-    const w = BrowserWindow.getAllWindows()[0];
-    if (w) { if (w.isMinimized()) w.restore(); w.focus(); }
-  });
-}
 
 // 桌面壳（菜单/对话框）四语文案
 const SHELL = {
@@ -196,6 +179,7 @@ const {
   resolveCandidatePackRoot,
   initPackDirectory,
   safeResolvePackFile,
+  safeResolvePackFileAsync,
   makeSafeModelSlug,
   looksLikeFurnitureEntry,
   scanCafePack,
@@ -203,14 +187,21 @@ const {
   invalidateCafePackCache,
 } = cafePack;
 
+let cachedCafeConfig = null;
+let cachedCafeConfigPath = '';
+
 function cafeConfigFile() {
   return path.join(app.getPath('userData'), 'cafe-config.json');
 }
 
 function loadCafeConfig() {
+  const fp = cafeConfigFile();
+  if (cachedCafeConfig && cachedCafeConfigPath === fp) return { ...cachedCafeConfig };
   try {
-    const raw = JSON.parse(fs.readFileSync(cafeConfigFile(), 'utf8'));
-    return raw && typeof raw === 'object' ? raw : {};
+    const raw = JSON.parse(fs.readFileSync(fp, 'utf8'));
+    cachedCafeConfig = raw && typeof raw === 'object' ? raw : {};
+    cachedCafeConfigPath = fp;
+    return { ...cachedCafeConfig };
   } catch {
     return {};
   }
@@ -219,9 +210,12 @@ function loadCafeConfig() {
 function saveCafeConfig(patch) {
   const cur = loadCafeConfig();
   const next = { ...cur, ...(patch || {}) };
+  const fp = cafeConfigFile();
+  cachedCafeConfig = next;
+  cachedCafeConfigPath = fp;
   try {
-    fs.mkdirSync(path.dirname(cafeConfigFile()), { recursive: true });
-    fs.writeFileSync(cafeConfigFile(), JSON.stringify(next, null, 2), 'utf8');
+    fs.mkdirSync(path.dirname(fp), { recursive: true });
+    fs.writeFileSync(fp, JSON.stringify(next, null, 2), 'utf8');
   } catch {}
   return next;
 }
@@ -318,12 +312,19 @@ const SECURITY_HEADERS = Object.freeze({
 });
 const HTML_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://127.0.0.1:* https: http:; media-src 'self' data: blob: http://127.0.0.1:*; connect-src 'self' data: blob: http://127.0.0.1:* http://localhost:* https: http:; frame-src 'self' blob: data:; frame-ancestors 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'";
 
+const rootRealCache = new Map();
+const pickedVideoRegistry = new Map();
+
 async function safeRealFileInside(rootDir, targetPath) {
-  let rootReal;
-  try {
-    rootReal = await fsp.realpath(rootDir);
-  } catch {
-    return { ok: false, reason: 'not_found' };
+  let rootReal = rootRealCache.get(rootDir);
+  if (!rootReal) {
+    try {
+      rootReal = await fsp.realpath(rootDir);
+      if (rootRealCache.size > 16) rootRealCache.clear();
+      rootRealCache.set(rootDir, rootReal);
+    } catch {
+      return { ok: false, reason: 'not_found' };
+    }
   }
   const rootPrefix = rootReal.endsWith(path.sep) ? rootReal : (rootReal + path.sep);
   let candReal;
@@ -338,27 +339,76 @@ async function safeRealFileInside(rootDir, targetPath) {
   try {
     const st = await fsp.stat(candReal);
     if (!st.isFile()) return { ok: false, reason: 'not_file' };
-    return { ok: true, filePath: candReal, size: st.size };
+    return { ok: true, filePath: candReal, size: st.size, mtimeMs: st.mtimeMs };
   } catch {
     return { ok: false, reason: 'not_found' };
   }
 }
 
-function streamFileResponse(res, filePath, size, contentType, extraHeaders = {}) {
-  res.writeHead(200, {
+function streamFileResponse(req, res, filePath, size, contentType, extraHeaders = {}, mtimeMs = 0) {
+  const etag = mtimeMs ? `W/"${size}-${Math.trunc(mtimeMs)}"` : '';
+  const baseHeaders = {
     ...SECURITY_HEADERS,
     'Content-Type': contentType || 'application/octet-stream',
-    'Content-Length': String(size),
+    'Accept-Ranges': 'bytes',
+    ...(etag ? { ETag: etag } : {}),
     ...extraHeaders,
+  };
+  if (etag && req && req.headers && req.headers['if-none-match'] === etag && !req.headers.range) {
+    res.writeHead(304, baseHeaders);
+    res.end();
+    return;
+  }
+
+  const isHead = req && req.method === 'HEAD';
+  const rangeHdr = req && req.headers && req.headers.range;
+  if (rangeHdr && size > 0) {
+    const m = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHdr).trim());
+    if (m) {
+      let start = m[1] === '' ? 0 : parseInt(m[1], 10);
+      let end = m[2] === '' ? (size - 1) : parseInt(m[2], 10);
+      if (m[1] === '' && m[2] !== '') {
+        start = Math.max(0, size - end);
+        end = size - 1;
+      }
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= size || end < start) {
+        res.writeHead(416, { ...SECURITY_HEADERS, 'Content-Range': `bytes */${size}` });
+        res.end();
+        return;
+      }
+      end = Math.min(size - 1, end);
+      const chunkLen = (end - start) + 1;
+      res.writeHead(206, {
+        ...baseHeaders,
+        'Content-Range': `bytes ${start}-${end}/${size}`,
+        'Content-Length': String(chunkLen),
+      });
+      if (isHead) { res.end(); return; }
+      const s = fs.createReadStream(filePath, { start, end });
+      const cleanup = () => { if (!s.destroyed) s.destroy(); };
+      res.on('close', () => { if (!res.writableEnded) cleanup(); });
+      s.on('error', () => { try { res.destroy(); } catch {} });
+      s.pipe(res);
+      return;
+    }
+  }
+
+  res.writeHead(200, {
+    ...baseHeaders,
+    'Content-Length': String(size),
   });
+  if (isHead) { res.end(); return; }
   const s = fs.createReadStream(filePath);
-  s.on('error', () => { try { res.end(); } catch {} });
+  res.on('close', () => { if (!res.writableEnded && !s.destroyed) s.destroy(); });
+  s.on('error', () => { try { res.destroy(); } catch {} });
   s.pipe(res);
 }
 
 function startStaticServer() {
   let cachedHtmlMtime = 0;
   let cachedHtmlRaw = null;
+  let cachedRenderedKey = '';
+  let cachedRenderedBuf = null;
   const rootIndexHtml = path.join(WWW_ROOT, 'index.html');
   const userImgRe = /^[A-Za-z0-9._-]+\.(png|jpe?g|gif|webp)$/i;
   return new Promise((resolve, reject) => {
@@ -387,7 +437,7 @@ function startStaticServer() {
           }
           const ext = path.extname(safeName).toLowerCase();
           const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
-          streamFileResponse(res, resolved.filePath, resolved.size, types[ext] || 'application/octet-stream');
+          streamFileResponse(req, res, resolved.filePath, resolved.size, types[ext] || 'application/octet-stream', { 'Cache-Control': 'public, max-age=3600' }, resolved.mtimeMs);
           return;
         }
         if (!rawPath.startsWith(BASE + '/')) {
@@ -396,6 +446,21 @@ function startStaticServer() {
           return;
         }
         const urlPath = rawPath.slice(BASE.length) || '/';
+        if (urlPath.startsWith('/picked-video/')) {
+          const vidId = urlPath.slice('/picked-video/'.length);
+          const vPath = pickedVideoRegistry.get(vidId);
+          if (!vPath) { res.writeHead(404, SECURITY_HEADERS); res.end('Not Found'); return; }
+          try {
+            const st = await fsp.stat(vPath);
+            if (!st.isFile()) { res.writeHead(404, SECURITY_HEADERS); res.end('Not Found'); return; }
+            const vExt = path.extname(vPath).toLowerCase();
+            const vTypes = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska' };
+            streamFileResponse(req, res, vPath, st.size, vTypes[vExt] || 'application/octet-stream', { 'Cache-Control': 'no-store' }, st.mtimeMs);
+          } catch {
+            res.writeHead(404, SECURITY_HEADERS); res.end('Not Found');
+          }
+          return;
+        }
         if (urlPath === '/docs/deploy-guide.pdf') {
           const pd = path.join(process.resourcesPath || path.join(__dirname, 'build', 'docs'), 'docs', 'MomoTalk-部署指南.pdf');
           const fallback = path.join(__dirname, 'build', 'docs', 'MomoTalk-部署指南.pdf');
@@ -403,7 +468,7 @@ function startStaticServer() {
             try {
               const st = await fsp.stat(fp);
               if (st.isFile()) {
-                streamFileResponse(res, fp, st.size, 'application/pdf');
+                streamFileResponse(req, res, fp, st.size, 'application/pdf', { 'Cache-Control': 'public, max-age=3600' }, st.mtimeMs);
                 return;
               }
             } catch {}
@@ -417,7 +482,7 @@ function startStaticServer() {
             try {
               const st = await fsp.stat(fp);
               if (st.isFile()) {
-                streamFileResponse(res, fp, st.size, 'application/octet-stream');
+                streamFileResponse(req, res, fp, st.size, 'application/octet-stream', { 'Cache-Control': 'public, max-age=3600' }, st.mtimeMs);
                 return;
               }
             } catch {}
@@ -447,18 +512,13 @@ function startStaticServer() {
             res.end(buf);
             return;
           }
-          const resolved = safeResolvePackFile(act.packDir, relPackPath);
+          const resolved = await safeResolvePackFileAsync(act.packDir, relPackPath);
           if (!resolved.ok) {
             res.writeHead(resolved.reason === 'not_found' ? 404 : 403, SECURITY_HEADERS);
             res.end(resolved.reason === 'not_found' ? 'Not Found' : 'Forbidden');
             return;
           }
-          try {
-            const st = await fsp.stat(resolved.filePath);
-            streamFileResponse(res, resolved.filePath, st.size, MIME[resolved.ext] || 'application/octet-stream', { 'Cache-Control': 'public, max-age=3600' });
-          } catch {
-            res.writeHead(404, SECURITY_HEADERS); res.end('Not Found');
-          }
+          streamFileResponse(req, res, resolved.filePath, resolved.size, MIME[resolved.ext] || 'application/octet-stream', { 'Cache-Control': 'public, max-age=3600' }, resolved.mtimeMs);
           return;
         }
         if (urlPath.startsWith('/__fj/')) {
@@ -470,7 +530,7 @@ function startStaticServer() {
             res.end(resolved.reason === 'not_found' ? 'Not Found' : 'Forbidden');
             return;
           }
-          streamFileResponse(res, resolved.filePath, resolved.size, hit.mime);
+          streamFileResponse(req, res, resolved.filePath, resolved.size, hit.mime, { 'Cache-Control': 'public, max-age=3600' }, resolved.mtimeMs);
           return;
         }
         let filePath = path.normalize(path.join(WWW_ROOT, urlPath));
@@ -492,28 +552,53 @@ function startStaticServer() {
         }
         if (filePath === rootIndexHtml) {
           try {
-            const st = await fsp.stat(resolvedWww.filePath);
-            if (!cachedHtmlRaw || st.mtimeMs !== cachedHtmlMtime) {
+            if (!cachedHtmlRaw || resolvedWww.mtimeMs !== cachedHtmlMtime) {
               cachedHtmlRaw = await fsp.readFile(resolvedWww.filePath, 'utf8');
-              cachedHtmlMtime = st.mtimeMs;
+              cachedHtmlMtime = resolvedWww.mtimeMs;
+              cachedRenderedKey = '';
+              cachedRenderedBuf = null;
             }
-            // 用函数替换避免 LOCALE_JS 中若含 $& / $' 触发正则反向引用破坏脚本；同时彻底移除弃用的底部 + 按钮避免闪烁
-            const inject = `<meta charset="UTF-8"><script>window.__MMT_LOCALE=${JSON.stringify(SHELL_LOCALE)};window.__MMT_FJ=${JSON.stringify(FJ_BRAND)};</script><script>${LOCALE_JS}</script>`;
-            const html = cachedHtmlRaw
-              .replace('<meta charset="UTF-8">', () => inject)
-              .replace(/<div\s+class="nav-add"[\s\S]*?<\/div>\s*/i, '');
-            res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Security-Policy': HTML_CSP, 'Content-Type': MIME['.html'] });
-            res.end(html);
+            const renderKey = `${cachedHtmlMtime}:${SHELL_LOCALE}`;
+            if (!cachedRenderedBuf || cachedRenderedKey !== renderKey) {
+              // 用函数替换避免 LOCALE_JS 中若含 $& / $' 触发正则反向引用破坏脚本；同时彻底移除弃用的底部 + 按钮避免闪烁
+              const localeJsSrc = LOCALE_JS || (() => { try { return fs.readFileSync(path.join(__dirname, 'mmt-locale.js'), 'utf8'); } catch { return ''; } })();
+              const inject = `<meta charset="UTF-8"><script>window.__MMT_LOCALE=${JSON.stringify(SHELL_LOCALE)};window.__MMT_FJ=${JSON.stringify(FJ_BRAND)};</script><script>${localeJsSrc}</script>`;
+              const html = cachedHtmlRaw
+                .replace('<meta charset="UTF-8">', () => inject)
+                .replace(/<div\s+class="nav-add"[\s\S]*?<\/div>\s*/i, '');
+              cachedRenderedBuf = Buffer.from(html, 'utf8');
+              cachedRenderedKey = renderKey;
+            }
+            res.writeHead(200, {
+              ...SECURITY_HEADERS,
+              'Content-Security-Policy': HTML_CSP,
+              'Content-Type': MIME['.html'],
+              'Content-Length': String(cachedRenderedBuf.length),
+              'Cache-Control': 'no-store',
+            });
+            res.end(req.method === 'HEAD' ? undefined : cachedRenderedBuf);
             return;
-          } catch {}
+          } catch {
+            if (!res.headersSent) {
+              res.writeHead(500, SECURITY_HEADERS);
+              res.end('Internal Error');
+            }
+            return;
+          }
         }
         const ext = path.extname(resolvedWww.filePath).toLowerCase();
         const type = MIME[ext] || 'application/octet-stream';
-        const extra = ext === '.html' ? { 'Content-Security-Policy': HTML_CSP } : {};
-        streamFileResponse(res, resolvedWww.filePath, resolvedWww.size, type, extra);
+        const extra = ext === '.html'
+          ? { 'Content-Security-Policy': HTML_CSP, 'Cache-Control': 'no-cache' }
+          : { 'Cache-Control': 'no-cache' };
+        streamFileResponse(req, res, resolvedWww.filePath, resolvedWww.size, type, extra, resolvedWww.mtimeMs);
       } catch {
-        res.writeHead(500, SECURITY_HEADERS);
-        res.end('Internal Error');
+        if (!res.headersSent) {
+          res.writeHead(500, SECURITY_HEADERS);
+          res.end('Internal Error');
+        } else {
+          try { res.destroy(); } catch {}
+        }
       }
     });
     // 固定端口 43110：localStorage 按源隔离，端口必须稳定；正式运行时若被占用则拒绝静默漂移，测试/自测允许递增
@@ -553,6 +638,9 @@ function stopStaticServer() {
     if (activeHttpServer) {
       const s = activeHttpServer;
       activeHttpServer = null;
+      if (typeof s.closeAllConnections === 'function') {
+        try { s.closeAllConnections(); } catch {}
+      }
       s.close(() => resolve());
     } else {
       resolve();
@@ -647,22 +735,25 @@ function createWindow(url) {
   });
 
   win.webContents.on('dom-ready', async () => {
-    await win.webContents.insertCSS(FRAME_CSS);
-    for (const coreSrc of AGENT_CORE_SRCS) {
-      await win.webContents.executeJavaScript(coreSrc);
-    }
-    if (VOICE_SRC) await win.webContents.executeJavaScript(VOICE_SRC);
-    if (AI_SRC) await win.webContents.executeJavaScript(AI_SRC);
-    if (FEATURES_SRC) await win.webContents.executeJavaScript(FEATURES_SRC);
-    if (CAFE_SRC) await win.webContents.executeJavaScript(CAFE_SRC);
-    if (WALLPAPER_SRC) await win.webContents.executeJavaScript(WALLPAPER_SRC);
-    if (AGENT_SRC) await win.webContents.executeJavaScript(AGENT_SRC);
-    if (AGENT_P2_SRC) await win.webContents.executeJavaScript(AGENT_P2_SRC);
-    if (AGENT_P3_SRC) await win.webContents.executeJavaScript(AGENT_P3_SRC);
-    if (AGENT_P4_SRC) await win.webContents.executeJavaScript(AGENT_P4_SRC);
-    if (AGENT_P5_WEIXIN_SRC) await win.webContents.executeJavaScript(AGENT_P5_WEIXIN_SRC);
-    // 拖入 .json 文件直接走页面自身的导入管线
-    await win.webContents.executeJavaScript(`
+    try {
+      if (win.isDestroyed()) return;
+      await win.webContents.insertCSS(FRAME_CSS);
+      for (const coreSrc of AGENT_CORE_SRCS) {
+        if (win.isDestroyed()) return;
+        await win.webContents.executeJavaScript(coreSrc);
+      }
+      if (VOICE_SRC) await win.webContents.executeJavaScript(VOICE_SRC);
+      if (AI_SRC) await win.webContents.executeJavaScript(AI_SRC);
+      if (FEATURES_SRC) await win.webContents.executeJavaScript(FEATURES_SRC);
+      if (CAFE_SRC) await win.webContents.executeJavaScript(CAFE_SRC);
+      if (WALLPAPER_SRC) await win.webContents.executeJavaScript(WALLPAPER_SRC);
+      if (AGENT_SRC) await win.webContents.executeJavaScript(AGENT_SRC);
+      if (AGENT_P2_SRC) await win.webContents.executeJavaScript(AGENT_P2_SRC);
+      if (AGENT_P3_SRC) await win.webContents.executeJavaScript(AGENT_P3_SRC);
+      if (AGENT_P4_SRC) await win.webContents.executeJavaScript(AGENT_P4_SRC);
+      if (AGENT_P5_WEIXIN_SRC) await win.webContents.executeJavaScript(AGENT_P5_WEIXIN_SRC);
+      // 拖入 .json 文件直接走页面自身的导入管线
+      await win.webContents.executeJavaScript(`
       (() => {
         if (window.__momotalkDropReady) return;
         window.__momotalkDropReady = true;
@@ -681,6 +772,7 @@ function createWindow(url) {
         });
       })()
     `);
+    } catch {}
   });
 
   win.on('close', () => {
@@ -1098,46 +1190,66 @@ ipcMain.handle('mmt-images:save', async (_e, dataUrl) => {
   } catch { return null; }
 });
 
-// 图源列表：用户发送过的图片（供 AI 回复引用，最新的在前，异步 I/O）
+// 图源列表：用户发送过的图片（供 AI 回复引用，最新的在前，限制并发防 FD 耗尽）
 ipcMain.handle('mmt-images:list', async () => {
   try {
     const dir = path.join(app.getPath('userData'), 'images');
     const files = (await fsp.readdir(dir)).filter((f) => /\.(png|jpe?g|gif|webp)$/i.test(f));
-    const entries = await Promise.all(files.map(async (f) => {
+    const statList = [];
+    const BATCH = 16;
+    for (let i = 0; i < files.length; i += BATCH) {
+      const slice = files.slice(i, i + BATCH);
+      const res = await Promise.all(slice.map(async (f) => {
+        try {
+          const p = path.join(dir, f);
+          const st = await fsp.stat(p);
+          if (st.size < 300) return null; // 1x1 测试图约 70~120B
+          return { name: f, p, mtime: st.mtimeMs };
+        } catch { return null; }
+      }));
+      for (const it of res) if (it) statList.push(it);
+    }
+    statList.sort((a, b) => b.mtime - a.mtime);
+    const out = [];
+    for (const item of statList) {
+      if (out.length >= 12) break;
       try {
-        const p = path.join(dir, f);
-        const st = await fsp.stat(p);
-        if (st.size < 300) return null; // 1x1 测试图约 70~120B
-        if (/\.png$/i.test(f)) {
-          const fh = await fsp.open(p, 'r');
+        if (/\.png$/i.test(item.name)) {
+          const fh = await fsp.open(item.p, 'r');
           try {
             const buf = Buffer.alloc(24);
             await fh.read(buf, 0, 24, 0);
             if (buf.slice(12, 16).toString('ascii') === 'IHDR') {
-              if (buf.readUInt32BE(16) < 16 || buf.readUInt32BE(20) < 16) return null; // 尺寸过小
+              if (buf.readUInt32BE(16) < 16 || buf.readUInt32BE(20) < 16) continue;
             }
           } finally {
             await fh.close();
           }
         }
-        return { name: f, url: 'http://127.0.0.1:' + servingPort + '/u/' + f, mtime: st.mtimeMs };
-      } catch { return null; }
-    }));
-    return entries
-      .filter(Boolean)
-      .sort((a, b) => b.mtime - a.mtime)
-      .slice(0, 12);
+        out.push({ name: item.name, url: 'http://127.0.0.1:' + servingPort + '/u/' + item.name, mtime: item.mtime });
+      } catch {}
+    }
+    return out;
   } catch { return []; }
 });
 
 // 「更多 → 其它选项」：语言切换 / 窗口置顶 / 备份 / 清空（渲染进程经桥调用）
 ipcMain.handle('mmt-shell:set-locale', (_e, loc) => { switchLocale(String(loc)); return true; });
-ipcMain.handle('mmt-shell:deploy-guide', (e) => {
-  const { shell } = require('electron');
-  let p = path.join(process.resourcesPath || '', 'docs', 'MomoTalk-部署指南.pdf');
-  if (!fs.existsSync(p)) p = path.join(__dirname, 'build', 'docs', 'MomoTalk-部署指南.pdf');
-  if (fs.existsSync(p)) shell.openPath(p);
-  return fs.existsSync(p);
+ipcMain.handle('mmt-shell:deploy-guide', async () => {
+  const candidates = [
+    path.join(process.resourcesPath || '', 'docs', 'MomoTalk-部署指南.pdf'),
+    path.join(__dirname, 'build', 'docs', 'MomoTalk-部署指南.pdf'),
+  ];
+  for (const p of candidates) {
+    try {
+      const st = await fsp.stat(p);
+      if (st.isFile()) {
+        const err = await shell.openPath(p);
+        return !err;
+      }
+    } catch {}
+  }
+  return false;
 });
 ipcMain.handle('mmt-shell:is-always-on-top', (_e) => {
   const w = BrowserWindow.getAllWindows()[0];
@@ -1174,7 +1286,8 @@ ipcMain.handle('mmt-backup:open-dir', async () => {
   const cfg = getAutoBackupConfigPayload();
   try {
     await fsp.mkdir(cfg.dirPath, { recursive: true });
-    await shell.openPath(cfg.dirPath);
+    const err = await shell.openPath(cfg.dirPath);
+    if (err) return { ok: false, error: err, dirPath: cfg.dirPath };
     return { ok: true, dirPath: cfg.dirPath };
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
@@ -1199,8 +1312,9 @@ ipcMain.handle('mmt-cafe:select-pack-dir', async (e) => {
   saveCafeConfig({ packDir: resolved });
   return { ok: true, ...(await getCafeStatusPayloadAsync()) };
 });
-ipcMain.handle('mmt-cafe:prepare-models-dir', async (e, { pickParent, baseDir } = {}) => {
-  let chosenBase = baseDir || '';
+ipcMain.handle('mmt-cafe:prepare-models-dir', async (e, { pickParent } = {}) => {
+  // 安全边界：禁止渲染进程传入任意文件系统路径，仅允许默认目录或经原生系统目录选择器选定的目录
+  let chosenBase = '';
   if (pickParent) {
     const w = BrowserWindow.fromWebContents(e.sender) || BrowserWindow.getAllWindows()[0];
     const L = SHELL[SHELL_LOCALE] || SHELL['zh-CN'];
@@ -1218,7 +1332,8 @@ ipcMain.handle('mmt-cafe:open-pack-dir', async () => {
   const act = resolveActiveCafePack();
   const target = act.packDir || prepareModelsDir('', true).packDir;
   if (target && isDirSync(target)) {
-    await shell.openPath(target);
+    const err = await shell.openPath(target);
+    if (err) return { ok: false, error: err, packDir: target };
     return { ok: true, packDir: target };
   }
   return { ok: false };
@@ -1392,7 +1507,8 @@ ipcMain.handle('mmt-tts:base', async (_e, { text, rate }) => {
       const buf = await fsp.readFile(wav);
       return { b64: buf.toString('base64'), mime: 'audio/wav' };
     }
-    await run('say', ['-o', aiff, '-r', String(wpm), '--', cleanText], { timeout: 30000 });
+    const macWpm = String(Math.max(80, Math.min(360, wpm)));
+    await run('say', ['-o', aiff, '-r', macWpm, '--', cleanText], { timeout: 30000 });
     await run('afconvert', ['-f', 'WAVE', '-d', 'LEI16@44100', '-c', '1', aiff, wav], { timeout: 30000 });
     const buf = await fsp.readFile(wav);
     return { b64: buf.toString('base64'), mime: 'audio/wav' };
@@ -1585,38 +1701,50 @@ function runCommandStreaming(cmd, args, onLine, timeoutMs = 15 * 60 * 1000) {
 }
 
 async function pullOllamaModelViaApi(origin, modelName, emit) {
-  const r = await net.fetch(origin + '/api/pull', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: modelName, stream: true }),
-  });
-  if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
-  const reader = r.body.getReader();
-  const dec = new TextDecoder();
-  let buf = '';
-  let lastEmit = 0;
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true });
-    let nl;
-    while ((nl = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (!line) continue;
-      try {
-        const obj = JSON.parse(line);
-        if (obj.error) throw new Error(String(obj.error));
-        const nowTs = Date.now();
-        if (obj.status && (nowTs - lastEmit > 250 || obj.status === 'success')) {
-          lastEmit = nowTs;
-          const pct = (obj.total && obj.completed) ? ` ${Math.min(100, Math.round((obj.completed / obj.total) * 100))}%` : '';
-          emit('pull', `${obj.status}${pct}`);
+  const ctrl = new AbortController();
+  let stallTimer = setTimeout(() => ctrl.abort(), 120000);
+  const bumpStall = () => {
+    clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => ctrl.abort(), 120000);
+  };
+  try {
+    const r = await net.fetch(origin + '/api/pull', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: modelName, stream: true }),
+      signal: ctrl.signal,
+    });
+    if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    let lastEmit = 0;
+    while (true) {
+      bumpStall();
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        try {
+          const obj = JSON.parse(line);
+          if (obj.error) throw new Error(String(obj.error));
+          const nowTs = Date.now();
+          if (obj.status && (nowTs - lastEmit > 250 || obj.status === 'success')) {
+            lastEmit = nowTs;
+            const pct = (obj.total && obj.completed) ? ` ${Math.min(100, Math.round((obj.completed / obj.total) * 100))}%` : '';
+            emit('pull', `${obj.status}${pct}`);
+          }
+        } catch (e) {
+          if (e && e.message && !/JSON/i.test(e.message)) throw e;
         }
-      } catch (e) {
-        if (e && e.message && !/JSON/i.test(e.message)) throw e;
       }
     }
+  } finally {
+    clearTimeout(stallTimer);
   }
 }
 
@@ -1672,9 +1800,12 @@ ipcMain.handle('mmt-ollama:install-and-pull', async (e, { model, baseUrl, useChi
         ? `正在通过中国镜像 ${i + 1}/${candidates.length - 1} 安装 Ollama…`
         : '正在通过官方源安装 Ollama…';
       emit('install', tagLabel);
+      const execCmdStr = (!IS_WIN && cmdStr === OLLAMA_INSTALL_CMD_MAC_OFFICIAL)
+        ? `tmp="$(mktemp)" && curl -fsSL https://ollama.com/install.sh -o "$tmp" && [ -s "$tmp" ] && sh "$tmp"; rc=$?; rm -f "$tmp"; exit $rc`
+        : cmdStr;
       lastRes = IS_WIN
-        ? await runCommandStreaming('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', cmdStr], (ln) => emit('install', ln))
-        : await runCommandStreaming('/bin/sh', ['-c', cmdStr], (ln) => emit('install', ln));
+        ? await runCommandStreaming('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', execCmdStr], (ln) => emit('install', ln))
+        : await runCommandStreaming('/bin/sh', ['-c', execCmdStr], (ln) => emit('install', ln));
       if (lastRes.code === 0) break;
     }
     if (lastRes.code !== 0) {
@@ -1937,14 +2068,45 @@ ipcMain.handle('mmt-localai:import-gguf', async (e) => {
   return { ok: true, modelId: safeBase.replace(/\.gguf$/i, ''), name: safeBase, path: dstPath, sizeBytes: st.size };
 });
 
+function sanitizeLocalModelId(raw) {
+  return String(raw || '').replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.{2,}/g, '_').replace(/^[._]+|[._]+$/g, '');
+}
+
+async function fetchPublicDownloadStream(initialUrl, signal) {
+  let currentUrl = String(initialUrl || '');
+  for (let hop = 0; hop <= 5; hop++) {
+    const v = agentTools.validatePublicFetchUrl(currentUrl);
+    if (!v.ok) return { ok: false, error: v.reason };
+    const dnsErr = await proxyCore.checkResolvedSsrf(v.url, null, { publicOnly: true, signal });
+    if (dnsErr) return { ok: false, error: dnsErr };
+    const resp = await net.fetch(v.url, { redirect: 'manual', signal });
+    if ([301, 302, 303, 307, 308].includes(resp.status)) {
+      const loc = resp.headers && resp.headers.get('location');
+      try { if (resp.body && typeof resp.body.cancel === 'function') await resp.body.cancel(); } catch {}
+      if (!loc) return { ok: false, error: `HTTP ${resp.status}` };
+      if (hop === 5) return { ok: false, error: 'blocked redirect: too many hops' };
+      try { currentUrl = new URL(loc, v.url).href; } catch { return { ok: false, error: 'blocked redirect URL' }; }
+      continue;
+    }
+    return { ok: resp.ok && Boolean(resp.body), status: resp.status, resp };
+  }
+  return { ok: false, error: 'blocked redirect: too many hops' };
+}
+
 ipcMain.handle('mmt-localai:download', async (e, opts = {}) => {
-  const modelId = String(opts.modelId || '').replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.{2,}/g, '_').replace(/^[._]+|[._]+$/g, '');
+  const modelId = sanitizeLocalModelId(opts.modelId);
   if (!modelId) return { ok: false, error: 'invalid modelId' };
   const catalogEntry = agentCatalog.getModelById(modelId);
   const urls = Array.isArray(opts.urls) && opts.urls.length
     ? opts.urls
     : (catalogEntry ? agentCatalog.resolveDownloadUrls(catalogEntry, opts.mirror || 'modelscope') : []);
   if (!urls.length) return { ok: false, error: '没有可用的下载地址' };
+
+  const existing = activeDesktopDownloads.get(modelId);
+  if (existing) {
+    try { existing.abort(); } catch {}
+    activeDesktopDownloads.delete(modelId);
+  }
 
   const targetDir = getLocalModelsDir();
   const finalPath = path.join(targetDir, `${modelId}.gguf`);
@@ -1967,25 +2129,42 @@ ipcMain.handle('mmt-localai:download', async (e, opts = {}) => {
     let lastErr = 'download failed';
     for (const cand of urls) {
       const urlStr = typeof cand === 'string' ? cand : cand.url;
-      const v = agentTools.validatePublicFetchUrl(urlStr);
-      if (!v.ok) { lastErr = v.reason; continue; }
+      let ws = null;
+      let reader = null;
       try {
-        const resp = await net.fetch(v.url, { signal: ctrl.signal });
-        if (!resp.ok || !resp.body) { lastErr = `HTTP ${resp.status}`; continue; }
+        const fetched = await fetchPublicDownloadStream(urlStr, ctrl.signal);
+        if (!fetched.ok) { lastErr = fetched.error || `HTTP ${fetched.status || 0}`; continue; }
+        const resp = fetched.resp;
         const total = Number(resp.headers.get('content-length') || 0);
         let downloaded = 0;
         const hash = crypto.createHash('sha256');
-        const ws = fs.createWriteStream(partPath);
-        const reader = resp.body.getReader();
+        ws = fs.createWriteStream(partPath);
+        let writeErr = null;
+        const wsErrorPromise = new Promise((_res, rej) => {
+          ws.once('error', (err) => { writeErr = err; rej(err); });
+        });
+        wsErrorPromise.catch(() => {});
+        reader = resp.body.getReader();
         while (true) {
+          if (writeErr) throw writeErr;
           const { done, value } = await reader.read();
           if (done) break;
           downloaded += value.byteLength;
           hash.update(value);
-          ws.write(Buffer.from(value));
+          if (!ws.write(Buffer.from(value))) {
+            await Promise.race([
+              new Promise((resDrain) => ws.once('drain', resDrain)),
+              wsErrorPromise,
+            ]);
+          }
           emitProg(total > 0 ? Math.min(99, Math.round((downloaded * 100) / total)) : 0, downloaded, total);
         }
-        await new Promise((resWs, rejWs) => { ws.on('finish', resWs); ws.on('error', rejWs); ws.end(); });
+        await Promise.race([
+          new Promise((resWs) => { ws.once('finish', resWs); ws.end(); }),
+          wsErrorPromise,
+        ]);
+        ws = null;
+        reader = null;
         const digest = hash.digest('hex');
         const expectedSha = String(opts.sha256 || '').trim().toLowerCase();
         if (expectedSha && agentCatalog.isValidSha256Hex(expectedSha) && digest !== expectedSha) {
@@ -1996,6 +2175,8 @@ ipcMain.handle('mmt-localai:download', async (e, opts = {}) => {
         emitProg(100, downloaded, total || downloaded);
         return { ok: true, modelId, path: finalPath, sizeBytes: downloaded, sha256: digest };
       } catch (err) {
+        if (reader) { try { await reader.cancel(); } catch {} }
+        if (ws) { try { ws.destroy(); } catch {} }
         lastErr = String(err && err.message || err);
         if (ctrl.signal.aborted) break;
       }
@@ -2003,19 +2184,24 @@ ipcMain.handle('mmt-localai:download', async (e, opts = {}) => {
     try { await fsp.unlink(partPath); } catch {}
     return { ok: false, error: lastErr };
   } finally {
-    activeDesktopDownloads.delete(modelId);
+    if (activeDesktopDownloads.get(modelId) === ctrl) {
+      activeDesktopDownloads.delete(modelId);
+    }
   }
 });
 
 ipcMain.handle('mmt-localai:cancel-download', async (_e, { modelId } = {}) => {
-  const ctrl = activeDesktopDownloads.get(String(modelId || ''));
+  const safeId = sanitizeLocalModelId(modelId);
+  const ctrl = activeDesktopDownloads.get(safeId) || activeDesktopDownloads.get(String(modelId || ''));
   if (ctrl) { ctrl.abort(); return { ok: true }; }
   return { ok: false };
 });
 
 ipcMain.handle('mmt-localai:delete-model', async (_e, { modelId } = {}) => {
-  const safeId = String(modelId || '').replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.{2,}/g, '_').replace(/^[._]+|[._]+$/g, '');
+  const safeId = sanitizeLocalModelId(modelId);
   if (!safeId) return { ok: false };
+  const ctrl = activeDesktopDownloads.get(safeId);
+  if (ctrl) { try { ctrl.abort(); } catch {} }
   const fp = path.join(getLocalModelsDir(), `${safeId}.gguf`);
   try { await fsp.unlink(fp); } catch {}
   try { await fsp.unlink(fp + '.part'); } catch {}
@@ -2048,6 +2234,8 @@ ipcMain.handle('mmt-localai:chat', async (_e, opts = {}) => {
   }
 });
 
+const activeReminderTimers = new Set();
+
 ipcMain.handle('mmt-agent:fetch-public-url', async (_e, { url } = {}) => {
   const v = agentTools.validatePublicFetchUrl(url);
   if (!v.ok) return { ok: false, error: v.reason };
@@ -2055,6 +2243,7 @@ ipcMain.handle('mmt-agent:fetch-public-url', async (_e, { url } = {}) => {
     method: 'GET',
     timeoutMs: 12000,
     maxBytes: 2 * 1024 * 1024,
+    publicOnly: true,
   });
   if (out.error || out.status < 200 || out.status >= 400) {
     return { ok: false, error: out.error || `HTTP ${out.status}` };
@@ -2096,7 +2285,7 @@ ipcMain.handle('mmt-agent:device-tool', async (_e, { tool, args = {} } = {}) => 
   if (name === 'termux_shell') {
     return { ok: false, error: '桌面端不支持 Termux 命令执行' };
   }
-  if (name === 'device_info') {
+  if (name === 'device_info' || name === 'get_device_status') {
     return {
       ok: true,
       result: {
@@ -2120,15 +2309,20 @@ ipcMain.handle('mmt-agent:device-tool', async (_e, { tool, args = {} } = {}) => 
     return { ok: true, result: '已写入系统剪贴板' };
   }
   if (name === 'set_reminder_alarm') {
+    if (activeReminderTimers.size >= 32) {
+      return { ok: false, error: '当前活动提醒数量已达上限（32）' };
+    }
     const sec = Math.max(1, Math.min(86400, Number(args.seconds) || 60));
     const msg = String(args.message || 'MomoTalk 提醒时间到了！').slice(0, 120);
-    setTimeout(() => {
+    const tid = setTimeout(() => {
+      activeReminderTimers.delete(tid);
       try {
         if (electron.Notification && electron.Notification.isSupported()) {
           new electron.Notification({ title: 'MomoTalk 提醒', body: msg }).show();
         }
       } catch {}
     }, sec * 1000);
+    activeReminderTimers.add(tid);
     return { ok: true, result: `已设置 ${sec} 秒倒计时提醒：${msg}` };
   }
   if (name === 'share_or_open_url') {
@@ -2150,6 +2344,7 @@ ipcMain.handle('mmt-agent:speech-status', async () => ({
 ipcMain.handle('mmt-agent:save-image-gallery', async (_e, { dataUrl, filename } = {}) => {
   const m = String(dataUrl || '').match(/^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/i);
   if (!m) return { ok: false, error: '无效的图片 base64 数据' };
+  if (m[2].length > 44 * 1024 * 1024) return { ok: false, error: '图片体积超过 32 MiB 上限' };
   const ext = m[1].toLowerCase() === 'jpeg' ? 'jpg' : m[1].toLowerCase();
   const buf = Buffer.from(m[2], 'base64');
   if (buf.length > 32 * 1024 * 1024) return { ok: false, error: '图片体积超过 32 MiB 上限' };
@@ -2163,7 +2358,7 @@ ipcMain.handle('mmt-agent:save-image-gallery', async (_e, { dataUrl, filename } 
     filters: [{ name: 'Image', extensions: ['png', 'jpg', 'webp'] }],
   });
   if (res.canceled || !res.filePath) return { ok: false, canceled: true, error: '已取消保存' };
-  fs.writeFileSync(res.filePath, buf);
+  await fsp.writeFile(res.filePath, buf);
   return { ok: true, path: res.filePath };
 });
 
@@ -2176,7 +2371,18 @@ ipcMain.handle('mmt-agent:pick-video-file', async () => {
   });
   if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: false, canceled: true };
   const p = res.filePaths[0];
-  return { ok: true, path: p, name: path.basename(p), url: require('url').pathToFileURL(p).href };
+  const vidId = crypto.randomBytes(10).toString('hex');
+  if (pickedVideoRegistry.size >= 24) {
+    const oldest = pickedVideoRegistry.keys().next().value;
+    pickedVideoRegistry.delete(oldest);
+  }
+  pickedVideoRegistry.set(vidId, p);
+  return {
+    ok: true,
+    path: p,
+    name: path.basename(p),
+    url: `http://127.0.0.1:${servingPort}${BASE}/picked-video/${vidId}`,
+  };
 });
 
 ipcMain.handle('mmt-agent:trim-export-video', async (_e, { path: rawPath, startSec, endSec, outputName } = {}) => {
@@ -2188,7 +2394,7 @@ ipcMain.handle('mmt-agent:trim-export-video', async (_e, { path: rawPath, startS
     return { ok: false, error: '裁剪时间区间不合法' };
   }
   const hasFfmpeg = await new Promise((resolve) => {
-    execFile('ffmpeg', ['-version'], { timeout: 3000 }, (err) => resolve(!err));
+    execFile('ffmpeg', ['-version'], { timeout: 3000, windowsHide: true }, (err) => resolve(!err));
   });
   if (!hasFfmpeg || !srcPath || !fs.existsSync(srcPath)) {
     return {
@@ -2213,22 +2419,26 @@ ipcMain.handle('mmt-agent:trim-export-video', async (_e, { path: rawPath, startS
   if (dlg.canceled || !dlg.filePath) return { ok: false, canceled: true, error: '已取消导出' };
 
   const dur = (e - s).toFixed(3);
-  await new Promise((resolve, reject) => {
-    execFile(
-      'ffmpeg',
-      ['-y', '-ss', s.toFixed(3), '-i', srcPath, '-t', dur, '-c', 'copy', '-movflags', '+faststart', dlg.filePath],
-      { timeout: 120000 },
-      (err) => (err ? reject(err) : resolve())
-    );
-  }).catch(() => new Promise((resolve, reject) => {
-    execFile(
-      'ffmpeg',
-      ['-y', '-ss', s.toFixed(3), '-i', srcPath, '-t', dur, '-c:v', 'libx264', '-preset', 'veryfast', '-c:a', 'aac', '-movflags', '+faststart', dlg.filePath],
-      { timeout: 180000 },
-      (err2) => (err2 ? reject(err2) : resolve())
-    );
-  }));
-  return { ok: true, path: dlg.filePath };
+  try {
+    await new Promise((resolve, reject) => {
+      execFile(
+        'ffmpeg',
+        ['-y', '-ss', s.toFixed(3), '-i', srcPath, '-t', dur, '-c', 'copy', '-movflags', '+faststart', dlg.filePath],
+        { timeout: 120000, windowsHide: true },
+        (err) => (err ? reject(err) : resolve())
+      );
+    }).catch(() => new Promise((resolve, reject) => {
+      execFile(
+        'ffmpeg',
+        ['-y', '-ss', s.toFixed(3), '-i', srcPath, '-t', dur, '-c:v', 'libx264', '-preset', 'veryfast', '-c:a', 'aac', '-movflags', '+faststart', dlg.filePath],
+        { timeout: 180000, windowsHide: true },
+        (err2) => (err2 ? reject(err2) : resolve())
+      );
+    }));
+    return { ok: true, path: dlg.filePath };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) };
+  }
 });
 
 ipcMain.handle('mmt-agent:lan-creative-request', async (_e, { url, method = 'GET', headers = {}, body } = {}) => {
@@ -2237,6 +2447,8 @@ ipcMain.handle('mmt-agent:lan-creative-request', async (_e, { url, method = 'GET
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 60000);
   try {
+    const dnsErr = await proxyCore.checkResolvedSsrf(check.url, null, { signal: ctrl.signal });
+    if (dnsErr) return { ok: false, status: 0, error: dnsErr };
     const cleanMethod = String(method || 'GET').toUpperCase();
     const fetchOpts = {
       method: cleanMethod,
@@ -2248,11 +2460,12 @@ ipcMain.handle('mmt-agent:lan-creative-request', async (_e, { url, method = 'GET
       fetchOpts.body = typeof body === 'string' ? body : JSON.stringify(body);
     }
     const resp = await net.fetch(check.url, fetchOpts);
-    const ab = await resp.arrayBuffer();
-    if (ab.byteLength > 32 * 1024 * 1024) {
+    const lenHdr = Number((resp.headers && resp.headers.get('content-length')) || 0);
+    if (lenHdr > 32 * 1024 * 1024) {
+      try { if (resp.body && typeof resp.body.cancel === 'function') await resp.body.cancel(); } catch {}
       return { ok: false, status: resp.status, error: '响应体积超过 32 MiB 上限' };
     }
-    const buf = Buffer.from(ab);
+    const buf = await proxyCore.readResponseBufferCapped(resp, 32 * 1024 * 1024);
     const mime = String(resp.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim();
     const isBinary = mime.startsWith('image/') || mime.startsWith('audio/') || mime.startsWith('video/');
     return {
@@ -2264,7 +2477,8 @@ ipcMain.handle('mmt-agent:lan-creative-request', async (_e, { url, method = 'GET
       error: resp.ok ? undefined : `HTTP ${resp.status}`,
     };
   } catch (err) {
-    return { ok: false, status: 0, error: String((err && err.message) || err) };
+    const msg = String((err && err.message) || err);
+    return { ok: false, status: 0, error: /response too large/i.test(msg) ? '响应体积超过 32 MiB 上限' : msg };
   } finally {
     clearTimeout(timer);
   }
@@ -2273,6 +2487,7 @@ ipcMain.handle('mmt-agent:lan-creative-request', async (_e, { url, method = 'GET
 ipcMain.handle('mmt-agent:save-media-file', async (_e, { dataUrl, filename } = {}) => {
   const m = String(dataUrl || '').match(/^data:(audio|video)\/(wav|mpeg|mp3|ogg|mp4|webm)(?:;[^;,]*)*;base64,([A-Za-z0-9+/=]+)$/i);
   if (!m) return { ok: false, error: '无效的音视频 base64 数据' };
+  if (m[3].length > 44 * 1024 * 1024) return { ok: false, error: '媒体体积超过 32 MiB 上限' };
   const buf = Buffer.from(m[3], 'base64');
   if (buf.length > 32 * 1024 * 1024) return { ok: false, error: '媒体体积超过 32 MiB 上限' };
   const ext = m[2].toLowerCase() === 'mpeg' ? 'mp3' : m[2].toLowerCase();
@@ -2289,7 +2504,7 @@ ipcMain.handle('mmt-agent:save-media-file', async (_e, { dataUrl, filename } = {
     defaultPath: path.join(baseDir, safeName),
   });
   if (dlg.canceled || !dlg.filePath) return { ok: false, canceled: true, error: '已取消保存' };
-  fs.writeFileSync(dlg.filePath, buf);
+  await fsp.writeFile(dlg.filePath, buf);
   return { ok: true, path: dlg.filePath };
 });
 
@@ -2370,7 +2585,17 @@ ipcMain.handle('mmt-weixin:cancel-install', async () => {
 });
 ipcMain.handle('mmt-weixin:sync-workspace', async (_e, opts = {}) => {
   try {
-    return openclawDesktop.syncWorkspaceFiles(opts || {});
+    const safeOpts = { ...(opts || {}) };
+    const defaultRoot = path.resolve(require('os').homedir(), '.openclaw');
+    if (safeOpts.workspaceDir) {
+      const cand = path.resolve(String(safeOpts.workspaceDir));
+      const rootPrefix = defaultRoot.endsWith(path.sep) ? defaultRoot : (defaultRoot + path.sep);
+      if (cand !== defaultRoot && !cand.startsWith(rootPrefix)) {
+        return { ok: false, error: '禁止同步到 ~/.openclaw 以外的目录' };
+      }
+      safeOpts.workspaceDir = cand;
+    }
+    return openclawDesktop.syncWorkspaceFiles(safeOpts);
   } catch (err) {
     return { ok: false, error: String((err && err.message) || err) };
   }
@@ -2760,9 +2985,17 @@ if (GOT_LOCK) {
 }
 
 app.on('before-quit', () => {
+  stopStaticServer();
   try { desktopWeixinService.stopPolling(); } catch {}
   try { if (activeOpenClawInstall) activeOpenClawInstall.cancel(); } catch {}
-  stopStaticServer();
+  for (const ctrl of activeDesktopDownloads.values()) {
+    try { ctrl.abort(); } catch {}
+  }
+  activeDesktopDownloads.clear();
+  for (const tid of activeReminderTimers) {
+    clearTimeout(tid);
+  }
+  activeReminderTimers.clear();
 });
 app.on('window-all-closed', () => app.quit());
 
