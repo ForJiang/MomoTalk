@@ -272,10 +272,14 @@ export class CafeStudentAgent {
     this.externalTalking = false;
     this.preTalkState = 'idle';
 
-    // Forgiving invisible hit cylinder for mouse picking & head-pats
+    // Forgiving invisible hit cylinder for mouse picking & head-pats (shared geometry/material)
+    if (!CafeStudentAgent._sharedHitGeom) {
+      CafeStudentAgent._sharedHitGeom = new THREE.CylinderGeometry(0.34, 0.34, 1.06, 12);
+      CafeStudentAgent._sharedHitMat = new THREE.MeshBasicMaterial({ visible: false });
+    }
     this.hitCylinder = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.34, 0.34, 1.06, 12),
-      new THREE.MeshBasicMaterial({ visible: false })
+      CafeStudentAgent._sharedHitGeom,
+      CafeStudentAgent._sharedHitMat
     );
     this.hitCylinder.position.y = 0.53;
     this.hitCylinder.userData.studentId = this.modelId;
@@ -334,7 +338,9 @@ export class CafeStudentAgent {
         this.bodyMeshes.push(obj);
       }
 
-      obj.castShadow = true;
+      const isDecalMesh = /(_mouth|_eyemouth|eyemouth|halo|glass)/i.test(nm)
+        || (Array.isArray(obj.material) ? obj.material : [obj.material]).some((m) => m && (m.transparent || /(_Mouth|_EyeMouth|Halo)/i.test(m.name || '')));
+      obj.castShadow = !isDecalMesh;
       obj.receiveShadow = true;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const mat of mats) {
@@ -476,8 +482,8 @@ export class CafeStudentAgent {
     if (this.currentTile !== chosen) this.applyMouthTile(chosen);
   }
 
-  getLiveHeadWorldPos() {
-    this.container.updateMatrixWorld(true);
+  getLiveHeadWorldPos(forceMatrixUpdate = false) {
+    if (forceMatrixUpdate) this.container.updateMatrixWorld(true);
     const mesh = this.eyeMouthMesh || this.mouthPrimMesh;
     if (mesh && mesh.isSkinnedMesh && mesh.skeleton) {
       if (!this._headBone) {
@@ -1028,8 +1034,8 @@ export class CafeStudentAgent {
       const push = (minDist - d) * 0.5 * Math.min(1, dt * 8 + 0.15);
       pos.x += (dx / nd) * push;
       pos.z += (dz / nd) * push;
-      op.x -= (dx / nd) * push;
-      op.z -= (dz / nd) * push;
+      op.x = lim(op.x - (dx / nd) * push, HALF_W);
+      op.z = lim(op.z - (dz / nd) * push, HALF_D);
     }
     pos.x = lim(pos.x, HALF_W);
     pos.z = lim(pos.z, HALF_D);
@@ -1058,7 +1064,8 @@ export class CafeStudentAgent {
     if (this.mouthMode === 'lipsync') {
       this.lipSyncAcc += dt;
       if (this.lipSyncAcc >= 0.125) {
-        this.lipSyncAcc = 0;
+        this.lipSyncAcc -= 0.125;
+        if (this.lipSyncAcc > 0.125) this.lipSyncAcc = 0;
         this.lipSyncIdx = (this.lipSyncIdx + 1) % LIPSYNC_SEQ.length;
         this.applyMouthTile(LIPSYNC_SEQ[this.lipSyncIdx]);
       }

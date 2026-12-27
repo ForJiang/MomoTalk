@@ -130,6 +130,7 @@ export class CafeAssetManager {
     const nextExternalKey = `${this.packStatus.state}|${this.packStatus.transport || ''}|${this.packStatus.packBaseUrl || ''}|${this.packStatus.packDir || ''}`;
     if (nextExternalKey !== this._lastExternalKey) {
       this._lastExternalKey = nextExternalKey;
+      this._packGen = (this._packGen || 0) + 1;
       for (const [tid, tpl] of [...this.furnitureTemplates.entries()]) {
         if (tpl?.meta?.source === 'external') {
           disposeObject3D(tpl.wrapper);
@@ -140,6 +141,10 @@ export class CafeAssetManager {
         if (sidecar && sidecar.clipsByName) sidecar.clipsByName.clear();
       }
       this.sidecarCache.clear();
+      if (this._liveRigCache && this._liveRigCache.mouthTexture) {
+        try { this._liveRigCache.mouthTexture.dispose(); } catch {}
+      }
+      this._liveRigCache = null;
     }
     this.externalStudents.clear();
     this.externalFurniture.clear();
@@ -207,6 +212,7 @@ export class CafeAssetManager {
     const sidecarMeta = this.interactionIndex.charSidecars[modelId];
     if (!sidecarMeta || !sidecarMeta.file) return null;
 
+    const gen = this._packGen || 0;
     const promise = (async () => {
       const gltf = await this.loadGlbFromRel('external', sidecarMeta.file);
       const clipsByName = new Map();
@@ -216,8 +222,9 @@ export class CafeAssetManager {
       const baInter = gltf.parser?.json?.extras?.ba_interactions || {};
       const eventsByClip = baInter.clips || {};
       const defaultTile = baInter.default_tile ?? null;
+      if (gltf.scene) disposeObject3D(gltf.scene);
       const entry = { clipsByName, eventsByClip, defaultTile };
-      this.sidecarCache.set(modelId, entry);
+      if ((this._packGen || 0) === gen) this.sidecarCache.set(modelId, entry);
       return entry;
     })();
     this.pendingSidecarLoads.set(modelId, promise);
@@ -597,7 +604,7 @@ export class CafeAssetManager {
       const isRug = !!meta.walkable || meta.category === 'carpet';
       root.traverse((obj) => {
         if (!obj.isMesh) return;
-        obj.frustumCulled = false;
+        if (obj.isSkinnedMesh) obj.frustumCulled = false;
         const nm = (obj.name || '').toLowerCase();
         if (!obj.isSkinnedMesh && skinnedBaseNames.size > 0) {
           const nmBase = nm.replace(/_([1-9])$/, '');
@@ -707,6 +714,26 @@ export class CafeAssetManager {
 
   cloneFurnitureInstance(tpl) {
     return tpl.hasSkinnedMesh ? SkeletonUtils.clone(tpl.wrapper) : tpl.wrapper.clone(true);
+  }
+
+  disposeAll() {
+    this.revokeAllLocalBlobs();
+    for (const tpl of this.furnitureTemplates.values()) {
+      if (tpl && tpl.wrapper) disposeObject3D(tpl.wrapper);
+    }
+    this.furnitureTemplates.clear();
+    for (const sidecar of this.sidecarCache.values()) {
+      if (sidecar && sidecar.clipsByName) sidecar.clipsByName.clear();
+    }
+    this.sidecarCache.clear();
+    if (this._liveRigCache && this._liveRigCache.mouthTexture) {
+      try { this._liveRigCache.mouthTexture.dispose(); } catch {}
+    }
+    this._liveRigCache = null;
+    if (this._procMouthTex) {
+      try { this._procMouthTex.dispose(); } catch {}
+      this._procMouthTex = null;
+    }
   }
 }
 
@@ -871,7 +898,7 @@ export function repairStaticEyeMouth(targetRoot, sharedMouthTexture, defaultTile
     mouthMesh.position.copy(eyeMesh.position);
     mouthMesh.quaternion.copy(eyeMesh.quaternion);
     mouthMesh.scale.copy(eyeMesh.scale);
-    mouthMesh.castShadow = true;
+    mouthMesh.castShadow = false;
     mouthMesh.receiveShadow = true;
     mouthMesh.frustumCulled = false;
     mouthMesh.renderOrder = 1;

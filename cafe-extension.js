@@ -147,7 +147,8 @@
   }
 
   function currentTheme() {
-    return document.documentElement.classList.contains('mmt-dark') ? 'dark' : 'light';
+    const cl = document.documentElement && document.documentElement.classList;
+    return (cl && typeof cl.contains === 'function' && cl.contains('mmt-dark')) ? 'dark' : 'light';
   }
 
   // ── 样式注入（导航、桌面/网页分屏、通用设置卡片）──────────────────────────────
@@ -274,7 +275,21 @@
     }
   }
 
+  function seedSeenBubbles(content) {
+    seenBubbleIds.clear();
+    if (!content) return;
+    content.querySelectorAll('.msg-box.student').forEach((box, bIdx) => {
+      box.querySelectorAll('.msg-bubble').forEach((bub, iIdx) => {
+        seenBubbleIds.add(makeBubbleDedupeKey(box, bub, bIdx, iIdx));
+      });
+    });
+  }
+
   if (typeof window.addEventListener === 'function') {
+    window.addEventListener('mmt:chat-opened', () => {
+      if (!chatBubbleWatcherActive || cafeMode === 'chat') return;
+      seedSeenBubbles(document.getElementById('chat-content'));
+    });
     window.addEventListener('mmt:chat-rendered', (e) => {
       if (!chatBubbleWatcherActive || cafeMode === 'chat') return;
       if (chatObserver) {
@@ -285,8 +300,8 @@
       if (d && d.mode === 'incremental' && Array.isArray(d.changedBoxes)) {
         scanBoxesForNewBubbles(d.changedBoxes);
       } else {
-        const content = document.getElementById('chat-content');
-        if (content) scanBoxesForNewBubbles(content.querySelectorAll('.msg-box.student'));
+        // 全量渲染（切换会话/首次打开聊天）仅静默建立已见集合，避免将千条历史消息刷屏到 3D 头顶气泡
+        seedSeenBubbles(document.getElementById('chat-content'));
       }
     });
   }
@@ -295,12 +310,7 @@
     stopChatBubbleWatcher();
     const content = document.getElementById('chat-content');
     if (!content) return;
-    seenBubbleIds.clear();
-    content.querySelectorAll('.msg-box.student').forEach((box, bIdx) => {
-      box.querySelectorAll('.msg-bubble').forEach((bub, iIdx) => {
-        seenBubbleIds.add(makeBubbleDedupeKey(box, bub, bIdx, iIdx));
-      });
-    });
+    seedSeenBubbles(content);
     chatBubbleWatcherActive = true;
     if (!window.__mmtChatRenderEvents) {
       chatObserver = new MutationObserver((mutations) => {
@@ -346,14 +356,19 @@
     }
   }
 
+  let cafeOpenSeq = 0;
+
   async function openCafe(targetMode = 'cafe', focusStudent = null) {
+    const seq = ++cafeOpenSeq;
     ensureStyles();
     cafeMode = (targetMode === 'split') ? 'split' : 'cafe';
     pendingFocusStudent = focusStudent;
 
     const st = await refreshPackStatus();
+    if (seq !== cafeOpenSeq) return;
     if (window.mmtCafe && typeof window.mmtCafe.setLayoutMode === 'function') {
       await window.mmtCafe.setLayoutMode(cafeMode);
+      if (seq !== cafeOpenSeq) return;
     }
 
     const isWinElectron = /Electron/i.test(navigator.userAgent || '')
@@ -411,7 +426,9 @@
   }
 
   async function closeCafe() {
+    cafeOpenSeq += 1;
     cafeMode = 'chat';
+    pendingFocusStudent = null;
     stopChatBubbleWatcher();
     if (cafeFrameRevealTimer) {
       clearTimeout(cafeFrameRevealTimer);
@@ -445,10 +462,14 @@
     });
   }
 
-  // Sync theme toggle into Cafe iframe
+  // Sync theme toggle into Cafe iframe (only when light/dark theme actually changes)
+  let lastSentCafeTheme = currentTheme();
   try {
     const themeObs = new MutationObserver(() => {
-      if (cafeFrame) postToFrame({ type: 'mmt-cafe:set-theme', theme: currentTheme() });
+      const nextTheme = currentTheme();
+      if (nextTheme === lastSentCafeTheme) return;
+      lastSentCafeTheme = nextTheme;
+      if (cafeFrame) postToFrame({ type: 'mmt-cafe:set-theme', theme: nextTheme });
     });
     themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   } catch {}
@@ -456,6 +477,7 @@
   // Handle messages from 3D Cafe iframe
   if (typeof window.addEventListener === 'function') {
     window.addEventListener('message', async (e) => {
+    try {
     if (!cafeFrame || !cafeFrame.contentWindow || e.source !== cafeFrame.contentWindow) return;
     const expectedOrigin = (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '';
     if (expectedOrigin && e.origin !== expectedOrigin) return;
@@ -470,19 +492,19 @@
     if (msg.type === 'mmt-cafe:ready') {
       revealCafeFrame();
       const st = lastPackStatus || await refreshPackStatus();
+      lastSentCafeTheme = currentTheme();
+      const focusPayload = pendingFocusStudent || null;
+      pendingFocusStudent = null;
       postToFrame({
         type: 'mmt-cafe:init',
         locale: locKey(),
-        theme: currentTheme(),
+        theme: lastSentCafeTheme,
         layoutMode: cafeMode === 'split' ? 'split' : 'cafe',
         packStatus: st,
         savedState: loadSavedCafeState(),
         myStudents: readMyStudentsSummary(),
+        focusStudent: focusPayload,
       });
-      if (pendingFocusStudent) {
-        postToFrame({ type: 'mmt-cafe:focus-student', ...pendingFocusStudent });
-        pendingFocusStudent = null;
-      }
       return;
     }
     if (msg.type === 'mmt-cafe:close-cafe') {
@@ -585,6 +607,7 @@
         postToFrame({ type: 'mmt-cafe:pack-status', packStatus: res, keepModalOpen, importedIds, importedKind });
       }
     }
+    } catch {}
     });
   }
 
