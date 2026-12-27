@@ -10,8 +10,10 @@
 
   const CFG_LS_KEY = 'mmt_wallpaper_cfg_v1';
   const DB_NAME = 'mmt_wallpaper_db_v1';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   const STORE_NAME = 'assets';
+  const META_STORE_NAME = 'assets_meta';
+  const BLOB_STORE_NAME = 'assets_blobs';
 
   const I18N = {
     'zh-CN': {
@@ -868,16 +870,46 @@
       return parseConfigStore('{}');
     }
   }
-  function saveStore(store) {
+  let saveStoreTimer = null;
+  function saveStore(store, immediate = true) {
+    if (saveStoreTimer) {
+      clearTimeout(saveStoreTimer);
+      saveStoreTimer = null;
+    }
+    if (!immediate) {
+      saveStoreTimer = setTimeout(() => {
+        saveStoreTimer = null;
+        try { localStorage.setItem(CFG_LS_KEY, JSON.stringify(store)); } catch {}
+      }, 200);
+      return;
+    }
     try {
       localStorage.setItem(CFG_LS_KEY, JSON.stringify(store));
     } catch {}
   }
 
-  // ── IndexedDB 媒体仓 ──
+  // ── IndexedDB 媒体仓（v2 拆分 assets_meta / assets_blobs，列举与重命名不再反序列化多 MB 视频）──
   let dbPromise = null;
   function hasIndexedDB() {
     return typeof indexedDB !== 'undefined' && indexedDB && typeof indexedDB.open === 'function';
+  }
+  function extractMetaRecord(v) {
+    const o = v || {};
+    return {
+      id: o.id,
+      name: o.name,
+      kind: o.kind,
+      ext: o.ext,
+      badge: o.badge,
+      mime: o.mime,
+      isAnimated: !!o.isAnimated,
+      size: o.size || 0,
+      width: o.width || 0,
+      height: o.height || 0,
+      duration: o.duration || 0,
+      createdAt: o.createdAt || 0,
+      thumbBlob: o.thumbBlob || null,
+    };
   }
   function openDb() {
     if (!hasIndexedDB()) return Promise.resolve(null);
@@ -887,27 +919,96 @@
         const req = indexedDB.open(DB_NAME, DB_VERSION);
         req.onupgradeneeded = (ev) => {
           const db = ev.target.result;
-          if (!db.objectStoreNames.contains(STORE_NAME)) {
-            const st = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
-            st.createIndex('byCreatedAt', 'createdAt', { unique: false });
+          const tx = ev.target.transaction;
+          let metaStore;
+          if (!db.objectStoreNames.contains(META_STORE_NAME)) {
+            metaStore = db.createObjectStore(META_STORE_NAME, { keyPath: 'id' });
+            metaStore.createIndex('byCreatedAt', 'createdAt', { unique: false });
+          } else {
+            metaStore = tx.objectStore(META_STORE_NAME);
+          }
+          let blobStore;
+          if (!db.objectStoreNames.contains(BLOB_STORE_NAME)) {
+            blobStore = db.createObjectStore(BLOB_STORE_NAME, { keyPath: 'id' });
+          } else {
+            blobStore = tx.objectStore(BLOB_STORE_NAME);
+          }
+          // 从 v1 单表平滑迁移至 v2 拆分表
+          if (db.objectStoreNames.contains(STORE_NAME)) {
+            try {
+              const oldStore = tx.objectStore(STORE_NAME);
+              const curReq = oldStore.openCursor();
+              curReq.onsuccess = (ce) => {
+                const cursor = ce.target.result;
+                if (!cursor) {
+                  try { db.deleteObjectStore(STORE_NAME); } catch {}
+                  return;
+                }
+                const rec = cursor.value || {};
+                if (rec.id) {
+                  try { metaStore.put(extractMetaRecord(rec)); } catch {}
+                  if (rec.blob) {
+                    try { blobStore.put({ id: rec.id, blob: rec.blob }); } catch {}
+                  }
+                }
+                cursor.continue();
+              };
+            } catch {}
           }
         };
         req.onsuccess = () => resolve(req.result);
-        req.onerror = () => resolve(null);
+        req.onerror = () => { dbPromise = null; resolve(null); };
+        req.onblocked = () => { dbPromise = null; resolve(null); };
       } catch {
+        dbPromise = null;
         resolve(null);
       }
     });
     return dbPromise;
   }
 
+  function hasSplitStores(db) {
+    return !!(db && db.objectStoreNames && db.objectStoreNames.contains(META_STORE_NAME) && db.objectStoreNames.contains(BLOB_STORE_NAME));
+  }
+
   async function dbPutAsset(asset) {
+    const db = await openDb();
+    if (!db || !asset || !asset.id) return false;
+    return new Promise((resolve) => {
+      try {
+        if (hasSplitStores(db)) {
+          const tx = db.transaction([META_STORE_NAME, BLOB_STORE_NAME], 'readwrite');
+          tx.objectStore(META_STORE_NAME).put(extractMetaRecord(asset));
+          if (asset.blob) tx.objectStore(BLOB_STORE_NAME).put({ id: asset.id, blob: asset.blob });
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } else {
+          const tx = db.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).put(asset);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        }
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  async function dbUpdateAssetMeta(id, patch) {
+    if (!id) return false;
     const db = await openDb();
     if (!db) return false;
     return new Promise((resolve) => {
       try {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        tx.objectStore(STORE_NAME).put(asset);
+        const targetStore = hasSplitStores(db) ? META_STORE_NAME : STORE_NAME;
+        const tx = db.transaction(targetStore, 'readwrite');
+        const st = tx.objectStore(targetStore);
+        const getReq = st.get(id);
+        getReq.onsuccess = () => {
+          const rec = getReq.result;
+          if (!rec) { resolve(false); return; }
+          st.put(Object.assign({}, rec, patch || {}));
+        };
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => resolve(false);
       } catch {
@@ -922,10 +1023,23 @@
     if (!db) return null;
     return new Promise((resolve) => {
       try {
-        const tx = db.transaction(STORE_NAME, 'readonly');
-        const req = tx.objectStore(STORE_NAME).get(id);
-        req.onsuccess = () => resolve(req.result || null);
-        req.onerror = () => resolve(null);
+        if (hasSplitStores(db)) {
+          const tx = db.transaction([META_STORE_NAME, BLOB_STORE_NAME], 'readonly');
+          let meta = null;
+          let blobRec = null;
+          tx.objectStore(META_STORE_NAME).get(id).onsuccess = (ev) => { meta = ev.target.result || null; };
+          tx.objectStore(BLOB_STORE_NAME).get(id).onsuccess = (ev) => { blobRec = ev.target.result || null; };
+          tx.oncomplete = () => {
+            if (!meta) { resolve(null); return; }
+            resolve(Object.assign({}, meta, { blob: blobRec ? blobRec.blob : null }));
+          };
+          tx.onerror = () => resolve(null);
+        } else {
+          const tx = db.transaction(STORE_NAME, 'readonly');
+          const req = tx.objectStore(STORE_NAME).get(id);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        }
       } catch {
         resolve(null);
       }
@@ -937,50 +1051,29 @@
     if (!db) return [];
     return new Promise((resolve) => {
       try {
+        const targetStore = hasSplitStores(db) ? META_STORE_NAME : STORE_NAME;
+        const tx = db.transaction(targetStore, 'readonly');
+        const st = tx.objectStore(targetStore);
+        if (typeof st.getAll === 'function' && hasSplitStores(db)) {
+          const req = st.getAll();
+          req.onsuccess = (ev) => {
+            const arr = Array.isArray(ev.target.result) ? ev.target.result : [];
+            resolve(arr.map(extractMetaRecord));
+          };
+          req.onerror = () => resolve([]);
+          return;
+        }
         const out = [];
-        const tx = db.transaction(STORE_NAME, 'readonly');
-        const st = tx.objectStore(STORE_NAME);
         const req = typeof st.openCursor === 'function' ? st.openCursor() : st.getAll();
         req.onsuccess = (ev) => {
           const res = ev.target.result;
           if (typeof st.openCursor === 'function') {
             if (!res) { resolve(out); return; }
-            const v = res.value || {};
-            out.push({
-              id: v.id,
-              name: v.name,
-              kind: v.kind,
-              ext: v.ext,
-              badge: v.badge,
-              mime: v.mime,
-              isAnimated: !!v.isAnimated,
-              size: v.size || 0,
-              width: v.width || 0,
-              height: v.height || 0,
-              duration: v.duration || 0,
-              createdAt: v.createdAt || 0,
-              thumbBlob: v.thumbBlob || null,
-            });
+            out.push(extractMetaRecord(res.value));
             res.continue();
           } else {
             const arr = Array.isArray(res) ? res : [];
-            for (const v of arr) {
-              out.push({
-                id: v.id,
-                name: v.name,
-                kind: v.kind,
-                ext: v.ext,
-                badge: v.badge,
-                mime: v.mime,
-                isAnimated: !!v.isAnimated,
-                size: v.size || 0,
-                width: v.width || 0,
-                height: v.height || 0,
-                duration: v.duration || 0,
-                createdAt: v.createdAt || 0,
-                thumbBlob: v.thumbBlob || null,
-              });
-            }
+            for (const v of arr) out.push(extractMetaRecord(v));
             resolve(out);
           }
         };
@@ -996,10 +1089,18 @@
     if (!db) return false;
     return new Promise((resolve) => {
       try {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        tx.objectStore(STORE_NAME).delete(id);
-        tx.oncomplete = () => resolve(true);
-        tx.onerror = () => resolve(false);
+        if (hasSplitStores(db)) {
+          const tx = db.transaction([META_STORE_NAME, BLOB_STORE_NAME], 'readwrite');
+          tx.objectStore(META_STORE_NAME).delete(id);
+          tx.objectStore(BLOB_STORE_NAME).delete(id);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } else {
+          const tx = db.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).delete(id);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        }
       } catch {
         resolve(false);
       }
@@ -1011,10 +1112,18 @@
     if (!db) return false;
     return new Promise((resolve) => {
       try {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        tx.objectStore(STORE_NAME).clear();
-        tx.oncomplete = () => resolve(true);
-        tx.onerror = () => resolve(false);
+        if (hasSplitStores(db)) {
+          const tx = db.transaction([META_STORE_NAME, BLOB_STORE_NAME], 'readwrite');
+          tx.objectStore(META_STORE_NAME).clear();
+          tx.objectStore(BLOB_STORE_NAME).clear();
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } else {
+          const tx = db.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).clear();
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        }
       } catch {
         resolve(false);
       }
@@ -1191,17 +1300,18 @@
         pointer-events: none; background: transparent;
       }
       .mmt-wp-backdrop {
+        display: none;
         position: absolute; inset: -24px; background-size: cover; background-position: center;
         filter: blur(26px) brightness(0.72) saturate(1.15); transform: scale(1.12);
         opacity: 0; transition: opacity 0.35s ease; pointer-events: none; z-index: 0;
       }
-      .mmt-wp-backdrop.visible { opacity: 1; }
+      .mmt-wp-backdrop.visible { display: block; opacity: 1; }
       .mmt-wp-slot {
         position: absolute; inset: 0; z-index: 1; pointer-events: none;
-        opacity: 0; will-change: opacity, transform, filter;
+        opacity: 0;
       }
       .mmt-wp-slot.active { opacity: 1; z-index: 2; }
-      .mmt-wp-slot.leaving { z-index: 1; }
+      .mmt-wp-slot.leaving { z-index: 1; will-change: opacity, transform; }
       .mmt-wp-media {
         width: 100%; height: 100%; display: block;
         transform-origin: center center;
@@ -1255,7 +1365,9 @@
         color: #f8fafc !important;
         text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
       }
-      #chat-page.mmt-has-wp .narration1 {
+      #chat-page.mmt-has-wp .narration1,
+      html.mmt-dark #chat-page.mmt-has-wp .narration1 {
+        background: rgba(15, 18, 28, 0.42) !important;
         color: rgba(245, 248, 255, 0.92) !important;
         text-shadow: 0 1px 4px rgba(0, 0, 0, 0.72);
       }
@@ -1703,7 +1815,7 @@
     return clampConfig(store.global);
   }
 
-  function mutateActiveConfig(mutator, { reRenderMedia = false, resetTimer = false } = {}) {
+  function mutateActiveConfig(mutator, { reRenderMedia = false, resetTimer = false, debounceSave = false } = {}) {
     if (editScope === 'chat' && currentChatId) {
       const base = getConfigForEditScope();
       const next = clampConfig({ ...base, ...mutator(base) });
@@ -1712,7 +1824,22 @@
       const base = clampConfig(store.global);
       store.global = clampConfig({ ...base, ...mutator(base) });
     }
-    saveStore(store);
+    saveStore(store, !debounceSave);
+    syncAfterConfigChange({ reRenderMedia, resetTimer });
+  }
+
+  // 按当前聊天实际生效的作用域（全局 or 当前学生独立）更新，用于轮播切图与自动静音回退，避免篡改 editScope 对应配置
+  function mutateEffectiveConfig(mutator, { reRenderMedia = false, resetTimer = false } = {}) {
+    const resolved = resolveEffectiveConfig(store, currentChatId);
+    if (!resolved.useGlobal && currentChatId) {
+      const base = clampConfig(resolved.config);
+      const next = clampConfig({ ...base, ...mutator(base) });
+      store.byChat[currentChatId] = { useGlobal: false, ...next };
+    } else {
+      const base = clampConfig(store.global);
+      store.global = clampConfig({ ...base, ...mutator(base) });
+    }
+    saveStore(store, true);
     syncAfterConfigChange({ reRenderMedia, resetTimer });
   }
 
@@ -1849,7 +1976,15 @@
 
     const bd = document.getElementById('mmt-wp-backdrop');
     if (bd && bd.classList) {
-      bd.classList.toggle('visible', isOn && cfg.fit === 'contain' && !!backdropUrl);
+      const needBd = isOn && cfg.fit === 'contain';
+      if (needBd && !backdropUrl && loadedAssetId) {
+        const metaHit = libraryMeta.find((x) => x.id === loadedAssetId);
+        if (metaHit && metaHit.thumbBlob) {
+          backdropUrl = makeUrl(metaHit.thumbBlob);
+          if (bd.style) bd.style.backgroundImage = backdropUrl ? `url("${backdropUrl}")` : '';
+        }
+      }
+      bd.classList.toggle('visible', needBd && !!backdropUrl);
     }
   }
 
@@ -1871,7 +2006,7 @@
           p.catch(() => {
             if (!videoEl.muted) {
               videoEl.muted = true;
-              mutateActiveConfig(() => ({ muted: true }));
+              mutateEffectiveConfig(() => ({ muted: true }));
               toast(wt('autoplayMutedFallback'), false);
               try { videoEl.play().catch(() => {}); } catch {}
             }
@@ -1937,13 +2072,19 @@
 
     await new Promise((resolve) => {
       let done = false;
-      const fin = () => { if (!done) { done = true; resolve(); } };
+      let tid = null;
+      const fin = () => {
+        if (done) return;
+        done = true;
+        if (tid) { clearTimeout(tid); tid = null; }
+        resolve();
+      };
       if (asset.kind === 'video') {
         mediaEl.addEventListener('loadeddata', fin, { once: true });
         mediaEl.addEventListener('canplay', fin, { once: true });
         mediaEl.addEventListener('error', fin, { once: true });
         mediaEl.src = url;
-        setTimeout(fin, 1800);
+        tid = setTimeout(fin, 1800);
       } else {
         mediaEl.onload = () => {
           if (typeof mediaEl.decode === 'function') {
@@ -1952,20 +2093,30 @@
         };
         mediaEl.onerror = fin;
         mediaEl.src = url;
-        setTimeout(fin, 1500);
+        tid = setTimeout(fin, 1500);
       }
     });
 
     if (seq !== loadSeq) {
-      clearSlot(nextSlot);
+      // 仅当 nextSlot 仍属于本次加载时才清空槽位，避免误杀并发启动的新壁纸
+      if (slotState[nextSlot].url === url) {
+        clearSlot(nextSlot);
+      } else {
+        if (asset.kind === 'video') {
+          try { mediaEl.pause(); mediaEl.removeAttribute('src'); mediaEl.load(); } catch {}
+        }
+        dropUrl(url);
+      }
       return;
     }
 
-    // 柔焦衬底（用于 contain 模式）
+    // 柔焦衬底（仅在 contain 模式需要时创建与解码，避免 cover 模式下额外 GPU 层与内存占用）
     const bd = document.getElementById('mmt-wp-backdrop');
     if (bd) {
-      if (backdropUrl) dropUrl(backdropUrl);
-      backdropUrl = asset.thumbBlob ? makeUrl(asset.thumbBlob) : (asset.kind === 'image' ? makeUrl(asset.blob) : '');
+      if (backdropUrl) { dropUrl(backdropUrl); backdropUrl = ''; }
+      if (cfg.fit === 'contain') {
+        backdropUrl = asset.thumbBlob ? makeUrl(asset.thumbBlob) : (asset.kind === 'image' ? makeUrl(asset.blob) : '');
+      }
       if (bd.style) bd.style.backgroundImage = backdropUrl ? `url("${backdropUrl}")` : '';
     }
 
@@ -2017,7 +2168,7 @@
       : pickNextIndex(cfg.playlist.length, curIdx, cfg.order);
     const nextId = cfg.playlist[nextIdx];
     if (!nextId) return;
-    mutateActiveConfig(() => ({ enabled: true, activeId: nextId }), { reRenderMedia: true, resetTimer: true });
+    mutateEffectiveConfig(() => ({ enabled: true, activeId: nextId }), { reRenderMedia: true, resetTimer: true });
   }
 
   function isSlideshowActive(cfg = effectiveConfig()) {
@@ -2068,11 +2219,14 @@
     }, desiredMs);
   }
 
+  let windowBlurred = false;
+
   function computeHiddenState() {
     const docHidden = typeof document.visibilityState === 'string' && document.visibilityState === 'hidden';
-    const cafeOpen = !!(document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('mmt-cafe-open'));
+    const rootCls = document.documentElement && document.documentElement.classList;
+    const cafeFullOpen = !!(rootCls && rootCls.contains('mmt-cafe-open') && !rootCls.contains('mmt-cafe-split'));
     const noChat = !currentChatId;
-    return docHidden || cafeOpen || noChat;
+    return docHidden || windowBlurred || cafeFullOpen || noChat;
   }
 
   function refreshVisibilityPause() {
@@ -2087,22 +2241,41 @@
     syncSlideshowLoop(cfg);
   }
 
-  // ── 鼠标微动视差监听 ──
+  // ── 鼠标微动视差监听（按需挂载，仅更新 --mmt-wp-transform，零全聊天样式重算）──
+  let parallaxBound = false;
+  let parallaxConfigCache = { scale: 100, parallax: 0 };
+  const onParallaxMouseMove = (e) => {
+    if (!currentChatId || parallaxConfigCache.parallax <= 0) return;
+    const w = window.innerWidth || 1;
+    const h = window.innerHeight || 1;
+    targetPx = (e.clientX / w - 0.5) * 2;
+    targetPy = (e.clientY / h - 0.5) * 2;
+    if (parallaxRaf || typeof requestAnimationFrame !== 'function') return;
+    parallaxRaf = requestAnimationFrame(() => {
+      parallaxRaf = 0;
+      const stage = document.getElementById('mmt-wp-stage');
+      if (!stage || !stage.style || !currentChatId || parallaxConfigCache.parallax <= 0) return;
+      const p = parallaxConfigCache.parallax;
+      const minScale = 1 + p * 0.022;
+      const effScale = Math.max(parallaxConfigCache.scale / 100, minScale);
+      const tx = (targetPx * p * 0.11).toFixed(2) + '%';
+      const ty = (targetPy * p * 0.11).toFixed(2) + '%';
+      stage.style.setProperty('--mmt-wp-transform', `translate3d(${tx},${ty},0) scale(${effScale.toFixed(4)})`);
+    });
+  };
+  function syncParallaxBinding(cfg = effectiveConfig()) {
+    parallaxConfigCache = { scale: cfg.scale || 100, parallax: cfg.parallax || 0 };
+    const shouldBind = Boolean(currentChatId && cfg.enabled && cfg.activeId && cfg.parallax > 0);
+    if (shouldBind && !parallaxBound && typeof window.addEventListener === 'function') {
+      window.addEventListener('mousemove', onParallaxMouseMove, { passive: true });
+      parallaxBound = true;
+    } else if (!shouldBind && parallaxBound && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('mousemove', onParallaxMouseMove);
+      parallaxBound = false;
+    }
+  }
   function bindParallax() {
-    if (typeof window.addEventListener !== 'function') return;
-    window.addEventListener('mousemove', (e) => {
-      const cfg = effectiveConfig();
-      if (!currentChatId || !cfg.enabled || cfg.parallax <= 0) return;
-      const w = window.innerWidth || 1;
-      const h = window.innerHeight || 1;
-      targetPx = (e.clientX / w - 0.5) * 2;
-      targetPy = (e.clientY / h - 0.5) * 2;
-      if (parallaxRaf || typeof requestAnimationFrame !== 'function') return;
-      parallaxRaf = requestAnimationFrame(() => {
-        parallaxRaf = 0;
-        applyMediaParamsOnly(effectiveConfig());
-      });
-    }, { passive: true });
+    syncParallaxBinding();
   }
 
   // ── Studio 弹窗 UI ──
@@ -2114,12 +2287,26 @@
     return u;
   }
 
+  function revokeAllThumbUrls() {
+    for (const u of thumbUrls.values()) dropUrl(u);
+    thumbUrls.clear();
+  }
+
+  let hoverPreviewTimer = null;
   function dropHoverPreview() {
+    if (hoverPreviewTimer) { clearTimeout(hoverPreviewTimer); hoverPreviewTimer = null; }
+    try {
+      document.querySelectorAll('.mmt-wp-thumb-hover-vid').forEach((v) => {
+        try { v.pause(); v.removeAttribute('src'); v.load(); } catch {}
+        v.remove();
+      });
+    } catch {}
     if (hoverPreviewUrl) { dropUrl(hoverPreviewUrl); hoverPreviewUrl = ''; }
     hoverPreviewId = null;
   }
 
   let cropModalOpen = false;
+  let activeCropAbort = null;
 
   function canUseCropModal() {
     if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') return false;
@@ -2140,49 +2327,58 @@
     const cvs = document.createElement('canvas');
     cvs.width = px.dw;
     cvs.height = px.dh;
-    const ctx = cvs.getContext && cvs.getContext('2d');
-    if (!ctx || typeof cvs.toBlob !== 'function') return null;
-    ctx.drawImage(img, px.sx, px.sy, px.sw, px.sh, 0, 0, px.dw, px.dh);
+    try {
+      const ctx = cvs.getContext && cvs.getContext('2d');
+      if (!ctx || typeof cvs.toBlob !== 'function') return null;
+      ctx.drawImage(img, px.sx, px.sy, px.sw, px.sh, 0, 0, px.dw, px.dh);
 
-    const srcMime = String((info && info.mime) || '').toLowerCase();
-    let targetMime = 'image/webp';
-    let quality = 0.94;
-    if (srcMime === 'image/png') {
-      targetMime = 'image/png';
-      quality = undefined;
-    } else if (srcMime === 'image/jpeg') {
-      targetMime = 'image/jpeg';
-    }
-
-    const toBlobAsync = (m, q) => new Promise((resolve) => {
-      try {
-        cvs.toBlob((b) => resolve(b || null), m, q);
-      } catch {
-        resolve(null);
+      const srcMime = String((info && info.mime) || '').toLowerCase();
+      let targetMime = 'image/webp';
+      let quality = 0.94;
+      if (srcMime === 'image/png') {
+        targetMime = 'image/png';
+        quality = undefined;
+      } else if (srcMime === 'image/jpeg') {
+        targetMime = 'image/jpeg';
       }
-    });
 
-    let outBlob = await toBlobAsync(targetMime, quality);
-    if (!outBlob && targetMime !== 'image/png') {
-      outBlob = await toBlobAsync('image/png', undefined);
+      const toBlobAsync = (m, q) => new Promise((resolve) => {
+        try {
+          cvs.toBlob((b) => resolve(b || null), m, q);
+        } catch {
+          resolve(null);
+        }
+      });
+
+      let outBlob = await toBlobAsync(targetMime, quality);
+      if (!outBlob && targetMime !== 'image/png') {
+        outBlob = await toBlobAsync('image/png', undefined);
+      }
+      if (!outBlob) return null;
+
+      const realMime = String(outBlob.type || targetMime).toLowerCase();
+      const mappedKey = MIME_TO_KEY[realMime] || (info && info.ext) || 'png';
+      const outInfo = EXT_MAP[mappedKey] ? { ...EXT_MAP[mappedKey] } : {
+        kind: 'image',
+        ext: mappedKey,
+        badge: mappedKey.toUpperCase(),
+        mime: realMime,
+        isAnimated: false,
+      };
+      return { blob: outBlob, info: outInfo };
+    } finally {
+      cvs.width = 0;
+      cvs.height = 0;
     }
-    if (!outBlob) return null;
-
-    const realMime = String(outBlob.type || targetMime).toLowerCase();
-    const mappedKey = MIME_TO_KEY[realMime] || (info && info.ext) || 'png';
-    const outInfo = EXT_MAP[mappedKey] ? { ...EXT_MAP[mappedKey] } : {
-      kind: 'image',
-      ext: mappedKey,
-      badge: mappedKey.toUpperCase(),
-      mime: realMime,
-      isAnimated: false,
-    };
-    return { blob: outBlob, info: outInfo };
   }
 
   function openCropModal({ blob, name, info, batchIndex = 0, batchTotal = 0, allowOriginal = true }) {
     if (!canUseCropModal() || !blob) {
       return Promise.resolve({ action: allowOriginal ? 'original' : 'cancel' });
+    }
+    if (typeof activeCropAbort === 'function') {
+      try { activeCropAbort(); } catch {}
+      activeCropAbort = null;
     }
     const existing = document.getElementById('mmt-wp-crop-overlay');
     if (existing) existing.remove();
@@ -2445,13 +2641,18 @@
           return;
         }
         okBtn.disabled = true;
-        const exported = await exportCroppedBlob(imgEl, rect, info);
-        if (exported && exported.blob) {
-          finish({ action: 'cropped', blob: exported.blob, info: exported.info });
-        } else {
+        try {
+          const exported = await exportCroppedBlob(imgEl, rect, info);
+          if (exported && exported.blob) {
+            finish({ action: 'cropped', blob: exported.blob, info: exported.info });
+          } else {
+            finish({ action: allowOriginal ? 'original' : 'cancel' });
+          }
+        } catch {
           finish({ action: allowOriginal ? 'original' : 'cancel' });
         }
       };
+      activeCropAbort = () => finish({ action: 'cancel' });
 
       imgEl.onload = () => {
         natW = imgEl.naturalWidth || 0;
@@ -2782,30 +2983,39 @@
       renderClearConfirm();
     });
 
-    // 缩略图预览框鼠标/触摸拖拽焦点 posX / posY
+    // 缩略图预览框鼠标/触摸拖拽焦点 posX / posY（节流写盘，禁止 60Hz 重建整块 Inspector DOM）
     const pbox = ov.querySelector('#mmt-wp-preview-box');
     let pDragging = false;
-    const updatePreviewPos = (clientX, clientY) => {
+    const updatePreviewPos = (clientX, clientY, commit) => {
       const rect = pbox.getBoundingClientRect ? pbox.getBoundingClientRect() : null;
       if (!rect || !rect.width || !rect.height) return;
       const x = Math.round(clampNum(((clientX - rect.left) / rect.width) * 100, 0, 100, 50));
       const y = Math.round(clampNum(((clientY - rect.top) / rect.height) * 100, 0, 100, 50));
-      mutateActiveConfig(() => ({ posX: x, posY: y }));
+      mutateActiveConfig(() => ({ posX: x, posY: y }), { debounceSave: !commit });
       updateMiniPreview();
-      if (activeInspectorTab === 'visual') renderInspector();
+      if (commit && activeInspectorTab === 'visual') renderInspector();
     };
     pbox.addEventListener('pointerdown', (e) => {
       pDragging = true;
-      updatePreviewPos(e.clientX, e.clientY);
+      updatePreviewPos(e.clientX, e.clientY, false);
     });
     if (typeof window.addEventListener === 'function') {
       window.addEventListener('pointermove', (e) => {
-        if (pDragging) updatePreviewPos(e.clientX, e.clientY);
+        if (pDragging) updatePreviewPos(e.clientX, e.clientY, false);
       });
-      window.addEventListener('pointerup', () => { pDragging = false; });
+      const stopPreviewDrag = () => {
+        if (!pDragging) return;
+        pDragging = false;
+        saveStore(store, true);
+        if (activeInspectorTab === 'visual') renderInspector();
+      };
+      window.addEventListener('pointerup', stopPreviewDrag);
+      window.addEventListener('pointercancel', stopPreviewDrag);
+      window.addEventListener('blur', stopPreviewDrag);
     }
 
-    // Capture-phase 拦截文件拖拽，避免透传给 mmt-locale.js 把壁纸当聊天图片发出去
+    // Capture-phase 拦截文件拖拽，避免透传给 mmt-locale.js 把壁纸当聊天图片发出去（放行队列卡片内部排序拖拽）
+    const isInternalQueueDrag = (e) => Boolean(e.dataTransfer && e.dataTransfer.types && [...e.dataTransfer.types].includes('text/x-mmt-wp-qidx'));
     const stopAndReset = (e) => {
       e.preventDefault();
       if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
@@ -2813,12 +3023,12 @@
     };
     if (typeof document.addEventListener === 'function') {
       document.addEventListener('dragenter', (e) => {
-        if (!overlayOpen) return;
+        if (!overlayOpen || isInternalQueueDrag(e)) return;
         stopAndReset(e);
         win.classList.add('drag-over');
       }, true);
       document.addEventListener('dragover', (e) => {
-        if (!overlayOpen) return;
+        if (!overlayOpen || isInternalQueueDrag(e)) return;
         stopAndReset(e);
         win.classList.add('drag-over');
       }, true);
@@ -2829,10 +3039,7 @@
       document.addEventListener('drop', (e) => {
         if (!overlayOpen) return;
         win.classList.remove('drag-over');
-        // 保留队列卡片内部拖拽排序
-        if (e.dataTransfer && e.dataTransfer.types && [...e.dataTransfer.types].includes('text/x-mmt-wp-qidx')) {
-          return;
-        }
+        if (isInternalQueueDrag(e)) return;
         stopAndReset(e);
         const files = e.dataTransfer && e.dataTransfer.files;
         if (files && files.length) importFiles(files);
@@ -3008,23 +3215,23 @@
         inp.className = 'mmt-wp-rename-input';
         inp.value = item.name || '';
         inp.maxLength = 60;
+        let renameCommitted = false;
         const commitRename = async () => {
+          if (renameCommitted) return;
+          renameCommitted = true;
           const val = inp.value.trim();
           renamingId = null;
           if (val && val !== item.name) {
-            const full = await dbGetAsset(item.id);
-            if (full) {
-              full.name = val;
-              await dbPutAsset(full);
-              libraryMeta = await dbListAssetsMeta();
-            }
+            await dbUpdateAssetMeta(item.id, { name: val });
+            const hit = libraryMeta.find((x) => x.id === item.id);
+            if (hit) hit.name = val;
           }
           renderLibraryGrid();
         };
         inp.onclick = (ev) => ev.stopPropagation();
         inp.onkeydown = (ev) => {
           if (ev.key === 'Enter') commitRename();
-          if (ev.key === 'Escape') { ev.stopPropagation(); renamingId = null; renderLibraryGrid(); }
+          if (ev.key === 'Escape') { ev.stopPropagation(); renameCommitted = true; renamingId = null; renderLibraryGrid(); }
         };
         inp.onblur = commitRename;
         titleRow.appendChild(inp);
@@ -3037,31 +3244,31 @@
         titleRow.appendChild(nm);
       }
 
-      // 悬停视频卡片自动静音预览
+      // 悬停视频卡片自动静音预览（220ms 防抖避免快速划过时连读多 MB 视频）
       if (item.kind === 'video') {
         const tw = card.querySelector('.mmt-wp-thumb-wrap');
-        tw.addEventListener('mouseenter', async () => {
+        tw.addEventListener('mouseenter', () => {
           if (hoverPreviewId === item.id) return;
           dropHoverPreview();
           hoverPreviewId = item.id;
-          const full = await dbGetAsset(item.id);
-          if (!full || !full.blob || hoverPreviewId !== item.id) return;
-          hoverPreviewUrl = makeUrl(full.blob);
-          if (!hoverPreviewUrl) return;
-          const v = document.createElement('video');
-          v.className = 'mmt-wp-thumb-hover-vid';
-          v.muted = true;
-          v.loop = true;
-          v.playsInline = true;
-          v.src = hoverPreviewUrl;
-          tw.appendChild(v);
-          try { v.play().catch(() => {}); } catch {}
+          hoverPreviewTimer = setTimeout(async () => {
+            hoverPreviewTimer = null;
+            if (!overlayOpen || hoverPreviewId !== item.id) return;
+            const full = await dbGetAsset(item.id);
+            if (!full || !full.blob || !overlayOpen || hoverPreviewId !== item.id) return;
+            hoverPreviewUrl = makeUrl(full.blob);
+            if (!hoverPreviewUrl) return;
+            const v = document.createElement('video');
+            v.className = 'mmt-wp-thumb-hover-vid';
+            v.muted = true;
+            v.loop = true;
+            v.playsInline = true;
+            v.src = hoverPreviewUrl;
+            tw.appendChild(v);
+            try { v.play().catch(() => {}); } catch {}
+          }, 220);
         });
         tw.addEventListener('mouseleave', () => {
-          tw.querySelectorAll('.mmt-wp-thumb-hover-vid').forEach((v) => {
-            try { v.pause(); v.removeAttribute('src'); v.load(); } catch {}
-            v.remove();
-          });
           dropHoverPreview();
         });
       }
@@ -3295,7 +3502,7 @@
         renderStudioChrome();
       }));
       body.appendChild(makeSliderField(wt('volumeLabel'), cfg.volume + '%', 0, 100, 1, cfg.volume, (n) => {
-        mutateActiveConfig(() => ({ volume: n, muted: n === 0 ? true : cfg.muted }));
+        mutateActiveConfig((base) => ({ volume: n, muted: n === 0 ? true : (n > 0 ? false : base.muted) }), { debounceSave: true });
         return n + '%';
       }));
       body.appendChild(makeSliderField(wt('rateLabel'), cfg.playbackRate.toFixed(2) + 'x', 0.25, 2, 0.05, cfg.playbackRate, (n) => {
@@ -3662,9 +3869,18 @@
     peekMode = false;
     renamingId = null;
     confirmClearMode = false;
+    saveStore(store, true);
     dropHoverPreview();
     const ov = document.getElementById('mmt-wp-overlay');
-    if (ov) ov.classList.remove('open', 'mmt-wp-peek');
+    if (ov) {
+      ov.classList.remove('open', 'mmt-wp-peek');
+      const grid = ov.querySelector('#mmt-wp-grid');
+      if (grid) grid.innerHTML = '';
+      const qStrip = ov.querySelector('#mmt-wp-queue-strip');
+      if (qStrip) qStrip.innerHTML = '';
+    }
+    revokeAllThumbUrls();
+    libraryMeta = [];
     syncSlideshowLoop();
   }
 
@@ -3680,6 +3896,7 @@
     } else {
       applyMediaParamsOnly(cfg);
     }
+    syncParallaxBinding(cfg);
     syncSlideshowLoop(cfg);
   }
 
@@ -3694,6 +3911,7 @@
     } else {
       clearAllStage();
     }
+    syncParallaxBinding(cfg);
     syncSlideshowLoop(cfg);
   }
 
@@ -3702,6 +3920,7 @@
     refreshVisibilityPause();
     clearAllStage();
     stopSlideshowLoop();
+    syncParallaxBinding(DEFAULT_CONFIG);
     ensureChatButton();
     if (overlayOpen) closeStudio();
   }
@@ -3746,7 +3965,14 @@
         onChatOpened(e && e.detail ? e.detail.chatId : null);
       });
       window.addEventListener('mmt:chat-closed', () => onChatClosed());
-      window.addEventListener('pagehide', () => clearAllStage());
+      window.addEventListener('blur', () => { windowBlurred = true; refreshVisibilityPause(); });
+      window.addEventListener('focus', () => { windowBlurred = false; refreshVisibilityPause(); });
+      window.addEventListener('pagehide', () => {
+        saveStore(store, true);
+        dropHoverPreview();
+        revokeAllThumbUrls();
+        clearAllStage();
+      });
     }
     if (typeof document.addEventListener === 'function') {
       document.addEventListener('visibilitychange', refreshVisibilityPause);

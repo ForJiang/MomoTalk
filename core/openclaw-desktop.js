@@ -15,6 +15,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
 
 const weixinIlink = require('./weixin-ilink');
@@ -74,7 +75,8 @@ async function inspectOpenClawEnv(fetchFn) {
 
   let configExists = false;
   try {
-    configExists = fs.existsSync(configPath);
+    await fsp.access(configPath);
+    configExists = true;
   } catch {}
 
   let gatewayReachable = false;
@@ -115,6 +117,8 @@ function killChildTree(child) {
   try {
     if (process.platform === 'win32') {
       execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true, timeout: 4000 }, () => {});
+    } else {
+      try { process.kill(-child.pid, 'SIGTERM'); } catch {}
     }
   } catch {}
   try {
@@ -164,7 +168,7 @@ function runOfficialWeixinInstall(opts = {}) {
       try {
         child = spawn(exe, args, {
           env,
-          detached: false,
+          detached: !isWin,
           windowsHide: true,
           stdio: ['ignore', 'pipe', 'pipe'],
         });
@@ -176,11 +180,14 @@ function runOfficialWeixinInstall(opts = {}) {
       }
       activeChild = child;
 
+      let qrTail = '';
       const handleChunk = (streamName) => (buf) => {
         const text = String(buf || '');
         if (!text) return;
         onLog(text, streamName);
-        const qr = agentOpenClaw.extractQrFromCliOutput(text);
+        const clean = text.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');
+        qrTail = (qrTail + clean).slice(-1024);
+        const qr = agentOpenClaw.extractQrFromCliOutput(qrTail);
         if (qr && qr.found && qr.value && qr.value !== lastQr) {
           lastQr = qr.value;
           onQrUrl(qr.value);
@@ -191,14 +198,23 @@ function runOfficialWeixinInstall(opts = {}) {
       if (child.stderr) child.stderr.on('data', handleChunk('stderr'));
 
       let stepSettled = false;
+      const stepTimeout = setTimeout(() => {
+        if (stepSettled) return;
+        stepSettled = true;
+        onLog('\n[MomoTalk] 安装步骤超时（10分钟），已自动终止。\n', 'stderr');
+        killChildTree(child);
+        resolve({ ok: false, exitCode: -1, error: '安装步骤超时' });
+      }, 10 * 60 * 1000);
       child.on('error', (err) => {
         if (stepSettled) return;
         stepSettled = true;
+        clearTimeout(stepTimeout);
         resolve({ ok: false, exitCode: -1, error: String((err && err.message) || err) });
       });
       child.on('close', (code) => {
         if (stepSettled) return;
         stepSettled = true;
+        clearTimeout(stepTimeout);
         if (canceled) {
           resolve({ ok: false, canceled: true, exitCode: Number(code == null ? -1 : code), error: '用户已取消安装' });
         } else {
@@ -237,13 +253,27 @@ function runOfficialWeixinInstall(opts = {}) {
 
 function writeFileAtomicSync(targetPath, content) {
   const dir = path.dirname(targetPath);
-  const tmp = path.join(dir, `.tmp_${path.basename(targetPath)}_${process.pid}_${Date.now()}`);
+  const rand = crypto.randomBytes(6).toString('hex');
+  const tmp = path.join(dir, `.tmp_${path.basename(targetPath)}_${process.pid}_${rand}`);
   try {
     fs.writeFileSync(tmp, content, { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(tmp, targetPath);
   } catch {
     try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch {}
     fs.writeFileSync(targetPath, content, { encoding: 'utf8', mode: 0o600 });
+  }
+}
+
+async function writeFileAtomicAsync(targetPath, content) {
+  const dir = path.dirname(targetPath);
+  const rand = crypto.randomBytes(6).toString('hex');
+  const tmp = path.join(dir, `.tmp_${path.basename(targetPath)}_${process.pid}_${rand}`);
+  try {
+    await fsp.writeFile(tmp, content, { encoding: 'utf8', mode: 0o600 });
+    await fsp.rename(tmp, targetPath);
+  } catch {
+    try { await fsp.unlink(tmp); } catch {}
+    await fsp.writeFile(targetPath, content, { encoding: 'utf8', mode: 0o600 });
   }
 }
 
@@ -307,6 +337,8 @@ function createDesktopWeixinIlinkService({
   let pollGeneration = 0;
   let activePollAbort = null;
   let activeBackoffTimer = null;
+  let activeBackoffResolve = null;
+  let persistChain = Promise.resolve();
 
   async function encodeSecret(plain) {
     const s = String(plain || '');
@@ -360,19 +392,22 @@ function createDesktopWeixinIlinkService({
 
   async function persistState() {
     if (!stateFile) return;
-    try {
-      await fsp.mkdir(path.dirname(stateFile), { recursive: true });
-      const payload = {
-        baseUrl: state.baseUrl,
-        botId: state.botId,
-        syncBuf: state.syncBuf,
-        ownerUserId: ownerGuard.getOwnerId() || state.ownerUserId || '',
-        lastContextToken: state.lastContextToken,
-        lastInboundAt: state.lastInboundAt,
-        botTokenEnc: await encodeSecret(state.botToken),
-      };
-      writeFileAtomicSync(stateFile, JSON.stringify(payload, null, 2));
-    } catch {}
+    persistChain = persistChain.then(async () => {
+      try {
+        await fsp.mkdir(path.dirname(stateFile), { recursive: true });
+        const payload = {
+          baseUrl: state.baseUrl,
+          botId: state.botId,
+          syncBuf: state.syncBuf,
+          ownerUserId: ownerGuard.getOwnerId() || state.ownerUserId || '',
+          lastContextToken: state.lastContextToken,
+          lastInboundAt: state.lastInboundAt,
+          botTokenEnc: await encodeSecret(state.botToken),
+        };
+        await writeFileAtomicAsync(stateFile, JSON.stringify(payload, null, 2));
+      } catch {}
+    });
+    return persistChain;
   }
 
   function buildStatusSnapshot() {
@@ -400,14 +435,39 @@ function createDesktopWeixinIlinkService({
     return buildStatusSnapshot();
   }
 
+  const MAX_ILINK_RESP_BYTES = 4 * 1024 * 1024;
+  async function readTextCapped(resp) {
+    if (resp && resp.body && typeof resp.body.getReader === 'function') {
+      const reader = resp.body.getReader();
+      const chunks = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          total += value.byteLength;
+          if (total > MAX_ILINK_RESP_BYTES) {
+            try { await reader.cancel(); } catch {}
+            throw new Error('iLink response too large');
+          }
+          chunks.push(Buffer.from(value));
+        }
+      }
+      return Buffer.concat(chunks, total).toString('utf8');
+    }
+    const text = await resp.text();
+    if (text.length > MAX_ILINK_RESP_BYTES) throw new Error('iLink response too large');
+    return text;
+  }
+
   async function fetchJsonWithTimeout(url, init, timeoutMs) {
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch {} }, timeoutMs) : null;
     try {
-      const merged = { ...init };
+      const merged = { redirect: 'manual', ...init };
       if (ctrl && !merged.signal) merged.signal = ctrl.signal;
       const resp = await doFetch(url, merged);
-      const text = await resp.text();
+      const text = await readTextCapped(resp);
       let data = {};
       try { data = JSON.parse(text); } catch {}
       return { ok: resp.ok, status: resp.status, data, rawText: text };
@@ -510,9 +570,10 @@ function createDesktopWeixinIlinkService({
         method: 'POST',
         headers: weixinIlink.buildIlinkHeaders(state.botToken),
         body: JSON.stringify(weixinIlink.buildGetUpdatesBody(state.syncBuf)),
+        redirect: 'manual',
         signal: ctrl ? ctrl.signal : undefined,
       });
-      const text = await resp.text();
+      const text = await readTextCapped(resp);
       let data = {};
       try { data = JSON.parse(text); } catch {}
       if (!resp.ok) {
@@ -588,6 +649,15 @@ function createDesktopWeixinIlinkService({
     const myGen = ++pollGeneration;
     emitStatus();
 
+    const sleepBackoff = (ms) => new Promise((res) => {
+      activeBackoffResolve = res;
+      activeBackoffTimer = setTimeout(() => {
+        activeBackoffTimer = null;
+        activeBackoffResolve = null;
+        res();
+      }, ms);
+    });
+
     (async () => {
       let backoffMs = 1500;
       while (polling && myGen === pollGeneration) {
@@ -595,18 +665,18 @@ function createDesktopWeixinIlinkService({
         if (!polling || myGen !== pollGeneration) break;
         if (r && r.ok) {
           backoffMs = 1500;
-          await new Promise((res) => {
-            activeBackoffTimer = setTimeout(res, 150);
-          });
+          await sleepBackoff(150);
         } else {
+          if (r && (r.status === 401 || r.status === 403)) {
+            polling = false;
+            emitStatus();
+            break;
+          }
           const wait = r && r.aborted ? 300 : backoffMs;
           if (!r || !r.aborted) backoffMs = Math.min(30000, backoffMs * 2);
           emitStatus();
-          await new Promise((res) => {
-            activeBackoffTimer = setTimeout(res, wait);
-          });
+          await sleepBackoff(wait);
         }
-        activeBackoffTimer = null;
       }
     })().catch(() => {
       polling = false;
@@ -622,6 +692,11 @@ function createDesktopWeixinIlinkService({
     if (activeBackoffTimer) {
       clearTimeout(activeBackoffTimer);
       activeBackoffTimer = null;
+    }
+    if (activeBackoffResolve) {
+      const resolveFn = activeBackoffResolve;
+      activeBackoffResolve = null;
+      try { resolveFn(); } catch {}
     }
     if (activePollAbort) {
       try { activePollAbort.abort(); } catch {}

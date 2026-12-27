@@ -173,10 +173,15 @@
           if (interim) onPartial?.(interim);
           if (finals.trim()) onFinal?.(finals.trim());
         };
-        webRec.onerror = (e) => onError?.(e?.error || 'mic-error');
+        const FATAL_SPEECH_ERRORS = new Set(['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported']);
+        webRec.onerror = (e) => {
+          const code = e?.error || 'mic-error';
+          if (FATAL_SPEECH_ERRORS.has(code)) active = false;
+          onError?.(code);
+        };
         webRec.onend = () => {
           if (active && continuous) {
-            try { webRec.start(); } catch {}
+            try { webRec.start(); } catch { active = false; onState?.('stopped'); }
           } else {
             active = false;
             onState?.('stopped');
@@ -247,9 +252,13 @@
     const cleanup = () => {
       if (recognizer) { recognizer.stop(); recognizer = null; }
     };
-    const closeBtn = ov.querySelector('.mmt-agent-close');
-    const origClose = closeBtn.onclick;
-    closeBtn.onclick = () => { cleanup(); origClose(); };
+    if (typeof ov._onClose === 'function') {
+      ov._onClose(cleanup);
+    } else {
+      const closeBtn = ov.querySelector('.mmt-agent-close');
+      const origClose = closeBtn.onclick;
+      closeBtn.onclick = () => { cleanup(); origClose(); };
+    }
 
     btnToggle.onclick = () => {
       if (recognizer && recognizer.isActive()) {
@@ -290,8 +299,8 @@
       inp.value = inp.value ? `${inp.value}\n${textEl.value}` : textEl.value;
       inp.dispatchEvent(new Event('input', { bubbles: true }));
       toast('已填入聊天输入框', true);
-      cleanup();
-      ov.remove();
+      if (typeof ov._close === 'function') ov._close();
+      else { cleanup(); ov.remove(); }
     };
     body.querySelector('#mmt-dic-polish').onclick = async () => {
       const raw = textEl.value.trim();
@@ -362,6 +371,8 @@
     let audioCtx = null;
     let vadTimer = null;
     let speechRec = null;
+    let callGen = 0;
+    let callClosed = false;
 
     const STATE_LABELS = {
       idle: '待机中',
@@ -393,7 +404,7 @@
       onCancelLlm: () => {
         try { window.mmtLocalAI?.cancelChat?.(); } catch {}
       },
-      onThink: async (userText) => {
+      onThink: async (userText, epoch) => {
         appendTurn('user', userText);
         transcript.push({ role: 'user', text: userText });
         const sys = `${stu.persona}${stu.extra ? `\n${stu.extra}` : ''}\n【实时语音通话规则】你正与老师语音通话，回答必须自然口语化、简短亲切（1~3 句），禁止输出表情符号注解、Markdown 标题或星号动作描写。`;
@@ -402,13 +413,14 @@
           ...transcript.slice(-10).map((t) => ({ role: t.role === 'user' ? 'user' : 'assistant', content: t.text })),
         ];
         const res = await invokeCompletion(msgs, { temperature: 0.78 });
+        if (callClosed || !controller.isEpochCurrent(epoch)) return '';
         if (!res || !res.text) return '';
         appendTurn('assistant', res.text);
         transcript.push({ role: 'assistant', text: res.text });
         return res.text;
       },
       onSpeakSentence: async (sentence, _idx, epoch) => {
-        if (!controller.isEpochCurrent(epoch)) return;
+        if (callClosed || !controller.isEpochCurrent(epoch)) return;
         await speakSentenceP2(sentence, stu.name, { useMmtVoice: true });
       },
     });
@@ -416,12 +428,19 @@
     const vad = p2.createVadDetector();
 
     async function startVoiceHardware() {
+      const myGen = ++callGen;
       try { await window.mmtAgent?.setVoiceCallMode?.(true); } catch {}
+      if (callClosed || myGen !== callGen || controller.getState() === 'idle') return;
       if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
         try {
-          micStream = await navigator.mediaDevices.getUserMedia({
+          const acquiredStream = await navigator.mediaDevices.getUserMedia({
             audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
           });
+          if (callClosed || myGen !== callGen || controller.getState() === 'idle') {
+            try { acquiredStream.getTracks().forEach((t) => t.stop()); } catch {}
+            return;
+          }
+          micStream = acquiredStream;
           const AC = window.AudioContext || window.webkitAudioContext;
           if (AC) {
             audioCtx = new AC();
@@ -446,9 +465,11 @@
             }, 50);
           }
         } catch (err) {
+          if (callClosed || myGen !== callGen) return;
           toast(`麦克风监测未开启，可使用文字或按钮插话（${err?.message || err}）`, false);
         }
       }
+      if (callClosed || myGen !== callGen || controller.getState() === 'idle') return;
 
       speechRec = createUnifiedSpeechInput({
         lang: 'zh-CN',
@@ -466,6 +487,7 @@
     }
 
     function stopAllCallResources() {
+      callGen += 1;
       controller.hangup();
       vad.reset();
       if (vadTimer) { clearInterval(vadTimer); vadTimer = null; }
@@ -479,9 +501,13 @@
       try { window.mmtAgent?.setVoiceCallMode?.(false); } catch {}
     }
 
-    const closeBtn = ov.querySelector('.mmt-agent-close');
-    const origClose = closeBtn.onclick;
-    closeBtn.onclick = () => { stopAllCallResources(); origClose(); };
+    if (typeof ov._onClose === 'function') {
+      ov._onClose(() => { callClosed = true; stopAllCallResources(); });
+    } else {
+      const closeBtn = ov.querySelector('.mmt-agent-close');
+      const origClose = closeBtn.onclick;
+      closeBtn.onclick = () => { callClosed = true; stopAllCallResources(); origClose(); };
+    }
 
     startBtn.onclick = async () => {
       controller.startCall();
@@ -627,28 +653,44 @@
       }
     }
 
+    let camGen = 0;
+    let camClosed = false;
+
     async function startCamera() {
+      const myGen = ++camGen;
       if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
       if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
         toast('当前环境不支持摄像头采集', false);
         return;
       }
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode, width: { ideal: 640 } }, audio: false });
+        const nextStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode, width: { ideal: 640 } }, audio: false });
+        if (camClosed || myGen !== camGen) {
+          try { nextStream.getTracks().forEach((t) => t.stop()); } catch {}
+          return;
+        }
+        stream = nextStream;
         videoEl.srcObject = stream;
       } catch (e) {
-        toast('无法打开摄像头：' + String(e?.message || e), false);
+        if (!camClosed && myGen === camGen) toast('无法打开摄像头：' + String(e?.message || e), false);
       }
     }
 
     const stopCamera = () => {
+      camClosed = true;
+      camGen += 1;
       if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
       if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+      try { videoEl.srcObject = null; } catch {}
       guard.reset();
     };
-    const closeBtn = ov.querySelector('.mmt-agent-close');
-    const origClose = closeBtn.onclick;
-    closeBtn.onclick = () => { stopCamera(); origClose(); };
+    if (typeof ov._onClose === 'function') {
+      ov._onClose(stopCamera);
+    } else {
+      const closeBtn = ov.querySelector('.mmt-agent-close');
+      const origClose = closeBtn.onclick;
+      closeBtn.onclick = () => { stopCamera(); origClose(); };
+    }
 
     body.querySelector('#mmt-cam-flip').onclick = () => {
       facingMode = facingMode === 'environment' ? 'user' : 'environment';
@@ -704,9 +746,13 @@
     pitchEl.oninput = () => { body.querySelector('#mmt-tr-pitchv').textContent = Number(pitchEl.value).toFixed(2); };
 
     const stopReading = () => { readingEpoch += 1; stopAllAudioNow(); };
-    const closeBtn = ov.querySelector('.mmt-agent-close');
-    const origClose = closeBtn.onclick;
-    closeBtn.onclick = () => { stopReading(); origClose(); };
+    if (typeof ov._onClose === 'function') {
+      ov._onClose(stopReading);
+    } else {
+      const closeBtn = ov.querySelector('.mmt-agent-close');
+      const origClose = closeBtn.onclick;
+      closeBtn.onclick = () => { stopReading(); origClose(); };
+    }
 
     async function playFrom(startIdx = 0) {
       const sents = p2.splitIntoSpeakableSentences(textEl.value);

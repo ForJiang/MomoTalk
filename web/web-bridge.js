@@ -230,6 +230,7 @@
             body: JSON.stringify(proxyPayload),
             signal: ctrl ? ctrl.signal : undefined,
           });
+          if (!pr.ok) return { status: pr.status, error: 'proxy HTTP ' + pr.status };
           return await pr.json();
         }
 
@@ -243,11 +244,21 @@
         }
         const r = await fetch(String(url), init);
         const mime = (r.headers && r.headers.get('content-type')) || '';
-        if (/audio|octet-stream/i.test(mime)) {
+        const isBin = /^(audio\/|image\/|video\/|font\/|model\/|application\/(octet-stream|pdf|zip|gzip|wasm))/i.test(mime);
+        const maxBytes = 32 * 1024 * 1024;
+        const lenHdr = Number((r.headers && r.headers.get('content-length')) || 0);
+        if (lenHdr > maxBytes) {
+          try { if (r.body && typeof r.body.cancel === 'function') await r.body.cancel(); } catch {}
+          return { status: 0, error: 'response too large' };
+        }
+        if (isBin) {
           const buf = new Uint8Array(await r.arrayBuffer());
+          if (buf.byteLength > maxBytes) return { status: 0, error: 'response too large' };
           return { status: r.status, mime, b64: bytesToBase64(buf) };
         }
-        return { status: r.status, mime, text: await r.text() };
+        const txt = await r.text();
+        if (txt.length > maxBytes) return { status: 0, error: 'response too large' };
+        return { status: r.status, mime, text: txt };
       } catch (e) {
         const rawErr = String((e && e.message) || e || 'network error');
         const isAbort = e && e.name === 'AbortError';
@@ -331,7 +342,29 @@
             backupDbPromise = null;
           }
         } catch {}
-        try { if (window.indexedDB) window.indexedDB.deleteDatabase('mmt_web_safe_v1'); } catch {}
+        try { cachedDirHandle = null; } catch {}
+        try { cachedBackupDirHandle = null; } catch {}
+        if (window.indexedDB) {
+          const deleteDb = (name) => new Promise((resolve) => {
+            let done = false;
+            const fin = () => { if (!done) { done = true; resolve(); } };
+            const t = setTimeout(fin, 1200);
+            try {
+              const req = window.indexedDB.deleteDatabase(name);
+              req.onsuccess = () => { clearTimeout(t); fin(); };
+              req.onerror = () => { clearTimeout(t); fin(); };
+              req.onblocked = () => { clearTimeout(t); fin(); };
+            } catch {
+              clearTimeout(t);
+              fin();
+            }
+          });
+          await Promise.all([
+            deleteDb('mmt_web_safe_v1'),
+            deleteDb('mmt_web_cafe_v1'),
+            deleteDb('mmt_web_backup_v1'),
+          ]);
+        }
         location.reload();
       };
       if (typeof window.showModal === 'function') {
@@ -351,6 +384,7 @@
       }
       return Promise.resolve(true);
     },
+    setUnread: function () {},
   };
 
   // ── 3. 本地图片存储桥：压缩后转为持久化 Data URL 并登记到可用图库列表 ───────────
@@ -1046,7 +1080,7 @@
     },
     runDeviceTool: async ({ tool, args = {} } = {}) => {
       if (tool === 'termux_shell') return { ok: false, error: '网页版不支持 Termux 命令执行' };
-      if (tool === 'device_info') {
+      if (tool === 'device_info' || tool === 'get_device_status') {
         return {
           ok: true,
           result: {
@@ -1115,10 +1149,24 @@
         ? p4.validateLanDesktopEndpoint(url)
         : { ok: /^https?:\/\//i.test(String(url || '')), url };
       if (!check.ok) return { ok: false, status: 0, error: check.reason || '局域网地址无效' };
+      const cleanMethod = String(method || 'GET').toUpperCase();
+      if (window.__MMT_WEB_PROXY === true && window.mmtVoiceBridge && typeof window.mmtVoiceBridge.request === 'function') {
+        const pr = await window.mmtVoiceBridge.request(check.url, {
+          method: cleanMethod,
+          headers: headers && typeof headers === 'object' ? headers : {},
+          body: (body !== undefined && cleanMethod !== 'GET' && cleanMethod !== 'HEAD')
+            ? (typeof body === 'string' ? body : JSON.stringify(body))
+            : undefined,
+          timeoutMs: 60000,
+        });
+        if (!pr || pr.error) return { ok: false, status: (pr && pr.status) || 0, error: (pr && pr.error) || 'proxy error' };
+        const ok = pr.status >= 200 && pr.status < 300;
+        const mime = String(pr.mime || 'application/octet-stream').split(';')[0].trim();
+        return { ok, status: pr.status, mime, b64: pr.b64 || undefined, text: pr.text || undefined, error: ok ? undefined : `HTTP ${pr.status}` };
+      }
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 60000);
       try {
-        const cleanMethod = String(method || 'GET').toUpperCase();
         const opts = {
           method: cleanMethod,
           headers: headers && typeof headers === 'object' ? headers : {},
@@ -1129,8 +1177,14 @@
           opts.body = typeof body === 'string' ? body : JSON.stringify(body);
         }
         const resp = await fetch(check.url, opts);
+        const maxBytes = 32 * 1024 * 1024;
+        const lenHdr = Number((resp.headers && resp.headers.get('content-length')) || 0);
+        if (lenHdr > maxBytes) {
+          try { if (resp.body && typeof resp.body.cancel === 'function') await resp.body.cancel(); } catch {}
+          return { ok: false, status: resp.status, error: '响应体积超过 32 MiB 上限' };
+        }
         const ab = await resp.arrayBuffer();
-        if (ab.byteLength > 32 * 1024 * 1024) {
+        if (ab.byteLength > maxBytes) {
           return { ok: false, status: resp.status, error: '响应体积超过 32 MiB 上限' };
         }
         const mime = String(resp.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim();
@@ -1173,6 +1227,8 @@
   let webWeixinLastSeq = 0;
   let webWeixinPollTimer = null;
 
+  let webWeixinPollInFlight = false;
+
   async function callLocalWeixinEndpoint(action, payload) {
     const hdrs = { 'Content-Type': 'application/json' };
     if (window.__MMT_PROXY_TOKEN) hdrs['X-MMT-Token'] = String(window.__MMT_PROXY_TOKEN);
@@ -1181,6 +1237,7 @@
       headers: hdrs,
       body: JSON.stringify(payload || {}),
     });
+    if (!resp.ok) return { ok: false, error: 'HTTP ' + resp.status };
     return await resp.json();
   }
 
@@ -1192,6 +1249,8 @@
         webWeixinPollTimer = null;
         return;
       }
+      if (webWeixinPollInFlight) return;
+      webWeixinPollInFlight = true;
       try {
         const res = await callLocalWeixinEndpoint('poll-events', { sinceSeq: webWeixinLastSeq });
         if (res && res.ok) {
@@ -1203,7 +1262,9 @@
             }
           }
         }
-      } catch {}
+      } catch {} finally {
+        webWeixinPollInFlight = false;
+      }
     }, 1200);
   }
 

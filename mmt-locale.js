@@ -458,10 +458,15 @@
       window.openMoreSection.__mmtCustomNav = true;
     }
   }
+  let imgsMigrated = false;
   const migrateImgs = () => {
+    if (imgsMigrated) return;
     try {
-      if (window.__mmtChatState && window.__mmtChatState().normalizeImages(location.origin)) {
-        if (typeof renderContactList === 'function') renderContactList();
+      if (typeof chats !== 'undefined' && chats && window.__mmtChatState) {
+        imgsMigrated = true;
+        if (window.__mmtChatState().normalizeImages(location.origin)) {
+          if (typeof renderContactList === 'function') renderContactList();
+        }
       }
     } catch {}
   };
@@ -716,7 +721,11 @@
     }
     const qbtn = typeof document !== 'undefined' && document.getElementById('mmt-theme-quick-btn');
     if (qbtn) {
-      qbtn.innerHTML = isDark ? SUN_SVG : MOON_SVG;
+      const wantMode = isDark ? 'dark' : 'light';
+      if (qbtn.dataset.renderedTheme !== wantMode) {
+        qbtn.innerHTML = isDark ? SUN_SVG : MOON_SVG;
+        qbtn.dataset.renderedTheme = wantMode;
+      }
       qbtn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
       qbtn.title = OL.themeToggleTip;
     }
@@ -901,7 +910,12 @@
     // 显示我的头像开关(默认开;关闭后老师消息不显示自定义头像)
     const myavHide = list.querySelector('#opt-myavhide-toggle');
     if (myavHide) {
-      myavHide.checked = window.mmtFeatures && window.mmtFeatures.myAvatarShow ? window.mmtFeatures.myAvatarShow() : true;
+      let showMyAv = true;
+      try {
+        if (window.mmtFeatures && window.mmtFeatures.myAvatarShow) showMyAv = window.mmtFeatures.myAvatarShow();
+        else showMyAv = localStorage.getItem('mmt_sensei_avatar_show_v1') !== '0';
+      } catch {}
+      myavHide.checked = showMyAv;
       myavHide.addEventListener('change', () => { window.mmtFeatures && window.mmtFeatures.setMyAvatarShow && window.mmtFeatures.setMyAvatarShow(myavHide.checked); });
       const row = list.querySelector('#opt-myavhide-item');
       row.style.cursor = 'pointer';
@@ -987,10 +1001,17 @@
 
     const sendImage = async (file) => {
       if (!file || !file.type.startsWith('image/')) return;
+      if (typeof currentStudentId === 'undefined' || !currentStudentId) return;
+      const targetChatId = currentStudentId;
       const reader = new FileReader();
       reader.onload = async () => {
         try {
-          const url = await window.mmtImages.save(reader.result);
+          let payload = String(reader.result || '');
+          if (typeof compressImage === 'function') {
+            try { payload = await compressImage(payload, 1280, 0.82); } catch {}
+          }
+          if (typeof currentStudentId === 'undefined' || String(currentStudentId) !== String(targetChatId)) return;
+          const url = await window.mmtImages.save(payload);
           if (!url) {
             document.querySelectorAll('.mmt-img-toast').forEach((t) => t.remove());
             const t = document.createElement('div');
@@ -1001,6 +1022,7 @@
             setTimeout(() => t.remove(), 3000);
             return;
           }
+          if (typeof currentStudentId === 'undefined' || String(currentStudentId) !== String(targetChatId)) return;
           input.value = url;
           window.sendMessage();
         } catch {}
@@ -1056,23 +1078,30 @@
         if (typeof showToast === 'function') showToast(window.T('localImageInvalid', null, '请选择图片文件'));
         return;
       }
+      const startChatId = typeof currentStudentId !== 'undefined' ? currentStudentId : null;
+      const startRole = typeof currentRole !== 'undefined' ? currentRole : 'sensei';
+      if (!startChatId) return;
       const reader = new FileReader();
       reader.onload = async (e) => {
         try {
           const dataUrl = await compressImage(String(e.target.result), 800, 0.72);
-          if (typeof currentStudentId === 'undefined' || !currentStudentId) return;
           const savedUrl = (await window.mmtImages.save(dataUrl)) || dataUrl;
-          const box = emptyBox(currentRole);
+          const box = emptyBox(startRole);
           box.items.push(newItem('image', { src: savedUrl }));
-          chatBoxes().push(box);
+          if (!Array.isArray(chats[startChatId])) chats[startChatId] = [];
+          chats[startChatId].push(box);
           saveChats();
-          renderChat();
-          if (typeof closeMorePanel === 'function') closeMorePanel();
+          if (String(currentStudentId) === String(startChatId)) {
+            renderChat();
+            if (typeof closeMorePanel === 'function') closeMorePanel();
+          } else {
+            renderContactList();
+          }
           try {
-            if (currentRole === 'sensei' && localStorage.getItem('mmt_demo_mode_v1') !== '1'
+            if (startRole === 'sensei' && localStorage.getItem('mmt_demo_mode_v1') !== '1'
                 && window.mmtAi && window.mmtAi.settings && window.mmtAi.settings.enabled
                 && typeof window.mmtAi.generate === 'function') {
-              setTimeout(() => window.mmtAi.generate(), 600);
+              setTimeout(() => window.mmtAi.generate(startChatId), 600);
             }
           } catch {}
         } catch (err) {
@@ -1424,55 +1453,68 @@
     (hint && hint.parentElement ? hint.parentElement : anchor.parentElement).insertBefore(guide, anchor);
   }
 
-  // ── 页面状态桥：供语音/AI 扩展读写会话（适配 v8 复合 chatId -> entry.studentId，支持按指定 chatId 读取任意已添加学生上下文）──
+  // ── 页面状态桥：供语音/AI 扩展读写会话（提升闭包与懒求值，避免仅读 .id 时触发 O(N) 扫描）──
+  function flattenChatBox(box) {
+    const items = (box && box.items) || [];
+    const out = new Array(items.length);
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      let text = '';
+      if (it.type === 'image') text = '[图片]';
+      else if (it.type === 'emoji') text = '[表情]';
+      else if (it.type === 'reply') text = '[回复选项: ' + (it.options || []).join(' / ') + ']';
+      else if (it.type === 'story') text = '[好感故事]';
+      else text = String(it.text || '');
+      out[i] = {
+        role: box.role,
+        text: text,
+        rawUrl: it.type === 'image' ? String(it.src || '') : '',
+      };
+    }
+    return out;
+  }
+  function countFlatBoxes(arr) {
+    if (!Array.isArray(arr)) return 0;
+    let total = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const items = arr[i] && arr[i].items;
+      if (items) total += items.length;
+    }
+    return total;
+  }
+  function flatAllBoxes(arr) {
+    if (!Array.isArray(arr)) return [];
+    const out = [];
+    for (let i = 0; i < arr.length; i++) {
+      const items = flattenChatBox(arr[i]);
+      for (let j = 0; j < items.length; j++) out.push(items[j]);
+    }
+    return out;
+  }
+  function flatTailBoxes(arr, limit) {
+    if (!Array.isArray(arr) || limit <= 0) return [];
+    const rev = [];
+    for (let i = arr.length - 1; i >= 0 && rev.length < limit; i--) {
+      const items = flattenChatBox(arr[i]);
+      for (let j = items.length - 1; j >= 0 && rev.length < limit; j--) {
+        rev.push(items[j]);
+      }
+    }
+    rev.reverse();
+    return rev;
+  }
+
+  window.__mmtActiveChatId = function () {
+    try { return typeof currentStudentId !== 'undefined' ? currentStudentId : null; }
+    catch { return null; }
+  };
+
   window.__mmtChatState = function (overrideChatId) {
     try {
       const sid = overrideChatId != null ? overrideChatId : currentStudentId;
       const { stuId, stu } = resolveEntryAndStudent(sid);
-      // 把一个 box 展开为扁平消息列表(text/image/emoji/reply/story/narration)
-      const flattenBox = (box) => (box.items || []).map((it) => {
-        let text = '';
-        if (it.type === 'image') text = '[图片]';
-        else if (it.type === 'emoji') text = '[表情]';
-        else if (it.type === 'reply') text = '[回复选项: ' + (it.options || []).join(' / ') + ']';
-        else if (it.type === 'story') text = '[好感故事]';
-        else text = String(it.text || '');
-        return {
-          role: box.role,
-          text: text,
-          rawUrl: it.type === 'image' ? String(it.src || '') : '',
-        };
-      });
-      const countFlat = (arr) => {
-        if (!Array.isArray(arr)) return 0;
-        let total = 0;
-        for (let i = 0; i < arr.length; i++) {
-          const items = arr[i] && arr[i].items;
-          if (items) total += items.length;
-        }
-        return total;
-      };
-      const flatAll = (arr) => {
-        if (!Array.isArray(arr)) return [];
-        const out = [];
-        for (let i = 0; i < arr.length; i++) {
-          const items = flattenBox(arr[i]);
-          for (let j = 0; j < items.length; j++) out.push(items[j]);
-        }
-        return out;
-      };
-      const flatTail = (arr, limit) => {
-        if (!Array.isArray(arr) || limit <= 0) return [];
-        const rev = [];
-        for (let i = arr.length - 1; i >= 0 && rev.length < limit; i--) {
-          const items = flattenBox(arr[i]);
-          for (let j = items.length - 1; j >= 0 && rev.length < limit; j--) {
-            rev.push(items[j]);
-          }
-        }
-        rev.reverse();
-        return rev;
-      };
+      let cachedCount = -1;
+      let cachedHistory = null;
       return {
         id: sid,
         studentId: Number.isFinite(stuId) ? stuId : null,
@@ -1481,9 +1523,54 @@
         nameCn: stu ? cnNameOf(stu) : '',
         baseNameCn: stu ? baseCnNameOf(stu) : '',
         role: currentRole,
-        count: countFlat(chats[sid]),
-        older: (from, to) => flatAll(chats[sid]).slice(from, to),
-        history: flatTail(chats[sid], 40),
+        get count() {
+          if (cachedCount < 0) cachedCount = countFlatBoxes(chats[sid]);
+          return cachedCount;
+        },
+        get history() {
+          if (!cachedHistory) cachedHistory = flatTailBoxes(chats[sid], 40);
+          return cachedHistory;
+        },
+        older: (from, to) => flatAllBoxes(chats[sid]).slice(from, to),
+        pushStudentItems(entries, targetChatId) {
+          const targetSid = targetChatId != null ? targetChatId : sid;
+          if (!targetSid || !Array.isArray(entries) || !entries.length) return;
+          chats[targetSid] = chats[targetSid] || [];
+          const tsNow = () => (typeof now === 'function' ? now() : Date.now());
+          const boxes = chats[targetSid];
+          let added = 0;
+          for (let i = 0; i < entries.length; i++) {
+            const e = entries[i];
+            const text = e && typeof e === 'object' ? e.text : e;
+            const meta = e && typeof e === 'object' ? e.meta : undefined;
+            if (text == null || String(text) === '') continue;
+            const isImg = (typeof isImageUrl === 'function') && isImageUrl(String(text));
+            const item = isImg
+              ? { id: (typeof uid === 'function') ? uid('i') : 'i' + tsNow(), type: 'image', src: String(text) }
+              : { id: (typeof uid === 'function') ? uid('i') : 'i' + tsNow(), type: 'text', text: String(text) };
+            if (!isImg && meta && typeof meta.thinking === 'string' && meta.thinking.trim()) {
+              item.thinking = meta.thinking.trim();
+            }
+            const last = boxes.length ? boxes[boxes.length - 1] : null;
+            if (last && last.role === 'student') {
+              last.items.push(item);
+              last.time = tsNow();
+            } else {
+              boxes.push({ id: (typeof uid === 'function') ? uid('b') : 'b' + tsNow(), role: 'student', time: tsNow(), items: [item] });
+            }
+            added++;
+          }
+          if (!added) return;
+          cachedCount = -1;
+          cachedHistory = null;
+          if (String(currentStudentId) !== String(targetSid)) {
+            const ent = myStudents.find((s) => String(s.id) === String(targetSid));
+            if (ent) { ent.unread = (ent.unread || 0) + added; saveMyStudents(); }
+          }
+          saveChats();
+          renderContactList();
+          if (String(currentStudentId) === String(targetSid)) renderChat();
+        },
         pushStudent(text, targetChatId, meta) {
           const targetSid = targetChatId != null ? targetChatId : sid;
           if (!targetSid) return;
@@ -1504,6 +1591,8 @@
           } else {
             boxes.push({ id: (typeof uid === 'function') ? uid('b') : 'b' + tsNow(), role: 'student', time: tsNow(), items: [item] });
           }
+          cachedCount = -1;
+          cachedHistory = null;
           if (String(currentStudentId) !== String(targetSid)) {
             const ent = myStudents.find((s) => String(s.id) === String(targetSid));
             if (ent) { ent.unread = (ent.unread || 0) + 1; saveMyStudents(); }
@@ -1526,6 +1615,8 @@
           } else {
             boxes.push({ id: (typeof uid === 'function') ? uid('b') : 'b' + tsNow(), role: 'sensei', time: tsNow(), items: [item] });
           }
+          cachedCount = -1;
+          cachedHistory = null;
           saveChats();
           renderContactList();
           if (String(currentStudentId) === String(targetSid)) renderChat();
@@ -1553,12 +1644,15 @@
         },
         clearChat() {
           delete chats[sid];
+          cachedCount = -1;
+          cachedHistory = null;
           const entry = myStudents.find((s) => String(s.id) === String(sid));
           if (entry) entry.unread = 0; // 记录清空了，未读角标一并清零
           saveMyStudents();
           saveChats();
           renderContactList();
           renderChat();
+          try { window.dispatchEvent(new CustomEvent('mmt:chat-cleared', { detail: { chatId: sid } })); } catch {}
         },
       };
     } catch (e) { return null; }
@@ -1871,12 +1965,27 @@
       && !!(window.expandStudents && window.expandStudents.__mmtFilterTest);
     return readyDone && localeNamesApplied;
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', runAllPatches);
-  else runAllPatches();
-  const bootTimer = setInterval(() => {
-    const allDone = runAllPatches();
-    if (allDone || ++initTicks >= 40) clearInterval(bootTimer);
-  }, 250);
+  let bootTimer = null;
+  const finishBootIfReady = () => {
+    if (runAllPatches() && bootTimer) {
+      clearInterval(bootTimer);
+      bootTimer = null;
+    }
+  };
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('mmt:library-ready', finishBootIfReady, { once: true });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', finishBootIfReady);
+  }
+  if (!runAllPatches()) {
+    bootTimer = setInterval(() => {
+      if (runAllPatches() || ++initTicks >= 40) {
+        clearInterval(bootTimer);
+        bootTimer = null;
+      }
+    }, 250);
+  }
 
   function revealApp() {
     try {
@@ -2000,6 +2109,9 @@
       else if (appInfoCard && appInfoCard.parentElement === about) about.insertBefore(wrap, appInfoCard);
       else about.appendChild(wrap);
     }
+    const sig = String(window.__MMT_LOCALE || 'zh-CN') + '|' + list.map((c) => (c && (c.id || c.name)) || '').join(',');
+    if (wrap.dataset.renderedSig === sig && wrap.childElementCount > 0) return;
+    wrap.dataset.renderedSig = sig;
     wrap.innerHTML = '';
 
     for (const c of list) {

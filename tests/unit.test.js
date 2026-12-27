@@ -3521,11 +3521,11 @@ test('v1.33.5: ForJiang donate label, seamless theme btn, stacked vision model c
 });
 
 test('v1.34.5 fixes: card edit toggle, cafe EN badge, Gemma/DeepSeek thinking, Ollama start-and-run, remove append-btn, bilingual commands', async () => {
-  // 1. 版本号与 Release Notes 校验
-  assert.equal(PKG_JSON.version, '1.34.5');
+  // 1. 历史 v1.34.5 版本号与 Release Notes 校验（当前版本号已在下方 v1.35.0 独立用例中校验）
+  assert.match(PKG_JSON.version, /^1\.(3[4-9]|[4-9]\d)\.\d+$/);
   const pkgLock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
-  assert.equal(pkgLock.version, '1.34.5');
-  assert.equal(RUNNING_DATAS.about.version, 'v1.34.5');
+  assert.match(pkgLock.version, /^1\.(3[4-9]|[4-9]\d)\.\d+$/);
+  assert.match(RUNNING_DATAS.about.version, /^v1\.(3[4-9]|[4-9]\d)\.\d+$/);
   const v1345Notes = fs.readFileSync(path.join(ROOT, 'docs', 'releases', 'v1.34.5.md'), 'utf8');
   assert.match(v1345Notes, /^## MomoTalk v1\.34\.5/);
   assert.match(v1345Notes, /MomoTalk-1\.34\.5-windows-x64\.exe/);
@@ -3668,4 +3668,21 @@ test('v1.34.5 fixes: card edit toggle, cafe EN badge, Gemma/DeepSeek thinking, O
   await startRunBtn.onclick();
   assert.ok(startAndRunArgs && startAndRunArgs.model);
   assert.match(doc.getElementById('mmto-daemon-state').textContent, /后台运行中/);
+});
+
+test('v1.35.0 release metadata: version sync, release notes hygiene, and regression suite wiring', () => {
+  assert.equal(PKG_JSON.version, '1.35.0');
+  const pkgLock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
+  assert.equal(pkgLock.version, '1.35.0');
+  assert.equal(pkgLock.packages && pkgLock.packages[''] && pkgLock.packages[''].version, '1.35.0');
+  assert.equal(RUNNING_DATAS.about.version, 'v1.35.0');
+  assert.match(PKG_JSON.scripts.test, /optimization-regressions\.test\.js/);
+
+  const v1350Notes = fs.readFileSync(path.join(ROOT, 'docs', 'releases', 'v1.35.0.md'), 'utf8');
+  assert.match(v1350Notes, /^## MomoTalk v1\.35\.0/);
+  assert.match(v1350Notes, /MomoTalk-1\.35\.0-windows-x64\.exe/);
+  assert.match(v1350Notes, /MomoTalk-1\.35\.0-arm64\.dmg/);
+  assert.match(v1350Notes, /MomoTalk-1\.35\.0-linux-x64\.AppImage/);
+  assert.match(v1350Notes, /MomoTalk-1\.35\.0-web\.zip/);
+  assert.equal(/逆向|解包|拆包|Blue Archive|\bBA\b/i.test(v1350Notes), false);
 });

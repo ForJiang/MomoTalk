@@ -219,20 +219,20 @@
     };
   }
 
-  function scoreLexicalMatch(queryTokens, docTokens, rawQuery, rawDocText) {
+  function scoreLexicalMatch(queryTokens, docTokens, rawQuery, rawDocText, querySet, docSetIn) {
     if (queryTokens.length === 0) return 0;
-    var docSet = Object.create(null);
-    for (var i = 0; i < docTokens.length; i++) docSet[docTokens[i]] = true;
+    var docSet = docSetIn instanceof Set ? docSetIn : new Set(docTokens);
     var hits = 0;
     for (var j = 0; j < queryTokens.length; j++) {
-      if (docSet[queryTokens[j]]) hits += 1;
+      if (docSet.has(queryTokens[j])) hits += 1;
     }
     var score = hits / queryTokens.length;
     if (rawQuery && rawDocText && rawDocText.indexOf(rawQuery) !== -1) {
       score += 0.5;
     }
     if (phase2 && typeof phase2.tokenJaccardSimilarity === 'function') {
-      score += phase2.tokenJaccardSimilarity(queryTokens, docTokens) * 0.35;
+      var qSet = querySet instanceof Set ? querySet : new Set(queryTokens);
+      score += phase2.tokenJaccardSimilarity(qSet, docSet) * 0.35;
     }
     return score;
   }
@@ -274,12 +274,14 @@
         timecode: timecode,
         updatedAt: Number(it.updatedAt || Date.now()),
         _searchText: combinedText,
-        _tokens: tokenizeText(combinedText)
+        _tokens: tokenizeText(combinedText),
+        _tokenSet: null
       };
     }
 
     function upsertItem(raw) {
       var norm = normalizeItem(raw);
+      norm._tokenSet = new Set(norm._tokens);
       itemsById[norm.id] = norm;
       return norm;
     }
@@ -316,6 +318,7 @@
       var limit = Math.max(1, Math.min(200, Number(options.limit || 24)));
       var typeFilter = options.type || null;
       var qTokens = tokenizeText(qRaw);
+      var qSet = new Set(qTokens);
       var qTime = parseQueryTimeSec(qRaw);
       var candidates = listItems(typeFilter);
 
@@ -331,7 +334,7 @@
       var scored = [];
       for (var i = 0; i < candidates.length; i++) {
         var item = candidates[i];
-        var score = scoreLexicalMatch(qTokens, item._tokens, qRaw, item._searchText);
+        var score = scoreLexicalMatch(qTokens, item._tokens, qRaw, item._searchText, qSet, item._tokenSet);
         if (qTime !== null && typeof item.timestampSec === 'number') {
           var dt = Math.abs(item.timestampSec - qTime);
           if (dt <= 10) score += Math.max(0.1, 1 - dt / 10);
@@ -444,6 +447,16 @@
 
     var frames = [];
     var seenTimestamps = Object.create(null);
+    var frameSearchCache = new WeakMap();
+    function getFrameSearchData(f) {
+      var cached = frameSearchCache.get(f);
+      if (cached) return cached;
+      var docText = [f.summary, f.timecode].concat(f.tags || []).filter(Boolean).join(' ').toLowerCase();
+      var docTokens = tokenizeText(docText);
+      cached = { docText: docText, docTokens: docTokens, docSet: new Set(docTokens) };
+      frameSearchCache.set(f, cached);
+      return cached;
+    }
     if (Array.isArray(cp.frames)) {
       for (var i = 0; i < cp.frames.length; i++) {
         var f = cp.frames[i];
@@ -600,6 +613,7 @@
       var qRaw = String(query || '').trim().toLowerCase();
       var k = Math.max(1, Math.min(100, Number(topK || 8)));
       var qTokens = tokenizeText(qRaw);
+      var qSet = new Set(qTokens);
       var qTime = parseQueryTimeSec(qRaw);
 
       if (!qRaw) {
@@ -615,9 +629,8 @@
       var scored = [];
       for (var i = 0; i < frames.length; i++) {
         var f = frames[i];
-        var docText = [f.summary, f.timecode].concat(f.tags || []).filter(Boolean).join(' ').toLowerCase();
-        var docTokens = tokenizeText(docText);
-        var score = scoreLexicalMatch(qTokens, docTokens, qRaw, docText);
+        var fd = getFrameSearchData(f);
+        var score = scoreLexicalMatch(qTokens, fd.docTokens, qRaw, fd.docText, qSet, fd.docSet);
         if (qTime !== null) {
           var dt = Math.abs(f.timestampSec - qTime);
           if (dt <= Math.max(5, stepSec * 3)) {

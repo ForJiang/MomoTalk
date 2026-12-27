@@ -99,6 +99,8 @@
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     ctx.drawImage(img, 0, 0, w, h);
     const imgData = ctx.getImageData(0, 0, w, h);
+    canvas.width = 0;
+    canvas.height = 0;
     return { rgba: imgData.data, width: w, height: h, naturalWidth: natW, naturalHeight: natH };
   }
 
@@ -109,7 +111,10 @@
     const ctx = canvas.getContext('2d');
     const clamped = rgba instanceof Uint8ClampedArray ? rgba : new Uint8ClampedArray(rgba);
     ctx.putImageData(new ImageData(clamped, width, height), 0, 0);
-    return canvas.toDataURL('image/png');
+    const url = canvas.toDataURL('image/png');
+    canvas.width = 0;
+    canvas.height = 0;
+    return url;
   }
 
   async function urlToPngDataUrl(url) {
@@ -182,20 +187,24 @@
     const ui = getUI();
     const invoke = ui && ui._helpers && ui._helpers.invokeCompletion;
     if (typeof invoke !== 'function') return fallbackNote;
+    let tid = null;
     try {
-      const timer = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 7000));
+      const timer = new Promise((_, rej) => { tid = setTimeout(() => rej(new Error('timeout')), 7000); });
+      const msgs = [
+        { role: 'system', content: (student && student.persona) || `你是「${(student && student.name) || '学生'}」，请严格维持你自己的性格与口癖。` },
+        { role: 'user', content: `请用 1 句简短中文回应老师：${actionSummary}` },
+      ];
       const reply = await Promise.race([
-        invoke(
-          `你是「${student.name}」。请严格维持你自己的性格与口癖，用 1 句简短中文回应老师：${actionSummary}`,
-          student.chatId,
-          student.name
-        ),
+        invoke(msgs, { temperature: 0.7, maxTokens: 120 }),
         timer,
       ]);
-      const clean = String(reply || '').trim().replace(/\s+/g, ' ');
+      const rawText = (reply && typeof reply === 'object') ? (reply.text || reply.content || '') : reply;
+      const clean = String(rawText || '').trim().replace(/\s+/g, ' ');
       return clean ? clean.slice(0, 120) : fallbackNote;
     } catch {
       return fallbackNote;
+    } finally {
+      if (tid) clearTimeout(tid);
     }
   }
 
@@ -636,9 +645,20 @@
       pushBtn.onclick = () => {
         if (lastCard && pushCardToStudentChat(stu, lastCard)) {
           toast('已发送对比卡到当前学生聊天', true);
-          ov.remove();
+          if (typeof ov._close === 'function') ov._close();
+          else ov.remove();
         }
       };
+    }
+    if (typeof ov._onClose === 'function') {
+      ov._onClose(() => {
+        undoStack.length = 0;
+        srcRgba = null;
+        maskCanvas.width = 0;
+        maskCanvas.height = 0;
+        bgCanvas.width = 0;
+        bgCanvas.height = 0;
+      });
     }
   }
 
@@ -691,23 +711,31 @@
         gridEl.innerHTML = '<div style="grid-column:1/-1;font-size:12px;opacity:.7;padding:12px 0;">未找到匹配媒体，点击「扫描内置与当前对话图片」或导入图片。</div>';
         return;
       }
-      gridEl.innerHTML = list.map((it) => `
+      const safeUrl = (u) => {
+        if (ui && ui._helpers && typeof ui._helpers.safeMediaUrl === 'function') return ui._helpers.safeMediaUrl(u);
+        const s = String(u || '').trim();
+        return /^(https?:\/\/|momotalk:\/\/|\/u\/|\/agent-media\/|data:image\/(?:png|jpeg|jpg|webp|gif);base64,|blob:)/i.test(s) ? s : '';
+      };
+      gridEl.innerHTML = list.map((it) => {
+        const uSafe = safeUrl(it.url);
+        return `
         <div class="mmt-media-tile">
-          <img src="${escHtml(it.url)}" alt="${escHtml(it.name)}">
+          <img src="${escHtml(uSafe)}" alt="${escHtml(it.name)}">
           <div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(it.name || it.id)}</div>
           <div style="font-size:10.5px;opacity:.75;">${escHtml((it.colorTags || []).concat(it.tags || []).slice(0, 4).join(' · '))}</div>
           <div class="mmt-row" style="gap:4px;">
-            <button type="button" class="mmt-btn mmt-btn-secondary mmt-ms-up" data-url="${escHtml(it.url)}" style="padding:3px 7px;font-size:10.5px;">2x超分</button>
-            <button type="button" class="mmt-btn mmt-btn-secondary mmt-ms-bg" data-url="${escHtml(it.url)}" style="padding:3px 7px;font-size:10.5px;">去背景</button>
+            <button type="button" class="mmt-btn mmt-btn-secondary mmt-ms-up" data-url="${escHtml(uSafe)}" style="padding:3px 7px;font-size:10.5px;">2x超分</button>
+            <button type="button" class="mmt-btn mmt-btn-secondary mmt-ms-bg" data-url="${escHtml(uSafe)}" style="padding:3px 7px;font-size:10.5px;">去背景</button>
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
 
       gridEl.querySelectorAll('.mmt-ms-up').forEach((b) => {
-        b.onclick = () => { ov.remove(); ui.openToolModal('image_upscale', { imageUrl: b.dataset.url }); };
+        b.onclick = () => { if (typeof ov._close === 'function') ov._close(); else ov.remove(); ui.openToolModal('image_upscale', { imageUrl: b.dataset.url }); };
       });
       gridEl.querySelectorAll('.mmt-ms-bg').forEach((b) => {
-        b.onclick = () => { ov.remove(); ui.openToolModal('bg_remove', { imageUrl: b.dataset.url }); };
+        b.onclick = () => { if (typeof ov._close === 'function') ov._close(); else ov.remove(); ui.openToolModal('bg_remove', { imageUrl: b.dataset.url }); };
       });
     }
 
@@ -822,6 +850,15 @@
 
     body.querySelector('#mmt-ms-search').onclick = renderResults;
     qInput.oninput = renderResults;
+    if (typeof ov._onClose === 'function') {
+      ov._onClose(() => {
+        if (scanRunning) {
+          scanPaused = true;
+          mediaIdx.pause();
+          persistIndex();
+        }
+      });
+    }
     renderResults();
   }
 
@@ -842,6 +879,25 @@
     let currentName = (savedCp && savedCp.name) || 'clip.mp4';
     let currentDuration = (savedCp && savedCp.durationSec) || 0;
     let trimAborter = false;
+    let activeObjectUrl = '';
+
+    const revokeActiveObjectUrl = () => {
+      if (activeObjectUrl) {
+        try { URL.revokeObjectURL(activeObjectUrl); } catch {}
+        activeObjectUrl = '';
+      }
+    };
+    if (typeof ov._onClose === 'function') {
+      ov._onClose(() => {
+        trimAborter = true;
+        if (session && session.getStatus() === 'running') {
+          session.pause();
+          saveCp();
+        }
+        try { videoEl.pause(); videoEl.removeAttribute('src'); videoEl.load(); } catch {}
+        revokeActiveObjectUrl();
+      });
+    }
 
     body.innerHTML = `
       <div class="mmt-row">
@@ -967,18 +1023,42 @@
     body.querySelector('#mmt-vm-file').onchange = (e) => {
       const f = e.target.files && e.target.files[0];
       if (!f) return;
+      revokeActiveObjectUrl();
       const objUrl = URL.createObjectURL(f);
+      activeObjectUrl = objUrl;
       currentNativeRef = (window.mmtAgent && typeof window.mmtAgent.resolveFilePath === 'function' && window.mmtAgent.resolveFilePath(f)) || f.path || '';
       attachVideoSource(objUrl, f.name, currentNativeRef);
     };
 
+    function seekVideoTo(targetSec) {
+      const clamped = Math.min(currentDuration || targetSec, Math.max(0, targetSec));
+      if (Math.abs((videoEl.currentTime || 0) - clamped) < 0.01) {
+        return Promise.resolve();
+      }
+      return new Promise((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(tid);
+          videoEl.removeEventListener('seeked', finish);
+          videoEl.removeEventListener('error', finish);
+          resolve();
+        };
+        const tid = setTimeout(finish, 5000);
+        videoEl.addEventListener('seeked', finish, { once: true });
+        videoEl.addEventListener('error', finish, { once: true });
+        try {
+          videoEl.currentTime = clamped;
+        } catch {
+          finish();
+        }
+      });
+    }
+
     async function seekAndCapture(t) {
       if (!videoEl.src || videoEl.readyState < 1) return null;
-      await new Promise((resolve) => {
-        const done = () => { videoEl.removeEventListener('seeked', done); resolve(); };
-        videoEl.addEventListener('seeked', done, { once: true });
-        videoEl.currentTime = Math.min(currentDuration || t, Math.max(0, t));
-      });
+      await seekVideoTo(t);
       const vw = videoEl.videoWidth || 320;
       const vh = videoEl.videoHeight || 180;
       const sw = Math.min(192, vw);
@@ -991,6 +1071,8 @@
       const rgba = ctx.getImageData(0, 0, sw, sh).data;
       const lumaGrid = p2 && typeof p2.computeLumaGrid === 'function' ? p2.computeLumaGrid(rgba, sw, sh, 4, 4) : null;
       const thumbUrl = c.toDataURL('image/jpeg', 0.68);
+      c.width = 0;
+      c.height = 0;
       return {
         rgba,
         width: sw,
@@ -1073,50 +1155,57 @@
       canvas.height = Math.max(1, Math.round((videoEl.videoHeight || 360) * (canvas.width / Math.max(1, videoEl.videoWidth || 640))));
       const ctx = canvas.getContext('2d');
       const stream = canvas.captureStream(30);
-      if (typeof videoEl.captureStream === 'function') {
-        try {
-          videoEl.captureStream().getAudioTracks().forEach((tr) => stream.addTrack(tr));
-        } catch {}
-      }
-      const chunks = [];
-      const rec = new MediaRecorder(stream, { mimeType: mime });
-      rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
-
-      const doneP = new Promise((resolve) => {
-        rec.onstop = () => resolve(new Blob(chunks, { type: mime }));
-      });
-
-      videoEl.currentTime = startSec;
-      await new Promise((r) => videoEl.addEventListener('seeked', r, { once: true }));
-      trimAborter = false;
-      rec.start(150);
-      videoEl.muted = true;
-      await videoEl.play();
-
-      await new Promise((resolve) => {
-        function tick() {
-          if (trimAborter || !document.body.contains(ov) || videoEl.ended || videoEl.currentTime >= endSec) {
-            videoEl.pause();
-            resolve();
-            return;
-          }
-          ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
-          requestAnimationFrame(tick);
+      try {
+        if (typeof videoEl.captureStream === 'function') {
+          try {
+            videoEl.captureStream().getAudioTracks().forEach((tr) => stream.addTrack(tr));
+          } catch {}
         }
-        tick();
-      });
+        const chunks = [];
+        const rec = new MediaRecorder(stream, { mimeType: mime });
+        rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
 
-      rec.stop();
-      const blob = await doneP;
-      const ext = mime.includes('mp4') ? 'mp4' : 'webm';
-      const outName = `${currentName.replace(/\.[^.]+$/, '')}_${startSec.toFixed(1)}-${endSec.toFixed(1)}.${ext}`;
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = outName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      return { ok: true, filename: outName };
+        const doneP = new Promise((resolve) => {
+          rec.onstop = () => resolve(new Blob(chunks, { type: mime }));
+        });
+
+        await seekVideoTo(startSec);
+        trimAborter = false;
+        rec.start(150);
+        videoEl.muted = true;
+        await videoEl.play();
+
+        await new Promise((resolve) => {
+          function tick() {
+            if (trimAborter || !document.body.contains(ov) || videoEl.ended || videoEl.currentTime >= endSec) {
+              videoEl.pause();
+              resolve();
+              return;
+            }
+            ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+            requestAnimationFrame(tick);
+          }
+          tick();
+        });
+
+        rec.stop();
+        const blob = await doneP;
+        const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+        const outName = `${currentName.replace(/\.[^.]+$/, '')}_${startSec.toFixed(1)}-${endSec.toFixed(1)}.${ext}`;
+        const dlUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = dlUrl;
+        a.download = outName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => { try { URL.revokeObjectURL(dlUrl); } catch {} }, 2000);
+        return { ok: true, filename: outName };
+      } finally {
+        try { stream.getTracks().forEach((tr) => tr.stop()); } catch {}
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     }
 
     exportBtn.onclick = async () => {

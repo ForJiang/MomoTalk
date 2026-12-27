@@ -147,19 +147,32 @@
   // Strict CSP-safe arithmetic expression evaluator for the `calculator` ReAct tool
   function safeEvalArithmetic(exprRaw) {
     const s = String(exprRaw || '').replace(/\s+/g, '');
+    if (s.length > 512) {
+      throw new Error('算术表达式过长（上限 512 字符）');
+    }
     if (!s || !/^[0-9+\-*/%().]+$/.test(s)) {
       throw new Error('仅支持纯四则运算数字与运算符 (+ - * / % 括号)');
     }
     let idx = 0;
+    let depth = 0;
+    const MAX_DEPTH = 32;
     function peek() { return s[idx] || ''; }
+    function enterDepth() {
+      if (++depth > MAX_DEPTH) throw new Error('表达式嵌套层数超限');
+    }
     function parseExpr() {
-      let val = parseTerm();
-      while (peek() === '+' || peek() === '-') {
-        const op = s[idx++];
-        const rhs = parseTerm();
-        val = op === '+' ? val + rhs : val - rhs;
+      enterDepth();
+      try {
+        let val = parseTerm();
+        while (peek() === '+' || peek() === '-') {
+          const op = s[idx++];
+          const rhs = parseTerm();
+          val = op === '+' ? val + rhs : val - rhs;
+        }
+        return val;
+      } finally {
+        depth -= 1;
       }
-      return val;
     }
     function parseTerm() {
       let val = parseFactor();
@@ -174,26 +187,31 @@
       return val;
     }
     function parseFactor() {
-      if (peek() === '+') { idx++; return parseFactor(); }
-      if (peek() === '-') { idx++; return -parseFactor(); }
-      if (peek() === '(') {
-        idx++;
-        const inner = parseExpr();
-        if (peek() !== ')') throw new Error('括号未闭合');
-        idx++;
-        return inner;
+      enterDepth();
+      try {
+        if (peek() === '+') { idx++; return parseFactor(); }
+        if (peek() === '-') { idx++; return -parseFactor(); }
+        if (peek() === '(') {
+          idx++;
+          const inner = parseExpr();
+          if (peek() !== ')') throw new Error('括号未闭合');
+          idx++;
+          return inner;
+        }
+        const start = idx;
+        let dots = 0;
+        while (idx < s.length && ((s[idx] >= '0' && s[idx] <= '9') || s[idx] === '.')) {
+          if (s[idx] === '.') dots++;
+          if (dots > 1) throw new Error('数字格式无效');
+          idx++;
+        }
+        if (idx === start) throw new Error('无法解析的表达式片段');
+        const num = Number(s.slice(start, idx));
+        if (!Number.isFinite(num)) throw new Error('数值溢出');
+        return num;
+      } finally {
+        depth -= 1;
       }
-      const start = idx;
-      let dots = 0;
-      while (idx < s.length && ((s[idx] >= '0' && s[idx] <= '9') || s[idx] === '.')) {
-        if (s[idx] === '.') dots++;
-        if (dots > 1) throw new Error('数字格式无效');
-        idx++;
-      }
-      if (idx === start) throw new Error('无法解析的表达式片段');
-      const num = Number(s.slice(start, idx));
-      if (!Number.isFinite(num)) throw new Error('数值溢出');
-      return num;
     }
     const res = parseExpr();
     if (idx !== s.length || !Number.isFinite(res)) throw new Error('表达式格式有误');
@@ -300,7 +318,8 @@
     }
     if (name === 'get_device_status' || name === 'set_reminder_alarm') {
       if (window.mmtAgent && typeof window.mmtAgent.runDeviceTool === 'function') {
-        return await window.mmtAgent.runDeviceTool({ tool: name, args });
+        const devTool = name === 'get_device_status' ? 'device_info' : name;
+        return await window.mmtAgent.runDeviceTool({ tool: devTool, args });
       }
       return { ok: false, error: '当前宿主未开放该设备能力' };
     }
@@ -628,9 +647,9 @@
     let cards = [];
 
     try {
-      // Explicit slash tool handling reuses Phase 1-4 in-chat pipeline
+      // Explicit slash tool handling reuses Phase 1-4 in-chat pipeline (suppress host modal popups on remote WeChat)
       if (msg.text.trim().startsWith('/') && ui && typeof ui.maybeHandleInChatTool === 'function' && stu.state) {
-        const card = await ui.maybeHandleInChatTool(stu.state, msg.text.trim());
+        const card = await ui.maybeHandleInChatTool(stu.state, msg.text.trim(), { disallowModal: true });
         if (card) {
           finalReply = card.summary || '已完成操作~';
           cards = [card];
@@ -820,14 +839,19 @@
 
     const ov = ui._helpers.createModal('mmt-weixin-overlay', '微信 × OpenClaw 自主代理中心');
     const body = ov.querySelector('.mmt-agent-body');
-    const closeBtn = ov.querySelector('.mmt-agent-close');
-    if (closeBtn) {
-      const origClose = closeBtn.onclick;
-      closeBtn.onclick = () => {
-        stopQrPollTimer();
-        if (typeof origClose === 'function') origClose();
-        else ov.remove();
-      };
+    subscribeHostEvents();
+    if (typeof ov._onClose === 'function') {
+      ov._onClose(stopQrPollTimer);
+    } else {
+      const closeBtn = ov.querySelector('.mmt-agent-close');
+      if (closeBtn) {
+        const origClose = closeBtn.onclick;
+        closeBtn.onclick = () => {
+          stopQrPollTimer();
+          if (typeof origClose === 'function') origClose();
+          else ov.remove();
+        };
+      }
     }
 
     const dutyStu = getDutyStudentInfo();
@@ -1055,20 +1079,27 @@
         qrUrlEl.textContent = r.qrcodeImgContent;
       }
       qrHint.textContent = '请用自己的微信扫一扫，并在手机上确认登录…';
+      let qrPollInFlight = false;
       qrPollTimer = setInterval(async () => {
         if (!document.body.contains(ov)) { stopQrPollTimer(); return; }
-        const st = await window.mmtWeixin.pollDirectQr({ qrcode: r.qrcode, baseUrl: r.baseUrl });
-        if (!st || !st.ok) return;
-        if (st.status === 'scanned') {
-          qrHint.textContent = '已扫码！请在微信客户端点击确认登录…';
-        } else if (st.status === 'expired') {
-          stopQrPollTimer();
-          qrHint.textContent = '二维码已过期，请点击按钮重新生成。';
-        } else if (st.status === 'confirmed') {
-          stopQrPollTimer();
-          qrHint.textContent = '登录成功！值班学生已在微信上线~';
-          toast('微信官方 Bot 登录并上线成功', true);
-          await refreshStatus();
+        if (qrPollInFlight) return;
+        qrPollInFlight = true;
+        try {
+          const st = await window.mmtWeixin.pollDirectQr({ qrcode: r.qrcode, baseUrl: r.baseUrl });
+          if (!st || !st.ok) return;
+          if (st.status === 'scanned') {
+            qrHint.textContent = '已扫码！请在微信客户端点击确认登录…';
+          } else if (st.status === 'expired') {
+            stopQrPollTimer();
+            qrHint.textContent = '二维码已过期，请点击按钮重新生成。';
+          } else if (st.status === 'confirmed') {
+            stopQrPollTimer();
+            qrHint.textContent = '登录成功！值班学生已在微信上线~';
+            toast('微信官方 Bot 登录并上线成功', true);
+            await refreshStatus();
+          }
+        } catch {} finally {
+          qrPollInFlight = false;
         }
       }, 2000);
     };
@@ -1186,6 +1217,7 @@
       }
       cfg.heartbeatEnabled = hbToggle.checked;
       saveCfg();
+      syncHeartbeatLoop();
       if (cfg.autoSyncWorkspace) syncDutyWorkspace().catch(() => {});
       toast(cfg.heartbeatEnabled ? '已开启微信定时主动关心（Heartbeat）' : '已关闭微信主动发消息', true);
     };
@@ -1193,19 +1225,28 @@
     const hbInt = body.querySelector('#mmt-wx-hb-int');
     const hbDs = body.querySelector('#mmt-wx-hb-ds');
     const hbDe = body.querySelector('#mmt-wx-hb-de');
+    const parseHour = (raw, fallback) => {
+      if (raw === '' || raw == null) return fallback;
+      const n = Number(raw);
+      return Number.isFinite(n) ? Math.max(0, Math.min(23, Math.trunc(n))) : fallback;
+    };
     [hbInt, hbDs, hbDe].forEach((el) => {
       el.onchange = () => {
-        cfg.heartbeatIntervalMin = Math.max(30, Number(hbInt.value || 180));
-        cfg.dndStartHour = Math.max(0, Math.min(23, Number(hbDs.value ?? 23)));
-        cfg.dndEndHour = Math.max(0, Math.min(23, Number(hbDe.value ?? 8)));
+        const iv = Number(hbInt.value);
+        cfg.heartbeatIntervalMin = Number.isFinite(iv) ? Math.max(30, Math.min(1440, Math.round(iv))) : 180;
+        cfg.dndStartHour = parseHour(hbDs.value, 23);
+        cfg.dndEndHour = parseHour(hbDe.value, 8);
         saveCfg();
       };
     });
   }
 
-  // Subscribe to native / Electron Weixin events
+  // Subscribe to native / Electron Weixin events (lazy in Web Proxy mode when idle)
+  let hostEventsSubscribed = false;
   function subscribeHostEvents() {
+    if (hostEventsSubscribed) return;
     if (!window.mmtWeixin || typeof window.mmtWeixin.onEvent !== 'function') return;
+    hostEventsSubscribed = true;
     window.mmtWeixin.onEvent((ev, evName) => {
       if (!ev || (evName && evName !== 'mmt-weixin:event')) return;
       if (ev.type === 'inbound' && ev.message) {
@@ -1239,10 +1280,16 @@
     });
   }
 
-  // Proactive Heartbeat loop (checks every 5 minutes when enabled)
-  function startHeartbeatLoop() {
-    setInterval(async () => {
-      if (!cfg.heartbeatEnabled) return;
+  // Proactive Heartbeat loop (only scheduled when heartbeatEnabled === true)
+  let heartbeatTimer = null;
+  function syncHeartbeatLoop() {
+    if (!cfg.heartbeatEnabled) {
+      if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+      return;
+    }
+    if (heartbeatTimer) return;
+    heartbeatTimer = setInterval(async () => {
+      if (!cfg.heartbeatEnabled) { syncHeartbeatLoop(); return; }
       const oc = getOpenClaw();
       if (!oc || !window.mmtWeixin || typeof window.mmtWeixin.status !== 'function') return;
       try {
@@ -1275,6 +1322,7 @@
           saveCfg();
           if (stu.state && typeof stu.state.pushStudent === 'function') {
             stu.state.pushStudent('[微信·主动问候] ' + text, stu.chatId);
+            if (typeof window.flushSaveChats === 'function') { try { window.flushSaveChats(false); } catch {} }
           }
         }
       } catch {}
@@ -1303,18 +1351,26 @@
   }
 
   function bootstrap() {
-    registerHandler();
+    const initialRegOk = registerHandler();
     mountMoreEntry();
-    subscribeHostEvents();
-    startHeartbeatLoop();
-    let tries = 0;
-    const t = setInterval(() => {
-      const regOk = registerHandler();
-      mountMoreEntry();
-      if ((regOk && document.getElementById('mmt-more-weixin-entry')) || ++tries > 20) {
-        clearInterval(t);
-      }
-    }, 500);
+    if (!window.__MMT_WEB_PROXY || cfg.heartbeatEnabled) {
+      subscribeHostEvents();
+    } else if (window.mmtWeixin && typeof window.mmtWeixin.status === 'function') {
+      window.mmtWeixin.status().then((st) => {
+        if (st && (st.connected || st.hasCredentials)) subscribeHostEvents();
+      }).catch(() => {});
+    }
+    syncHeartbeatLoop();
+    if (!(initialRegOk && document.getElementById('mmt-more-weixin-entry'))) {
+      let tries = 0;
+      const t = setInterval(() => {
+        const regOk = registerHandler();
+        mountMoreEntry();
+        if ((regOk && document.getElementById('mmt-more-weixin-entry')) || ++tries > 20) {
+          clearInterval(t);
+        }
+      }, 500);
+    }
   }
 
   if (typeof document !== 'undefined') {

@@ -229,9 +229,62 @@
     }
   }
 
+  function parseMcpIpv4(ip) {
+    const parts = String(ip || '').split('.');
+    if (parts.length !== 4) return null;
+    const out = [];
+    for (const p of parts) {
+      if (!/^\d{1,3}$/.test(p)) return null;
+      const n = Number(p);
+      if (n < 0 || n > 255) return null;
+      out.push(n);
+    }
+    return out;
+  }
+
+  function isBlockedMcpIpv4(oct) {
+    if (!oct) return false;
+    const [a, b, c, d] = oct;
+    if (a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 100 && b === 100 && c === 100 && d === 200) return true;
+    if (a === 192 && b === 0 && c === 0 && d === 192) return true;
+    return false;
+  }
+
+  function parseMcpIpv6Groups(raw) {
+    let addr = String(raw || '').toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+    if (!addr || !addr.includes(':')) return null;
+    if (addr.includes('.')) {
+      const lastColon = addr.lastIndexOf(':');
+      const oct = parseMcpIpv4(addr.slice(lastColon + 1));
+      if (!oct) return null;
+      addr = addr.slice(0, lastColon + 1) + ((oct[0] << 8) | oct[1]).toString(16) + ':' + ((oct[2] << 8) | oct[3]).toString(16);
+    }
+    const dbl = addr.indexOf('::');
+    let groups;
+    if (dbl >= 0) {
+      if (addr.indexOf('::', dbl + 2) >= 0) return null;
+      const left = addr.slice(0, dbl) ? addr.slice(0, dbl).split(':') : [];
+      const right = addr.slice(dbl + 2) ? addr.slice(dbl + 2).split(':') : [];
+      const missing = 8 - (left.length + right.length);
+      if (missing < 1) return null;
+      groups = [...left, ...Array(missing).fill('0'), ...right];
+    } else {
+      groups = addr.split(':');
+      if (groups.length !== 8) return null;
+    }
+    const nums = [];
+    for (const g of groups) {
+      if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
+      nums.push(parseInt(g, 16));
+    }
+    return nums.length === 8 ? nums : null;
+  }
+
   /**
    * Validates user-configured MCP server URL: allows local loopback / LAN HTTP(S) endpoints
-   * while strictly blocking cloud metadata, URL credentials, 0.0.0.0, and non-HTTP schemes.
+   * while strictly blocking cloud metadata, URL credentials, 0.0.0.0/8, link-local, IPv6 mapped/NAT64 metadata, and non-HTTP schemes.
    */
   function validateMcpServerUrl(rawUrl) {
     const s = String(rawUrl || '').trim();
@@ -248,20 +301,37 @@
     if (u.username || u.password) {
       return { ok: false, reason: '禁止在 MCP URL 中内嵌账号密码' };
     }
-    const host = String(u.hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    const host = String(u.hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '').split('%')[0];
     if (
       !host ||
-      host === '0.0.0.0' ||
-      host.startsWith('169.254.') ||
-      host === '100.100.100.200' ||
-      host === '192.0.0.192' ||
       host === 'metadata.goog' ||
       host === 'metadata.google.internal' ||
       host === 'metadata.azure.internal' ||
-      host === 'fd00:ec2::254' ||
-      /^::ffff:169\.254\./.test(host)
+      host.endsWith('.metadata.google.internal')
     ) {
       return { ok: false, reason: `禁止访问云元数据或未指定主机: ${host || '(empty)'}` };
+    }
+    const v4 = parseMcpIpv4(host);
+    if (v4 && isBlockedMcpIpv4(v4)) {
+      return { ok: false, reason: `禁止访问云元数据或未指定主机: ${host}` };
+    }
+    const g = parseMcpIpv6Groups(host);
+    if (g) {
+      if (g.every((v) => v === 0)) return { ok: false, reason: `禁止访问未指定 IPv6 地址: ${host}` };
+      if ((g[0] & 0xffc0) === 0xfe80) return { ok: false, reason: `禁止访问 IPv6 链路本地地址: ${host}` };
+      if (g[0] === 0xfd00 && g[1] === 0x0ec2 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0 && g[6] === 0 && g[7] === 0x0254) {
+        return { ok: false, reason: `禁止访问云元数据地址: ${host}` };
+      }
+      const isMapped = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff;
+      const isTranslated = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0xffff && g[5] === 0;
+      const isCompat = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0 && !(g[6] === 0 && g[7] === 1);
+      const isNat64 = g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0;
+      if (isMapped || isTranslated || isCompat || isNat64) {
+        const emb = [(g[6] >> 8) & 0xff, g[6] & 0xff, (g[7] >> 8) & 0xff, g[7] & 0xff];
+        if (isBlockedMcpIpv4(emb)) {
+          return { ok: false, reason: `禁止访问内嵌云元数据或未指定地址: ${host}` };
+        }
+      }
     }
     return { ok: true, url: u.toString() };
   }
@@ -322,16 +392,33 @@
     };
 
     if (/event-stream/i.test(String(contentType)) || raw.includes('\ndata:') || raw.startsWith('data:') || raw.startsWith('event:')) {
-      const dataLines = [];
-      for (const line of raw.split(/\r?\n/)) {
-        if (line.startsWith('data:')) {
-          const payload = line.slice(5).trim();
-          if (payload && payload !== '[DONE]') dataLines.push(payload);
+      const eventBlocks = raw.split(/\r?\n\r?\n/);
+      const payloads = [];
+      for (const blk of eventBlocks) {
+        const lines = [];
+        for (const line of blk.split(/\r?\n/)) {
+          if (line.startsWith('data:')) {
+            lines.push(line.slice(5).replace(/^ /, ''));
+          }
+        }
+        if (lines.length) {
+          const joined = lines.join('\n').trim();
+          if (joined && joined !== '[DONE]') payloads.push(joined);
         }
       }
-      for (let i = dataLines.length - 1; i >= 0; i--) {
-        const parsed = tryParseObj(dataLines[i]);
+      for (let i = payloads.length - 1; i >= 0; i--) {
+        const parsed = tryParseObj(payloads[i]);
         if (parsed) return parsed;
+      }
+      // Fallback: try individual data lines if server omitted blank-line event delimiters
+      for (const line of raw.split(/\r?\n/).reverse()) {
+        if (line.startsWith('data:')) {
+          const p = line.slice(5).trim();
+          if (p && p !== '[DONE]') {
+            const parsed = tryParseObj(p);
+            if (parsed) return parsed;
+          }
+        }
       }
     }
 

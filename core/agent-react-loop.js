@@ -76,11 +76,19 @@
     return String(text || '').replace(/\[TOOL:[a-z0-9_]+\][\s\S]*?\[\/TOOL\]/gi, '').trim();
   }
 
+  function extractCompletionText(raw) {
+    if (typeof raw === 'string') return raw;
+    if (raw && typeof raw === 'object') return String(raw.text || raw.content || '');
+    return '';
+  }
+
   /**
    * Persistent / in-memory store for 4-digit remote & local tool confirmation codes (`#XXXX`).
    */
   function createApprovalStore(initialEntries) {
     var map = Object.create(null);
+    var MAX_STORE_ENTRIES = 50;
+    var RESOLVED_TTL_MS = 600000;
     if (Array.isArray(initialEntries)) {
       for (var i = 0; i < initialEntries.length; i++) {
         var e = initialEntries[i];
@@ -92,10 +100,32 @@
       var t = nowMs || Date.now();
       var keys = Object.keys(map);
       for (var i = 0; i < keys.length; i++) {
-        var item = map[keys[i]];
+        var k = keys[i];
+        var item = map[k];
         if (!item) continue;
         if (item.status === 'pending' && item.expiresAt <= t) {
           item.status = 'expired';
+          item.resolvedAt = item.expiresAt;
+        }
+        if (item.status !== 'pending') {
+          var refTime = Number(item.resolvedAt || item.expiresAt || item.createdAt || 0);
+          if (refTime > 0 && (t - refTime) > RESOLVED_TTL_MS) {
+            delete map[k];
+          }
+        }
+      }
+      var remKeys = Object.keys(map);
+      if (remKeys.length > MAX_STORE_ENTRIES) {
+        remKeys.sort(function (a, b) {
+          var ia = map[a];
+          var ib = map[b];
+          var pa = ia && ia.status === 'pending' ? 1 : 0;
+          var pb = ib && ib.status === 'pending' ? 1 : 0;
+          if (pa !== pb) return pa - pb;
+          return ((ia && ia.createdAt) || 0) - ((ib && ib.createdAt) || 0);
+        });
+        for (var j = 0; j < remKeys.length - MAX_STORE_ENTRIES; j++) {
+          delete map[remKeys[j]];
         }
       }
     }
@@ -360,12 +390,11 @@
     }
 
     if (!finalReply) {
-      finalReply = stripToolTags(
-        await completeFn(
-          messages.concat([{ role: 'user', content: '请停止继续调用工具，直接用角色语气汇总现有观察结果给老师。' }]),
-          { finalFallback: true, student: student }
-        )
-      ) || ('「' + studentName + '」：我已经整理完所有步骤的结果啦，老师请看~');
+      var fallbackOut = await completeFn(
+        messages.concat([{ role: 'user', content: '请停止继续调用工具，直接用角色语气汇总现有观察结果给老师。' }]),
+        { finalFallback: true, student: student }
+      );
+      finalReply = stripToolTags(extractCompletionText(fallbackOut)) || ('「' + studentName + '」：我已经整理完所有步骤的结果啦，老师请看~');
       stepsTrace.push({ step: maxSteps, type: 'final_summary', text: finalReply });
     }
 
@@ -416,7 +445,8 @@
         content: '[OBSERVATION]' + JSON.stringify(execOut).slice(0, 2000) + '[/OBSERVATION]\n用户已批准该操作，请用角色语气简洁汇报完成结果。',
       }]);
       try {
-        finalReply = stripToolTags(await o.completeFn(msgs, { finalFallback: true, student: rec.resumeContext.student }));
+        var resumeOut = await o.completeFn(msgs, { finalFallback: true, student: rec.resumeContext.student });
+        finalReply = stripToolTags(extractCompletionText(resumeOut));
       } catch (_) {}
     }
     if (!finalReply) {

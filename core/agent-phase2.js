@@ -222,6 +222,38 @@
   }
 
   /**
+   * Downsamples an RGBA buffer into a cols x rows Rec.601 luma grid (values in [0, 255]).
+   */
+  function computeLumaGrid(rgba, width, height, cols = 4, rows = 4) {
+    const w = Math.max(1, Math.floor(Number(width) || 0));
+    const h = Math.max(1, Math.floor(Number(height) || 0));
+    const c = Math.max(1, Math.min(32, Math.floor(Number(cols) || 4)));
+    const r = Math.max(1, Math.min(32, Math.floor(Number(rows) || 4)));
+    if (!rgba || rgba.length < w * h * 4) return null;
+    const grid = new Array(c * r);
+    for (let gy = 0; gy < r; gy++) {
+      const y0 = Math.floor((gy * h) / r);
+      const y1 = Math.max(y0 + 1, Math.floor(((gy + 1) * h) / r));
+      for (let gx = 0; gx < c; gx++) {
+        const x0 = Math.floor((gx * w) / c);
+        const x1 = Math.max(x0 + 1, Math.floor(((gx + 1) * w) / c));
+        let sum = 0;
+        let count = 0;
+        for (let y = y0; y < y1; y++) {
+          const rowOff = y * w * 4;
+          for (let x = x0; x < x1; x++) {
+            const idx = rowOff + x * 4;
+            sum += rgba[idx] * 0.299 + rgba[idx + 1] * 0.587 + rgba[idx + 2] * 0.114;
+            count += 1;
+          }
+        }
+        grid[gy * c + gx] = count > 0 ? Math.round(sum / count) : 0;
+      }
+    }
+    return grid;
+  }
+
+  /**
    * Computes normalized Mean Absolute Difference (0..1) between two equal-length grayscale pixel grids.
    */
   function computeLumaDeltaScore(prevGrid, curGrid) {
@@ -420,6 +452,7 @@
     splitIntoSpeakableSentences,
     createVadDetector,
     createVoiceCallController,
+    computeLumaGrid,
     computeLumaDeltaScore,
     tokenizeForDedup,
     tokenJaccardSimilarity,

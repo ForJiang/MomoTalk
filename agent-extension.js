@@ -54,39 +54,78 @@
     try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch {}
   }
 
+  let cardsCache = null;
+  let cardsSortedCache = null;
+  const sessionMediaCards = new Map();
+  const MAX_SESSION_MEDIA = 16;
+  const MAX_PERSIST_URL_LEN = 200000;
+
   function loadCardStore() {
+    if (cardsCache) return cardsCache;
     try {
       const raw = JSON.parse(localStorage.getItem(CARDS_KEY) || '{}');
-      return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+      cardsCache = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     } catch {
-      return {};
+      cardsCache = {};
     }
+    return cardsCache;
+  }
+  function hasAnyCards() {
+    if (sessionMediaCards.size > 0) return true;
+    const store = loadCardStore();
+    for (const _ in store) return true;
+    return false;
+  }
+  function stripHeavyMediaForStorage(card) {
+    const copy = { ...card };
+    for (const field of ['mediaUrl', 'audioUrl', 'posterUrl', 'afterUrl', 'beforeUrl']) {
+      if (typeof copy[field] === 'string' && copy[field].length > MAX_PERSIST_URL_LEN && /^data:/i.test(copy[field])) {
+        copy[field] = '';
+      }
+    }
+    return copy;
   }
   function saveCardRecord(chatId, textAnchor, card) {
     if (!card) return;
     try {
-      const store = loadCardStore();
-      store[card.id] = {
+      const fullRec = {
         ...card,
         chatId: chatId != null ? String(chatId) : '',
         anchor: String(textAnchor || '').slice(0, 120),
       };
+      if (fullRec.id) {
+        if (sessionMediaCards.has(fullRec.id)) sessionMediaCards.delete(fullRec.id);
+        sessionMediaCards.set(fullRec.id, fullRec);
+        if (sessionMediaCards.size > MAX_SESSION_MEDIA) {
+          const oldest = sessionMediaCards.keys().next().value;
+          if (oldest !== undefined) sessionMediaCards.delete(oldest);
+        }
+      }
+      const store = loadCardStore();
+      store[fullRec.id] = stripHeavyMediaForStorage(fullRec);
       const keys = Object.keys(store);
       if (keys.length > MAX_CARDS_CACHE) {
         keys.sort((a, b) => (store[a]?.createdAt || 0) - (store[b]?.createdAt || 0));
         for (const k of keys.slice(0, keys.length - MAX_CARDS_CACHE)) delete store[k];
       }
+      cardsSortedCache = null;
       localStorage.setItem(CARDS_KEY, JSON.stringify(store));
     } catch {}
   }
   function findCardByAnchor(chatId, bubbleText) {
     const clean = String(bubbleText || '').trim();
     if (!clean) return null;
-    const store = loadCardStore();
-    const list = Object.values(store);
-    list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     const cid = chatId != null ? String(chatId) : '';
-    return list.find((c) => c && c.anchor && (!cid || !c.chatId || c.chatId === cid) && clean.startsWith(c.anchor.slice(0, 48))) || null;
+    if (sessionMediaCards.size > 0) {
+      const memList = [...sessionMediaCards.values()].reverse();
+      const memHit = memList.find((c) => c && c.anchor && (!cid || !c.chatId || c.chatId === cid) && clean.startsWith(c.anchor.slice(0, 48)));
+      if (memHit) return memHit;
+    }
+    if (!cardsSortedCache) {
+      const store = loadCardStore();
+      cardsSortedCache = Object.values(store).sort((a, b) => (b?.createdAt || 0) - (a?.createdAt || 0));
+    }
+    return cardsSortedCache.find((c) => c && c.anchor && (!cid || !c.chatId || c.chatId === cid) && clean.startsWith(c.anchor.slice(0, 48))) || null;
   }
 
   function escHtml(s) {
@@ -178,11 +217,14 @@
         }),
       });
       if (r && r.status >= 200 && r.status < 300 && r.text) {
-        const d = JSON.parse(r.text);
+        let d = null;
+        try { d = JSON.parse(r.text); } catch {}
         const txt = d?.choices?.[0]?.message?.content || d?.message?.content || '';
         if (txt) return { text: String(txt).trim(), routeTier: 'lan' };
       }
-      if (!cloudReady) throw new Error('局域网桌面节点请求失败：' + (r?.error || ('HTTP ' + (r?.status || 0))));
+      if (cfg.routeMode === 'lan' || !cloudReady) {
+        throw new Error('局域网桌面节点请求失败：' + (r?.error || ('HTTP ' + (r?.status || 0))));
+      }
     }
 
     if (route.tier === 'local' && localAI && typeof localAI.chat === 'function') {
@@ -196,6 +238,9 @@
         });
         if (res && res.ok === false) throw new Error(res.error || '端侧模型生成失败');
         if (res && res.text) return { text: String(res.text).trim(), thinking: res.thinking || '', routeTier: 'local' };
+      }
+      if (cfg.routeMode === 'local' && !isOllamaUrl) {
+        throw new Error('当前已锁定「仅端侧离线模型」，但尚未加载可用的本地模型。');
       }
     }
 
@@ -349,7 +394,10 @@
   // ── Overlay Helpers ──
   function createModal(id, title) {
     const prev = document.getElementById(id);
-    if (prev) prev.remove();
+    if (prev) {
+      if (typeof prev._close === 'function') prev._close();
+      else prev.remove();
+    }
     const ov = document.createElement('div');
     ov.id = id;
     ov.className = 'mmt-agent-overlay';
@@ -361,8 +409,21 @@
         </div>
         <div class="mmt-agent-body"></div>
       </div>`;
-    ov.querySelector('.mmt-agent-close').onclick = () => ov.remove();
-    ov.addEventListener('click', (e) => { if (e.target === ov) ov.remove(); });
+    const closeHooks = [];
+    ov._onClose = (fn) => {
+      if (typeof fn === 'function') closeHooks.push(fn);
+    };
+    ov._close = () => {
+      if (ov._closed) return;
+      ov._closed = true;
+      while (closeHooks.length) {
+        const fn = closeHooks.pop();
+        try { fn(); } catch {}
+      }
+      ov.remove();
+    };
+    ov.querySelector('.mmt-agent-close').onclick = () => ov._close();
+    ov.addEventListener('click', (e) => { if (e.target === ov) ov._close(); });
     document.body.appendChild(ov);
     return ov;
   }
@@ -589,9 +650,7 @@
       : null;
 
     if (offEvent) {
-      const closeBtn = ov.querySelector('.mmt-agent-close');
-      const prevClose = closeBtn.onclick;
-      closeBtn.onclick = () => { try { offEvent(); } catch {} prevClose(); };
+      ov._onClose(offEvent);
     }
 
     listEl.querySelectorAll('.mmt-mh-dl').forEach((btn) => {
@@ -842,20 +901,24 @@
     const conEl = body.querySelector('#mmt-cc-console');
     let savedHtml = initLang === 'html' ? initCode : '';
     let savedPy = initLang === 'python' ? initCode : 'print("Hello Sensei from Pyodide!")';
+    let activeIframe = null;
+    const appendConsoleLine = (line) => {
+      const next = `${conEl.textContent}\n${line}`;
+      conEl.textContent = next.length > 32768 ? next.slice(-32768) : next;
+      conEl.scrollTop = conEl.scrollHeight;
+    };
 
     const logListener = (ev) => {
       if (!ev || !ev.data || ev.data.__mmtCodeCanvas !== true) return;
-      conEl.textContent += `\n[${ev.data.kind}] ${ev.data.text}`;
-      conEl.scrollTop = conEl.scrollHeight;
+      if (activeIframe && ev.source !== activeIframe.contentWindow) return;
+      appendConsoleLine(`[${ev.data.kind}] ${ev.data.text}`);
     };
     window.addEventListener('message', logListener);
-    const closeBtn = ov.querySelector('.mmt-agent-close');
-    const prevClose = closeBtn.onclick;
-    closeBtn.onclick = () => {
+    ov._onClose(() => {
       window.removeEventListener('message', logListener);
+      activeIframe = null;
       resetPyWorker();
-      prevClose();
-    };
+    });
 
     body.querySelectorAll('.mmt-agent-tab[data-lang]').forEach((tab) => {
       tab.onclick = () => {
@@ -869,19 +932,33 @@
       };
     });
 
+    function safePyodideCdn(rawCdn) {
+      const fallback = String(DEFAULT_CFG.pyodideCdn).replace(/\/+$/, '');
+      try {
+        const u = new URL(String(rawCdn || fallback).trim());
+        if (u.protocol !== 'https:') return fallback;
+        return u.href.replace(/\/+$/, '');
+      } catch {
+        return fallback;
+      }
+    }
+
     function runPyodide(pyCode) {
       stage.innerHTML = '';
+      activeIframe = null;
       conEl.textContent = '正在启动 Python (Pyodide WASM) 沙盒 Worker…';
       if (!pyWorker) {
-        const cdn = String(cfg.pyodideCdn || DEFAULT_CFG.pyodideCdn).replace(/\/+$/, '');
+        const cdn = safePyodideCdn(cfg.pyodideCdn);
+        const pyodideScriptUrl = JSON.stringify(cdn + '/pyodide.js');
+        const pyodideIndexUrl = JSON.stringify(cdn + '/');
         const workerSrc = `
           let pyodideReadyPromise = null;
           self.onmessage = async (e) => {
             const msg = e.data || {};
             try {
               if (!pyodideReadyPromise) {
-                importScripts('${cdn}/pyodide.js');
-                pyodideReadyPromise = loadPyodide({ indexURL: '${cdn}/' });
+                importScripts(${pyodideScriptUrl});
+                pyodideReadyPromise = loadPyodide({ indexURL: ${pyodideIndexUrl} });
               }
               const pyodide = await pyodideReadyPromise;
               pyodide.setStdout({ batched: (s) => self.postMessage({ type: 'stdout', text: s }) });
@@ -900,13 +977,13 @@
       pyWorker.onmessage = (e) => {
         const d = e.data || {};
         if (d.type === 'stdout' || d.type === 'stderr') {
-          conEl.textContent += `\n[${d.type}] ${d.text}`;
+          appendConsoleLine(`[${d.type}] ${d.text}`);
         } else if (d.type === 'done') {
           pyWorkerReady = true;
-          if (d.result) conEl.textContent += `\n=> ${d.result}`;
-          conEl.textContent += '\n[完成]';
+          if (d.result) appendConsoleLine(`=> ${d.result}`);
+          appendConsoleLine('[完成]');
         } else if (d.type === 'error') {
-          conEl.textContent += `\n[error] ${d.text}\n提示：若当前离线且未缓存 Pyodide，可联网后重试或更换 Pyodide 镜像路径。`;
+          appendConsoleLine(`[error] ${d.text}\n提示：若当前离线且未缓存 Pyodide，可联网后重试或更换 Pyodide 镜像路径。`);
         }
       };
       pyWorker.postMessage({ code: pyCode });
@@ -922,6 +999,7 @@
         iframe.setAttribute('sandbox', 'allow-scripts');
         iframe.setAttribute('referrerpolicy', 'no-referrer');
         iframe.srcdoc = buildSandboxedHtmlDoc(codeTa.value);
+        activeIframe = iframe;
         stage.appendChild(iframe);
       } else {
         runPyodide(codeTa.value);
@@ -1312,7 +1390,7 @@
   function safeMediaUrl(raw) {
     const s = String(raw || '').trim();
     if (!s) return '';
-    if (/^(https?:\/\/|momotalk:\/\/|\/u\/|\/agent-media\/|data:image\/(?:png|jpeg|jpg|webp|gif);base64,|data:audio\/(?:wav|mpeg|mp3|ogg);base64,|data:video\/(?:mp4|webm);base64,|blob:)/i.test(s)) {
+    if (/^(https?:\/\/|momotalk:\/\/|\/u\/|\/agent-media\/|data:image\/(?:png|jpeg|jpg|webp|gif);base64,|data:audio\/(?:wav|mpeg|mp3|ogg)(?:;[^;,]{1,40})*;base64,|data:video\/(?:mp4|webm)(?:;[^;,]{1,40})*;base64,|blob:)/i.test(s)) {
       return s;
     }
     return '';
@@ -1323,6 +1401,9 @@
     if (card.kind === 'generated_image' && card.mediaUrl) {
       const urlSafe = safeMediaUrl(card.mediaUrl);
       const oomTag = card.unloadedLlmBeforeGen ? ' · 已先卸载大模型防 OOM' : '';
+      const mw = Number(card.meta?.width);
+      const mh = Number(card.meta?.height);
+      const dimTxt = Number.isFinite(mw) && mw > 0 && Number.isFinite(mh) && mh > 0 ? `${mw}×${mh}` : '';
       return `
         <div class="mmt-card-inline mmt-gen-card">
           <div class="ci-head">
@@ -1332,7 +1413,7 @@
           ${card.studentNote ? `<div style="font-size:12px;margin-bottom:4px;"><b>${escHtml(card.studentName || '学生')}：</b>${escHtml(card.studentNote)}</div>` : ''}
           <img src="${escHtml(urlSafe)}" alt="AI 创作图像" class="mmt-gen-media">
           <div class="mmt-row" style="justify-content:space-between;">
-            <span style="font-size:11px;opacity:.75;">${card.meta?.width ? `${card.meta.width}×${card.meta.height}` : ''}</span>
+            <span style="font-size:11px;opacity:.75;">${escHtml(dimTxt)}</span>
             <div class="mmt-row">
               <button type="button" class="mmt-btn mmt-btn-primary mmt-gen-save-img" style="padding:5px 10px;font-size:11.5px;">保存至相册</button>
               <button type="button" class="mmt-btn mmt-btn-secondary mmt-gen-upscale" style="padding:5px 10px;font-size:11.5px;">2x 超分</button>
@@ -1345,6 +1426,8 @@
       const aSafe = safeMediaUrl(card.audioUrl);
       const peaks = Array.isArray(card.peaks) && card.peaks.length ? card.peaks : new Array(32).fill(0.45);
       const oomTag = card.unloadedLlmBeforeGen ? ' · 已先卸载大模型防 OOM' : '';
+      const durTxt = card.meta?.durationSec ? `${Number(card.meta.durationSec) || 0}s` : '';
+      const bpmTxt = card.meta?.bpm ? ` · ${Number(card.meta.bpm) || 0} BPM` : '';
       return `
         <div class="mmt-card-inline mmt-gen-card">
           <div class="ci-head">
@@ -1357,7 +1440,7 @@
           </div>
           <audio controls src="${escHtml(aSafe)}" style="width:100%;height:34px;"></audio>
           <div class="mmt-row" style="justify-content:space-between;margin-top:6px;">
-            <span style="font-size:11px;opacity:.75;">${card.meta?.durationSec ? `${card.meta.durationSec}s` : ''}${card.meta?.bpm ? ` · ${card.meta.bpm} BPM` : ''}</span>
+            <span style="font-size:11px;opacity:.75;">${escHtml(durTxt + bpmTxt)}</span>
             <button type="button" class="mmt-btn mmt-btn-primary mmt-gen-save-media" data-ext="wav" style="padding:5px 10px;font-size:11.5px;">保存 WAV 音乐</button>
           </div>
         </div>`;
@@ -1368,6 +1451,8 @@
       const aSafe = safeMediaUrl(card.audioUrl);
       const scenes = (card.storyboard && Array.isArray(card.storyboard.scenes)) ? card.storyboard.scenes : [];
       const oomTag = card.unloadedLlmBeforeGen ? ' · 已先卸载大模型防 OOM' : '';
+      const durTxt = card.meta?.durationSec ? `${Number(card.meta.durationSec) || 0}s` : '';
+      const fpsTxt = card.meta?.fps ? ` · ${Number(card.meta.fps) || 0}fps` : '';
       return `
         <div class="mmt-card-inline mmt-gen-card">
           <div class="ci-head">
@@ -1375,16 +1460,16 @@
             <span class="mmt-route-pill">${escHtml((card.routeLabel || '短视频创作') + oomTag)}</span>
           </div>
           ${card.studentNote ? `<div style="font-size:12px;margin-bottom:4px;"><b>${escHtml(card.studentName || '学生')}：</b>${escHtml(card.studentNote)}</div>` : ''}
-          ${vSafe ? `<video controls loop playsinline src="${escHtml(vSafe)}" ${pSafe ? `poster="${escHtml(pSafe)}"` : ''} class="mmt-gen-media"></video>` : `
-            <canvas class="mmt-gen-media mmt-sb-canvas" width="480" height="270"></canvas>
-            ${aSafe ? `<audio controls src="${escHtml(aSafe)}" style="width:100%;height:32px;margin-top:4px;"></audio>` : ''}
-          `}
+          ${vSafe
+            ? `<video controls loop playsinline src="${escHtml(vSafe)}" ${pSafe ? `poster="${escHtml(pSafe)}"` : ''} class="mmt-gen-media"></video>${aSafe ? `<audio controls src="${escHtml(aSafe)}" style="width:100%;height:32px;margin-top:4px;"></audio>` : ''}`
+            : `<canvas class="mmt-gen-media mmt-sb-canvas" width="480" height="270"></canvas>${aSafe ? `<audio controls src="${escHtml(aSafe)}" style="width:100%;height:32px;margin-top:4px;"></audio>` : ''}`
+          }
           ${scenes.length ? `
             <div class="mmt-sb-list">
               ${scenes.map((sc) => `<div class="mmt-sb-item"><b>${escHtml(sc.title)}</b><br>${escHtml(sc.caption)}</div>`).join('')}
             </div>` : ''}
           <div class="mmt-row" style="justify-content:space-between;margin-top:6px;">
-            <span style="font-size:11px;opacity:.75;">${card.meta?.durationSec ? `${card.meta.durationSec}s` : ''}${card.meta?.fps ? ` · ${card.meta.fps}fps` : ''}</span>
+            <span style="font-size:11px;opacity:.75;">${escHtml(durTxt + fpsTxt)}</span>
             <div class="mmt-row">
               ${!vSafe && card.storyboard ? `<button type="button" class="mmt-btn mmt-btn-secondary mmt-sb-play" style="padding:5px 10px;font-size:11.5px;">▶ 预览分镜动态</button>` : ''}
               ${vSafe ? `<button type="button" class="mmt-btn mmt-btn-primary mmt-gen-save-media" data-ext="webm" style="padding:5px 10px;font-size:11.5px;">保存视频至相册</button>` : ''}
@@ -1428,13 +1513,14 @@
     if (card.toolId === 'scam_detector' && card.risk) {
       const r = card.risk;
       const color = riskColor(r.riskLevel);
+      const scoreNum = Math.max(0, Math.min(100, Math.round(Number(r.score) || 0)));
       return `
         <div class="mmt-card-inline">
           <div class="ci-head">
-            <span class="ci-tag" style="background:${color}22;color:${color};">诈骗风险：${escHtml(r.riskLevel.toUpperCase())} · ${r.score}/100</span>
+            <span class="ci-tag" style="background:${color}22;color:${color};">诈骗风险：${escHtml(String(r.riskLevel || 'low').toUpperCase())} · ${scoreNum}/100</span>
             <span style="font-size:11px;opacity:.75;">${escHtml(card.studentName)}</span>
           </div>
-          <div class="mmt-risk-bar"><div class="mmt-risk-fill" style="width:${r.score}%;background:${color};"></div></div>
+          <div class="mmt-risk-bar"><div class="mmt-risk-fill" style="width:${scoreNum}%;background:${color};"></div></div>
           ${r.studentComment ? `<div style="margin:6px 0;font-weight:600;">“${escHtml(r.studentComment)}”</div>` : ''}
           <div>${escHtml(r.summary)}</div>
           ${r.redFlags?.length ? `<ul style="margin:6px 0 0 18px;padding:0;">${r.redFlags.map((f) => `<li>${escHtml(f)}</li>`).join('')}</ul>` : ''}
@@ -1554,13 +1640,20 @@
     }
   }
 
-  function decorateRenderedChatCards() {
+  function decorateRenderedChatCards(ev) {
+    if (!hasAnyCards()) return;
     const chatEl = document.getElementById('chat-content');
     if (!chatEl) return;
-    const st = typeof window.__mmtChatState === 'function' ? window.__mmtChatState() : null;
-    const cid = st && st.id != null ? String(st.id) : '';
-    chatEl.querySelectorAll('.msg-box.student .msg-bubble').forEach((bubble) => {
-      if (bubble.dataset.mmtCardChecked === '1') return;
+    const detail = (ev && ev.detail && typeof ev.detail === 'object') ? ev.detail : null;
+    const rawCid = detail && detail.chatId != null
+      ? detail.chatId
+      : (typeof window.__mmtActiveChatId === 'function'
+        ? window.__mmtActiveChatId()
+        : (typeof window.__mmtChatState === 'function' ? window.__mmtChatState()?.id : null));
+    const cid = rawCid != null ? String(rawCid) : '';
+
+    const processBubble = (bubble) => {
+      if (!bubble || bubble.dataset.mmtCardChecked === '1') return;
       bubble.dataset.mmtCardChecked = '1';
       const card = findCardByAnchor(cid, bubble.textContent);
       if (!card) return;
@@ -1570,7 +1663,16 @@
       holder.innerHTML = renderRichCardHtml(card);
       bindCardInteractions(holder, card);
       if (holder.firstElementChild) boxBody.appendChild(holder.firstElementChild);
-    });
+    };
+
+    if (detail && detail.mode === 'incremental' && Array.isArray(detail.changedBoxes)) {
+      for (const box of detail.changedBoxes) {
+        if (!box || !box.classList || !box.classList.contains('student')) continue;
+        box.querySelectorAll('.msg-bubble').forEach(processBubble);
+      }
+      return;
+    }
+    chatEl.querySelectorAll('.msg-box.student .msg-bubble').forEach(processBubble);
   }
 
   // ── 8. Host UI Injection & Chat Agent Hook ──
@@ -1636,7 +1738,7 @@
    * Intercepts explicit slash commands or unambiguous tool intents inside normal student chat,
    * executes them while preserving student persona & memory, and pushes a card-backed student reply.
    */
-  async function maybeHandleInChatTool(chatState, rawUserText) {
+  async function maybeHandleInChatTool(chatState, rawUserText, opts = {}) {
     if (!cfg.autoToolInChat) return null;
     const tools = getTools();
     const router = getRouter();
@@ -1644,6 +1746,7 @@
     const intent = tools.detectNaturalToolIntent(rawUserText);
     if (!intent) return null;
     if (intent.params && intent.params.openModal) {
+      if (opts && opts.disallowModal) return null;
       openToolModal(intent.toolId, { initialInput: intent.inputText, chatState });
       return {
         id: 'modal_' + Date.now().toString(36),
@@ -1673,17 +1776,19 @@
   function bootstrap() {
     mountUiEntries();
     decorateRenderedChatCards();
-    if (typeof document.addEventListener === 'function') {
-      document.addEventListener('mmt:chat-rendered', decorateRenderedChatCards);
-      document.addEventListener('mmt:chat-opened', decorateRenderedChatCards);
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('mmt:chat-rendered', decorateRenderedChatCards);
+      window.addEventListener('mmt:chat-opened', decorateRenderedChatCards);
     }
-    let tries = 0;
-    const timer = setInterval(() => {
-      mountUiEntries();
-      if ((document.getElementById('mmt-agent-pill') && document.getElementById('mmt-more-agent-entry')) || ++tries > 20) {
-        clearInterval(timer);
-      }
-    }, 500);
+    if (!(document.getElementById('mmt-agent-pill') && document.getElementById('mmt-more-agent-entry'))) {
+      let tries = 0;
+      const timer = setInterval(() => {
+        mountUiEntries();
+        if ((document.getElementById('mmt-agent-pill') && document.getElementById('mmt-more-agent-entry')) || ++tries > 20) {
+          clearInterval(timer);
+        }
+      }, 500);
+    }
   }
 
   if (typeof document !== 'undefined') {
@@ -1708,12 +1813,13 @@
       createModal,
       toast,
       escHtml,
+      safeMediaUrl,
       getActiveStudentInfo,
       invokeCompletion,
       saveCardRecord,
       renderRichCardHtml,
       bindCardInteractions,
     },
-    _test: { buildSandboxedHtmlDoc, renderRichCardHtml, safeFetchPublicUrl },
+    _test: { buildSandboxedHtmlDoc, renderRichCardHtml, safeFetchPublicUrl, safeMediaUrl },
   };
 })();

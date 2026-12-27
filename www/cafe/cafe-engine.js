@@ -336,7 +336,7 @@ scene.add(hemiLight);
 const sunLight = new THREE.DirectionalLight('#fffaf2', 1.32);
 sunLight.position.set(5.6, 8.2, 5.0);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.mapSize.set(1024, 1024);
 sunLight.shadow.camera.near = 1;
 sunLight.shadow.camera.far = 24;
 sunLight.shadow.camera.left = -5.5;
@@ -474,21 +474,23 @@ function buildRoomGeometry() {
 }
 
 const gridHelperGroup = new THREE.Group();
-for (let i = 0; i <= GRID_W; i++) {
-  const x = -HALF_W + i * CELL_SIZE;
-  const line = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, 0.014, -HALF_D), new THREE.Vector3(x, 0.014, HALF_D)]),
+{
+  const gridVerts = [];
+  for (let i = 0; i <= GRID_W; i++) {
+    const x = -HALF_W + i * CELL_SIZE;
+    gridVerts.push(x, 0.014, -HALF_D, x, 0.014, HALF_D);
+  }
+  for (let j = 0; j <= GRID_D; j++) {
+    const z = -HALF_D + j * CELL_SIZE;
+    gridVerts.push(-HALF_W, 0.014, z, HALF_W, 0.014, z);
+  }
+  const gridGeom = new THREE.BufferGeometry();
+  gridGeom.setAttribute('position', new THREE.Float32BufferAttribute(gridVerts, 3));
+  const gridLines = new THREE.LineSegments(
+    gridGeom,
     new THREE.LineBasicMaterial({ color: '#0284c7', transparent: true, opacity: 0.35 })
   );
-  gridHelperGroup.add(line);
-}
-for (let j = 0; j <= GRID_D; j++) {
-  const z = -HALF_D + j * CELL_SIZE;
-  const line = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-HALF_W, 0.014, z), new THREE.Vector3(HALF_W, 0.014, z)]),
-    new THREE.LineBasicMaterial({ color: '#0284c7', transparent: true, opacity: 0.35 })
-  );
-  gridHelperGroup.add(line);
+  gridHelperGroup.add(gridLines);
 }
 gridHelperGroup.visible = false;
 scene.add(gridHelperGroup);
@@ -511,12 +513,15 @@ dragFootprintMesh.position.y = 0.018;
 dragFootprintMesh.visible = false;
 scene.add(dragFootprintMesh);
 
+let viewportW = Math.max(1, window.innerWidth);
+let viewportH = Math.max(1, window.innerHeight);
+
 function resizeViewport() {
-  const w = Math.max(1, window.innerWidth);
-  const h = Math.max(1, window.innerHeight);
-  camera.aspect = w / h;
+  viewportW = Math.max(1, window.innerWidth);
+  viewportH = Math.max(1, window.innerHeight);
+  camera.aspect = viewportW / viewportH;
   camera.updateProjectionMatrix();
-  renderer.setSize(w, h, false);
+  renderer.setSize(viewportW, viewportH, false);
 }
 window.addEventListener('resize', resizeViewport);
 resizeViewport();
@@ -790,14 +795,19 @@ function clearPlacedFurniture() {
   state.selectedFurnUid = null;
 }
 
+let applyLayoutSeq = 0;
 async function applyLayout(layoutList, { suppressUI = false } = {}) {
+  const seq = ++applyLayoutSeq;
   clearPlacedFurniture();
   const list = Array.isArray(layoutList) && layoutList.length ? layoutList : assetMgr.defaultLayout;
   const uniqueIds = [...new Set(list.map((e) => e && (e.id || e.typeId)).filter(Boolean))];
   await runWithConcurrency(uniqueIds, 4, (fid) => assetMgr.loadFurnitureTemplate(fid).catch(() => null));
+  if (seq !== applyLayoutSeq) return;
   for (const entry of list) {
+    if (seq !== applyLayoutSeq) return;
     await placeFurnitureEntry(entry);
   }
+  if (seq !== applyLayoutSeq) return;
   ensureStudentsOutsideFurniture();
   persistStateToParent();
   if (!suppressUI) renderAllUI();
@@ -929,7 +939,9 @@ function disposeGhostGroup(ghost) {
   scene.remove(ghost);
 }
 
+let placingSeq = 0;
 async function setPlacingFurniture(furnId) {
+  const seq = ++placingSeq;
   state.placingFurnId = furnId || null;
   state.placingRotSteps = 0;
   state.selectedFurnUid = null;
@@ -941,6 +953,7 @@ async function setPlacingFurniture(furnId) {
   if (furnId) {
     try {
       const tpl = await assetMgr.loadFurnitureTemplate(furnId);
+      if (seq !== placingSeq || state.placingFurnId !== furnId || state.mode !== 'edit') return;
       const ghost = assetMgr.cloneFurnitureInstance(tpl);
       const ghostMat = new THREE.MeshBasicMaterial({ color: '#22c55e', transparent: true, opacity: 0.48 });
       ghostMat.userData.isGhostMat = true;
@@ -1111,7 +1124,7 @@ async function spawnStudent(modelId, { suppressUI = false } = {}) {
         isCellWalkable,
         getAllWalkableCells,
         getStudentById: (id) => state.students.get(id) || null,
-        getAllStudents: () => [...state.students.values()],
+        getAllStudents: () => state.students.values(),
         spawnHearts: (st) => spawnHeartsForStudent(st),
         onUpdateUI: () => renderActionBars(),
         loadStudentInteractionSidecar: (mid) => assetMgr.loadStudentInteractionSidecar(mid),
@@ -1195,13 +1208,13 @@ function projectToScreen(worldPos) {
   tempVec3.copy(worldPos).project(camera);
   if (tempVec3.z > 1) return null;
   return {
-    x: (tempVec3.x * 0.5 + 0.5) * window.innerWidth,
-    y: (-tempVec3.y * 0.5 + 0.5) * window.innerHeight,
+    x: (tempVec3.x * 0.5 + 0.5) * viewportW,
+    y: (-tempVec3.y * 0.5 + 0.5) * viewportH,
   };
 }
 
 function spawnHeartsForStudent(st) {
-  const pos = projectToScreen(st.getLiveHeadWorldPos());
+  const pos = projectToScreen(st.getLiveHeadWorldPos(true));
   if (!pos) return;
   for (let i = 0; i < 4; i++) {
     const h = document.createElement('div');
@@ -1226,24 +1239,34 @@ function updateOverlays() {
     let el = studentBubbleEls.get(st.modelId);
     const active = st.bubbleText && now < st.bubbleUntil;
     if (!active) {
-      if (el) el.style.display = 'none';
+      if (el && el.style.display !== 'none') el.style.display = 'none';
       continue;
     }
-    const screenPos = projectToScreen(st.getLiveHeadWorldPos());
+    const screenPos = projectToScreen(st.getLiveHeadWorldPos(false));
     if (!screenPos) {
-      if (el) el.style.display = 'none';
+      if (el && el.style.display !== 'none') el.style.display = 'none';
       continue;
     }
     if (!el) {
       el = document.createElement('div');
       el.className = 'speech-bubble';
+      el.style.left = '0px';
+      el.style.top = '0px';
       overlayLayer.appendChild(el);
       studentBubbleEls.set(st.modelId, el);
     }
-    el.style.display = 'block';
-    el.style.left = `${screenPos.x}px`;
-    el.style.top = `${Math.max(58, screenPos.y - 10)}px`;
-    el.textContent = st.bubbleText;
+    if (el.style.display !== 'block') el.style.display = 'block';
+    const rx = Math.round(screenPos.x);
+    const ry = Math.round(Math.max(58, screenPos.y - 10));
+    if (el.__lastX !== rx || el.__lastY !== ry) {
+      el.__lastX = rx;
+      el.__lastY = ry;
+      el.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -100%)`;
+    }
+    if (el.__lastText !== st.bubbleText) {
+      el.__lastText = st.bubbleText;
+      el.textContent = st.bubbleText;
+    }
   }
 }
 
@@ -1370,42 +1393,44 @@ function filterFurnitureByRay(ray) {
 
 function pickFurnitureFast(ray) {
   const boxes = [];
+  const noProxyTargets = [];
   for (const f of state.placedFurniture) {
-    if (f && f.group && f.group.visible && f.hitBox) boxes.push(f.hitBox);
+    if (!f || !f.group || !f.group.visible) continue;
+    if (f.hitBox) boxes.push(f.hitBox);
+    else noProxyTargets.push(f.group);
   }
   if (boxes.length) {
     const fastHits = raycaster.intersectObjects(boxes, false);
     if (fastHits.length) return fastHits;
   }
-  const furnTargets = filterFurnitureByRay(ray);
-  return furnTargets.length ? raycaster.intersectObjects(furnTargets, true).filter((h) => isPickableObject(h.object)) : [];
+  return noProxyTargets.length ? raycaster.intersectObjects(noProxyTargets, true).filter((h) => isPickableObject(h.object)) : [];
 }
 
 function pickStudentFast(ray) {
   const proxies = [];
-  let hasExclusive = false;
+  const exclusiveTargets = [];
   for (const s of state.students.values()) {
     if (!s || !s.container || !s.container.visible) continue;
     if (s.stateName === 'exclusive_interact') {
-      hasExclusive = true;
+      exclusiveTargets.push(s.container);
     } else if (s.hitCylinder) {
       proxies.push(s.hitCylinder);
     }
   }
-  if (!hasExclusive && proxies.length) {
+  if (proxies.length) {
     const fastHits = raycaster.intersectObjects(proxies, false);
     if (fastHits.length) return fastHits;
   }
-  const stuTargets = filterStudentsByRay(ray);
-  return stuTargets.length ? raycaster.intersectObjects(stuTargets, true).filter((h) => isPickableObject(h.object)) : [];
+  return exclusiveTargets.length
+    ? raycaster.intersectObjects(exclusiveTargets, true).filter((h) => isPickableObject(h.object))
+    : [];
 }
 
 canvas.addEventListener('pointerdown', (e) => {
   pointerDownPos = { x: e.clientX, y: e.clientY, button: e.button };
   if (state.mode === 'edit' && !state.placingFurnId && e.button === 0) {
     setPointerFromEvent(e);
-    camera.updateMatrixWorld(true);
-    scene.updateMatrixWorld(true);
+    camera.updateMatrixWorld();
     raycaster.setFromCamera(pointerNdc, camera);
     const hits = pickFurnitureFast(raycaster.ray);
     if (hits.length) {
@@ -1466,8 +1491,7 @@ canvas.addEventListener('pointermove', (e) => {
   }
   if (state.mode !== 'edit' || !state.placingFurnId) return;
   setPointerFromEvent(e);
-  camera.updateMatrixWorld(true);
-  scene.updateMatrixWorld(true);
+  camera.updateMatrixWorld();
   raycaster.setFromCamera(pointerNdc, camera);
   if (raycaster.ray.intersectPlane(floorPlane, planeHit)) {
     const meta = assetMgr.getFurnitureMeta(state.placingFurnId);
@@ -1521,8 +1545,7 @@ canvas.addEventListener('pointerup', async (e) => {
   if (moved > 10 || btn !== 0) return;
 
   setPointerFromEvent(e);
-  camera.updateMatrixWorld(true);
-  scene.updateMatrixWorld(true);
+  camera.updateMatrixWorld();
   raycaster.setFromCamera(pointerNdc, camera);
 
   if (state.mode === 'edit') {
@@ -1598,9 +1621,24 @@ window.addEventListener('keydown', (e) => {
 // Persistence & Parent Sync
 // ---------------------------------------------------------------------------
 let saveTimer = null;
+function flushPersistStateToParent() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const payload = {
+    layout: serializeLayout(),
+    presets: state.presets,
+    activeRosterIds: state.activeRosterIds,
+    rosterCap: state.rosterCap,
+    customBindings: state.customBindings,
+    affectionByModel: state.affectionByModel,
+  };
+  postParent({ type: 'mmt-cafe:save-state', data: payload });
+}
 function persistStateToParent() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
+    saveTimer = null;
     const payload = {
       layout: serializeLayout(),
       presets: state.presets,
@@ -1702,6 +1740,8 @@ function renderActionBars() {
       stopExBtn.onclick = () => st.exitExclusiveInteraction();
     }
     card.querySelector('[data-act="chat"]').onclick = () => {
+      state.layoutMode = 'split';
+      renderTopBar();
       postParent({
         type: 'mmt-cafe:open-chat',
         modelId: st.modelId,
@@ -2195,7 +2235,7 @@ function renderOnboardingModal(forceOpen = false) {
     ? `${t('guideDescMissing')} ${st.configuredDir || ''}`
     : (st.state === 'external-ready'
       ? t('mountedPackFmt')
-          .replace('{dir}', st.packDir || st.packBaseUrl || (LOCALE === 'en' ? 'Local Folder' : '本地文件夹'))
+          .replace('{dir}', st.packDir || st.packBaseUrl || (state.locale === 'en' ? 'Local Folder' : '本地文件夹'))
           .replace('{st}', String(st.counts?.students || assetMgr.getAllStudents().length))
           .replace('{fn}', String(st.counts?.furniture || assetMgr.getAllFurniture().length))
       : t('guideDescStarter'));
@@ -2291,12 +2331,31 @@ document.getElementById('pgm-btn-starter').onclick = () => {
 // ---------------------------------------------------------------------------
 // Parent Message Handler
 // ---------------------------------------------------------------------------
+let queuedFocusStudent = null;
+
+async function handleFocusStudentMessage(msg) {
+  if (!msg) return;
+  const m = assetMgr.resolveModelForMmtStudent({ id: msg.mmtStudentId, name: msg.studentName, nameCn: msg.studentName }, state.customBindings);
+  if (!m) return;
+  if (!state.students.has(m.modelId)) {
+    if (state.students.size >= state.rosterCap && state.activeRosterIds[0]) dismissStudent(state.activeRosterIds[0]);
+    await spawnStudent(m.modelId);
+    persistStateToParent();
+  }
+  state.selectedStudentId = m.modelId;
+  state.followStudentId = m.modelId;
+  const st = state.students.get(m.modelId);
+  if (st) st.showBubble('老师，我在咖啡厅等你哟~ ♪', 3.5);
+  renderAllUI();
+}
+
 async function handleParentInit(msg) {
   state.locale = msg.locale || 'zh-CN';
   state.theme = msg.theme === 'dark' ? 'dark' : 'light';
   state.isDesktop = !!(msg.packStatus && msg.packStatus.isDesktop);
   state.layoutMode = msg.layoutMode || 'cafe';
   state.myStudents = Array.isArray(msg.myStudents) ? msg.myStudents : [];
+  if (msg.focusStudent) queuedFocusStudent = msg.focusStudent;
 
   const saved = msg.savedState || {};
   if (saved.presets) state.presets = saved.presets;
@@ -2323,13 +2382,20 @@ async function handleParentInit(msg) {
     updateOverlays();
     document.getElementById('loading-screen').classList.add('hidden');
     state.initialized = true;
+    scheduleAnimate();
   } else {
     renderAllUI();
+  }
+  if (queuedFocusStudent) {
+    const targetFocus = queuedFocusStudent;
+    queuedFocusStudent = null;
+    await handleFocusStudentMessage(targetFocus);
   }
   renderOnboardingModal(false);
 }
 
-window.addEventListener('message', async (e) => {
+let parentMsgChain = Promise.resolve();
+window.addEventListener('message', (e) => {
   if (e.source !== window.parent) return;
   const expectedOrigin = (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '';
   if (expectedOrigin && e.origin !== expectedOrigin) return;
@@ -2337,16 +2403,9 @@ window.addEventListener('message', async (e) => {
   if (!msg || typeof msg !== 'object') return;
   if (msg.type === 'mmt-cafe:fs-file-response' || msg.type === 'mmt-cafe:fs-list-response') {
     handleFsFileResponse(msg);
-  } else if (msg.type === 'mmt-cafe:init') {
-    await handleParentInit(msg);
-  } else if (msg.type === 'mmt-cafe:pack-status') {
-    await assetMgr.syncPackStatus(msg.packStatus);
-    renderAllUI();
-    renderOnboardingModal(!!msg.keepModalOpen);
-    if (Array.isArray(msg.importedIds) && msg.importedIds.length) {
-      await handleNewlyImportedModels(msg.importedKind || 'student', msg.importedIds);
-    }
-  } else if (msg.type === 'mmt-cafe:voice-state') {
+    return;
+  }
+  if (msg.type === 'mmt-cafe:voice-state') {
     const nm = String(msg.studentName || '').replace(/\s+/g, '');
     for (const st of state.students.values()) {
       const m1 = String(st.meta.nameCn || st.displayName).replace(/\s+/g, '');
@@ -2355,7 +2414,9 @@ window.addEventListener('message', async (e) => {
         st.setExternalTalking(!!msg.speaking, msg.text || '');
       }
     }
-  } else if (msg.type === 'mmt-cafe:chat-bubble') {
+    return;
+  }
+  if (msg.type === 'mmt-cafe:chat-bubble') {
     const nm = String(msg.studentName || '').replace(/\s+/g, '');
     for (const st of state.students.values()) {
       const m1 = String(st.meta.nameCn || st.displayName).replace(/\s+/g, '');
@@ -2365,25 +2426,37 @@ window.addEventListener('message', async (e) => {
         break;
       }
     }
-  } else if (msg.type === 'mmt-cafe:set-theme') {
-    state.theme = msg.theme === 'dark' ? 'dark' : 'light';
-    document.documentElement.classList.toggle('cafe-dark', state.theme === 'dark');
-    buildRoomGeometry();
-  } else if (msg.type === 'mmt-cafe:focus-student') {
-    const m = assetMgr.resolveModelForMmtStudent({ id: msg.mmtStudentId, name: msg.studentName, nameCn: msg.studentName }, state.customBindings);
-    if (m) {
-      if (!state.students.has(m.modelId)) {
-        if (state.students.size >= state.rosterCap && state.activeRosterIds[0]) dismissStudent(state.activeRosterIds[0]);
-        await spawnStudent(m.modelId);
-        persistStateToParent();
-      }
-      state.selectedStudentId = m.modelId;
-      state.followStudentId = m.modelId;
-      const st = state.students.get(m.modelId);
-      if (st) st.showBubble('老师，我在咖啡厅等你哟~ ♪', 3.5);
-      renderAllUI();
-    }
+    return;
   }
+  parentMsgChain = parentMsgChain.then(async () => {
+    try {
+      if (msg.type === 'mmt-cafe:init') {
+        await handleParentInit(msg);
+      } else if (msg.type === 'mmt-cafe:pack-status') {
+        await assetMgr.syncPackStatus(msg.packStatus);
+        renderAllUI();
+        renderOnboardingModal(!!msg.keepModalOpen);
+        if (Array.isArray(msg.importedIds) && msg.importedIds.length) {
+          await handleNewlyImportedModels(msg.importedKind || 'student', msg.importedIds);
+        }
+      } else if (msg.type === 'mmt-cafe:set-theme') {
+        const nextTheme = msg.theme === 'dark' ? 'dark' : 'light';
+        if (nextTheme !== state.theme) {
+          state.theme = nextTheme;
+          document.documentElement.classList.toggle('cafe-dark', state.theme === 'dark');
+          buildRoomGeometry();
+        }
+      } else if (msg.type === 'mmt-cafe:focus-student') {
+        if (!state.initialized) {
+          queuedFocusStudent = msg;
+        } else {
+          await handleFocusStudentMessage(msg);
+        }
+      }
+    } catch (err) {
+      console.warn('[Cafe] Message handling error:', err);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -2391,56 +2464,100 @@ window.addEventListener('message', async (e) => {
 // ---------------------------------------------------------------------------
 const ACTIVE_FRAME_MS = 1000 / 60;
 const MODAL_FRAME_MS = 1000 / 30;
+const BLUR_FRAME_MS = 1000 / 20;
 const guideModalEl = document.getElementById('pack-guide-modal');
 const _followTargetVec = new THREE.Vector3();
 let lastTime = performance.now();
 let nextFrameDue = 0;
 let rafId = null;
+let throttleTimerId = null;
+let windowBlurred = false;
 
-function scheduleAnimate() {
-  if (rafId === null && !document.hidden) {
+function cancelScheduledLoop() {
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+  if (throttleTimerId !== null) {
+    clearTimeout(throttleTimerId);
+    throttleTimerId = null;
+  }
+}
+
+function scheduleAnimate(delayMs = 0) {
+  if (!state.initialized || document.hidden) return;
+  if (rafId !== null || throttleTimerId !== null) return;
+  if (delayMs > 4) {
+    throttleTimerId = setTimeout(() => {
+      throttleTimerId = null;
+      if (!document.hidden && state.initialized && rafId === null) {
+        rafId = requestAnimationFrame(animate);
+      }
+    }, Math.round(delayMs));
+  } else {
     rafId = requestAnimationFrame(animate);
   }
 }
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    if (rafId !== null) {
-      cancelAnimationFrame(rafId);
-      rafId = null;
-    }
+    cancelScheduledLoop();
   } else {
     lastTime = performance.now();
     nextFrameDue = 0;
     scheduleAnimate();
   }
 });
+window.addEventListener('blur', () => { windowBlurred = true; });
+window.addEventListener('focus', () => {
+  windowBlurred = false;
+  nextFrameDue = 0;
+  scheduleAnimate();
+});
 
 const cleanupCafePage = () => {
-  if (rafId !== null) {
-    cancelAnimationFrame(rafId);
-    rafId = null;
-  }
-  assetMgr.revokeAllLocalBlobs();
+  cancelScheduledLoop();
+  flushPersistStateToParent();
+  try {
+    for (const st of state.students.values()) {
+      if (st.mixer) { try { st.mixer.stopAllAction(); } catch {} }
+      scene.remove(st.container);
+      disposeObject3D(st.container);
+    }
+    state.students.clear();
+    for (const f of state.placedFurniture) disposePlacedFurniture(f);
+    state.placedFurniture = [];
+    if (state.ghostGroup) { disposeGhostGroup(state.ghostGroup); state.ghostGroup = null; }
+    disposeObject3D(roomGroup);
+    disposeObject3D(gridHelperGroup);
+    disposeObject3D(selectionRing);
+    disposeObject3D(dragFootprintMesh);
+    if (typeof assetMgr.disposeAll === 'function') assetMgr.disposeAll();
+    else assetMgr.revokeAllLocalBlobs();
+    controls.dispose();
+    renderer.dispose();
+    if (typeof renderer.forceContextLoss === 'function') renderer.forceContextLoss();
+  } catch {}
 };
 window.addEventListener('pagehide', cleanupCafePage);
 window.addEventListener('beforeunload', cleanupCafePage);
 
 function animate(now) {
   rafId = null;
-  if (document.hidden) {
+  if (document.hidden || !state.initialized) {
     lastTime = now;
     return;
   }
-  scheduleAnimate();
-  if (!state.initialized) {
-    lastTime = now;
+  const intervalMs = guideModalEl?.classList.contains('open')
+    ? MODAL_FRAME_MS
+    : (windowBlurred ? BLUR_FRAME_MS : ACTIVE_FRAME_MS);
+  if (nextFrameDue > 0 && now < nextFrameDue - 1.2) {
+    scheduleAnimate(nextFrameDue - now);
     return;
   }
-  const intervalMs = guideModalEl?.classList.contains('open') ? MODAL_FRAME_MS : ACTIVE_FRAME_MS;
-  if (now < nextFrameDue - 1.2) return;
-  nextFrameDue = Math.max(now, nextFrameDue + intervalMs);
-  if (nextFrameDue > now + intervalMs * 2) nextFrameDue = now + intervalMs;
+  nextFrameDue = (nextFrameDue === 0 || now > nextFrameDue + intervalMs)
+    ? (now + intervalMs)
+    : (nextFrameDue + intervalMs);
 
   const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
   lastTime = now;
@@ -2461,6 +2578,8 @@ function animate(now) {
   controls.update();
   renderer.render(scene, camera);
   updateOverlays();
+  const nextDelay = intervalMs > ACTIVE_FRAME_MS ? Math.max(0, nextFrameDue - performance.now() - 2) : 0;
+  scheduleAnimate(nextDelay);
 }
 
 window.__mmtCafeDebug = {
@@ -2554,8 +2673,6 @@ window.__mmtCafeDebug = {
     }),
   }),
 };
-
-scheduleAnimate();
 
 // Notify parent host we are mounted & ready; also self-init standalone if opened directly for testing
 postParent({ type: 'mmt-cafe:ready' });

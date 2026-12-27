@@ -616,10 +616,12 @@ document.addEventListener('error', function (e) {
 
     // 复用节点（如 #chat-header-avatar）切换了新 URL 时重置重试计数
     const prevActive = img.dataset.activeSrc || '';
+    const prevRetry = img.dataset.retryUrl || '';
     const prevProxy = img.dataset.proxyUrl || '';
-    if (prevActive && curSrc !== prevActive && cleanSrc !== prevActive && (!prevProxy || curSrc !== prevProxy)) {
+    if (prevActive && curSrc !== prevActive && cleanSrc !== prevActive && (!prevRetry || curSrc !== prevRetry) && (!prevProxy || curSrc !== prevProxy)) {
         img.dataset.retries = '0';
         delete img.dataset.origSrc;
+        delete img.dataset.retryUrl;
         delete img.dataset.normalizedOnce;
         delete img.dataset.proxyUrl;
         delete img.dataset.failedSrc;
@@ -647,8 +649,14 @@ document.addEventListener('error', function (e) {
         const nextRetry = retries + 1;
         const delayMs = retries === 0 ? 250 : 650;
         img.dataset.retries = String(nextRetry);
+        let retryUrl = origSrc;
+        if (/^https?:\/\//i.test(origSrc)) {
+            const sep = origSrc.includes('?') ? '&' : '?';
+            retryUrl = origSrc + sep + '_r=' + nextRetry;
+        }
         img.dataset.activeSrc = origSrc;
-        enqueueStaggeredRetry(img, origSrc, origSrc, isAvatar, delayMs);
+        img.dataset.retryUrl = retryUrl;
+        enqueueStaggeredRetry(img, origSrc, retryUrl, isAvatar, delayMs);
         return;
     }
 
@@ -1016,10 +1024,15 @@ function updateSettingsUI() {
     refreshAutoBackupDirUI();
 }
 
+let animTimeSaveTimer = null;
 function setAnimationTime(v) {
     settings.animationTime = clampAnimationTime(v);
-    saveSettings();
     updateSettingsUI();
+    if (animTimeSaveTimer) clearTimeout(animTimeSaveTimer);
+    animTimeSaveTimer = setTimeout(() => {
+        animTimeSaveTimer = null;
+        saveSettings();
+    }, 180);
 }
 
 // 学生设置里允许直接用键盘输入动画速度（失焦/回车时生效并夹到 700~2000）
@@ -1717,14 +1730,22 @@ async function loadLibrary() {
     }
 }
 
-function renderContactList() {
+let contactListDirty = false;
+function renderContactList(force) {
     const list = document.getElementById('contact-list');
     if (!libraryReady) return;
+    const chatPageEl = document.getElementById('chat-page');
+    if (!force && chatPageEl && chatPageEl.classList.contains('slide-in')) {
+        contactListDirty = true;
+        return;
+    }
+    contactListDirty = false;
 
     let entries = myStudents
         .map(entry => {
             const stu = libraryById[entry.studentId];
             if (!stu) return null;
+            const last = getLastMsg(entry.id, stu);
             return {
                 chatId: entry.id,
                 studentId: stu.id,
@@ -1734,7 +1755,9 @@ function renderContactList() {
                 introduction: stu.introduction,
                 skinName: stu.skinName,
                 unread: entry.unread || 0,
-                addedAt: entry.addedAt || 0
+                addedAt: entry.addedAt || 0,
+                last: last,
+                sortTime: (last && Number(last.time)) || entry.addedAt || 0
             };
         })
         .filter(Boolean);
@@ -1744,14 +1767,7 @@ function renderContactList() {
         entries = entries.filter(s => (s.displayName + ' ' + (s.skinName || '')).toLowerCase().includes(q));
     }
 
-    entries.sort((a, b) => {
-        const la = getLastMsg(a.chatId);
-        const lb = getLastMsg(b.chatId);
-        // 缺少/非法的 time 要回退到 addedAt，否则 tb - ta 得到 NaN，列表顺序会随机跳动
-        const ta = (la && Number(la.time)) || a.addedAt || 0;
-        const tb = (lb && Number(lb.time)) || b.addedAt || 0;
-        return tb - ta;
-    });
+    entries.sort((a, b) => b.sortTime - a.sortTime);
 
     if (entries.length === 0) {
         list.innerHTML = `
@@ -1766,7 +1782,7 @@ function renderContactList() {
     list.innerHTML = entries.map(s => {
         const name = s.displayName;
         const avatar = s.avatar || fallbackAvatar(name);
-        const last = getLastMsg(s.chatId);
+        const last = s.last;
         // 同一角色可以存在多个会话：列表不显示编号，用淡灰字展示创建 / 最后修改时间
         const createdTs = Number(s.addedAt) || 0;
         const modifiedTs = last && Number(last.time) ? Number(last.time) : createdTs;
@@ -1821,9 +1837,23 @@ function formatChatDate(ts) {
     return `${datePart} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+let searchDebounceTimer = null;
+let searchComposing = false;
+(function bindSearchComposition() {
+    const el = document.getElementById('search-input');
+    if (!el) return;
+    el.addEventListener('compositionstart', () => { searchComposing = true; });
+    el.addEventListener('compositionend', () => { searchComposing = false; onSearch(); });
+})();
+
 function onSearch() {
-    searchQuery = document.getElementById('search-input').value.trim();
-    renderContactList();
+    if (searchComposing) return;
+    if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = setTimeout(() => {
+        searchDebounceTimer = null;
+        searchQuery = document.getElementById('search-input').value.trim();
+        renderContactList(true);
+    }, 100);
 }
 
 (function bindListEvents() {
@@ -1955,7 +1985,31 @@ function openStudentPicker() {
     renderPickerList('');
 
     const input = document.getElementById('picker-search');
-    input.addEventListener('input', () => renderPickerList(input.value.trim()));
+    let pickerDebounce = null;
+    let pickerComposing = false;
+    input.addEventListener('compositionstart', () => { pickerComposing = true; });
+    input.addEventListener('compositionend', () => { pickerComposing = false; renderPickerList(input.value.trim()); });
+    input.addEventListener('input', () => {
+        if (pickerComposing) return;
+        if (pickerDebounce) clearTimeout(pickerDebounce);
+        pickerDebounce = setTimeout(() => {
+            pickerDebounce = null;
+            renderPickerList(input.value.trim());
+        }, 100);
+    });
+    const pickerListEl = document.getElementById('picker-list');
+    if (pickerListEl && !pickerListEl.dataset.clickBound) {
+        pickerListEl.dataset.clickBound = '1';
+        pickerListEl.addEventListener('click', (e) => {
+            const el = e.target.closest('.picker-item');
+            if (!el) return;
+            addStudentToMyList(Number(el.dataset.id));
+            el.classList.add('added');
+            const status = el.querySelector('.picker-status');
+            if (status) status.textContent = T('pickerReadd', null, '＋ 再添加一个');
+            renderContactList();
+        });
+    }
     setTimeout(() => {
         if (modalOverlay.classList.contains('active')) input.focus();
     }, 100);
@@ -1980,7 +2034,6 @@ function renderPickerList(query) {
         return;
     }
 
-    const addedTxt = T('pickerAdded', null, '已添加');
     const addTxt = T('pickerAdd', null, '＋ 添加');
     const readdTxt = T('pickerReadd', null, '＋ 再添加一个');
 
@@ -1997,17 +2050,6 @@ function renderPickerList(query) {
     }).join('') + (items.length > MAX
         ? `<div class="picker-empty">${escapeHtml(T('pickerMore', { n: items.length - MAX }, '还有 {n} 个形态未显示，请输入关键字搜索'))}</div>`
         : '');
-
-    box.querySelectorAll('.picker-item').forEach(el => {
-        el.addEventListener('click', () => {
-            // 每次点击都新建一个独立会话（重复角色也可多次添加）
-            addStudentToMyList(Number(el.dataset.id));
-            el.classList.add('added');
-            const status = el.querySelector('.picker-status');
-            if (status) status.textContent = readdTxt;
-            renderContactList();
-        });
-    });
 }
 
 /** 生成会话 id：时间戳 + 角色编号（同一毫秒重复时时间戳递增，保证唯一） */
@@ -2075,8 +2117,8 @@ function getReplyOptions(it) {
     return text ? [text] : [];
 }
 
-function storyButtonText() {
-    const stu = currentStudent();
+function storyButtonText(overrideStu) {
+    const stu = overrideStu || currentStudent();
     return T('storyDefaultBtn', { name: stu ? stu.displayName : '' }, '进入{name}的好感故事');
 }
 
@@ -2202,20 +2244,25 @@ function cloneBoxes(boxes) {
 }
 
 // 列表预览 / 排序
-function getLastMsg(studentId) {
+function getLastMsg(studentId, stu) {
     const arr = chats[studentId];
     if (!arr || !arr.length) return null;
     const box = arr[arr.length - 1];
-    return { role: box.role, text: boxText(box), time: box.time };
+    let resolvedStu = stu;
+    if (!resolvedStu) {
+        const ent = myStudents.find(s => String(s.id) === String(studentId));
+        if (ent) resolvedStu = libraryById[ent.studentId] || null;
+    }
+    return { role: box.role, text: boxText(box, resolvedStu), time: box.time };
 }
 
-function boxText(box) {
+function boxText(box, stu) {
     if (!box || !Array.isArray(box.items) || !box.items.length) return '';
     const it = box.items[box.items.length - 1];
     if (it.type === 'image') return T('imagePlaceholder', null, '[图片]');
     if (it.type === 'emoji') return T('emojiPlaceholder', null, '[表情]');
     if (it.type === 'reply') return getReplyOptions(it)[0] || T('replyTitle', null, '回复');
-    if (it.type === 'story') return storyButtonText();
+    if (it.type === 'story') return storyButtonText(stu);
     if (it.type === 'narration1' || it.type === 'narration2') return it.text || '';
     return it.text || '';
 }
@@ -2332,7 +2379,7 @@ function closeChat() {
     const input = document.getElementById('chat-input');
     if (input) { input.value = ''; input.style.height = 'auto'; }
     currentStudentId = null;
-    renderContactList();
+    renderContactList(true);
     try { window.dispatchEvent(new CustomEvent('mmt:chat-closed')); } catch {}
 }
 
@@ -2356,7 +2403,7 @@ function boxHtml(box) {
 
     const avatarHtml = isSensei ? '' :
         `<img class="box-avatar" src="${escapeHtml(avatar)}" data-fallback="${escapeHtml(avatarFallback)}"
-              referrerpolicy="no-referrer" alt="">`;
+              referrerpolicy="no-referrer" loading="lazy" decoding="async" alt="">`;
     const nameHtml = isSensei ? '' : `<div class="box-name">${escapeHtml(studentName)}</div>`;
 
     return `<div class="msg-box ${isSensei ? 'sensei' : 'student'}${hasCard ? ' card-box' : ''}" data-box-id="${escapeHtml(box.id)}">
@@ -2417,15 +2464,20 @@ function itemHtml(it) {
     return `<div class="msg-bubble">${escapeHtml(it.text)}</div>`;
 }
 
-function computeBoxSig(box, stu) {
+function buildBoxSigHeader(stu) {
     const studentName = stu ? stu.displayName : '';
     const avatar = stu ? (stu.avatar || fallbackAvatar(stu.displayName)) : fallbackAvatar('?');
     const avatarFallback = stu ? fallbackAvatar(stu.displayName) : fallbackAvatar('?');
     const replyTitle = T('replyTitle', null, '回复');
     const storyTitle = T('storyTitle', null, '好感故事');
-    const storyBtn = storyButtonText();
+    const storyBtn = storyButtonText(stu);
+    return `${studentName}\x1f${avatar}\x1f${avatarFallback}\x1f${replyTitle}\x1f${storyTitle}\x1f${storyBtn}`;
+}
+
+function computeBoxSig(box, stu, cachedHeader) {
+    const hdr = cachedHeader != null ? cachedHeader : buildBoxSigHeader(stu);
     const items = box.items || [];
-    let out = `${box.id}\x1f${box.role}\x1f${studentName}\x1f${avatar}\x1f${avatarFallback}\x1f${replyTitle}\x1f${storyTitle}\x1f${storyBtn}`;
+    let out = `${box.id}\x1f${box.role}\x1f${hdr}`;
     for (let i = 0; i < items.length; i++) {
         const it = items[i];
         const opts = it.type === 'reply' ? getReplyOptions(it).join('\x1d') : '';
@@ -2477,14 +2529,17 @@ function renderChatFull() {
         return;
     }
 
+    container.classList.add('mmt-full-render');
     container.innerHTML = boxes.map(boxHtml).join('');
     container.__mmtChatId = chatKeyStr;
+    const sigHdr = buildBoxSigHeader(stu);
     const children = container.children;
     const changedBoxes = [];
     for (let i = 0; i < boxes.length && i < children.length; i++) {
-        children[i].__mmtBoxSig = computeBoxSig(boxes[i], stu);
+        children[i].__mmtBoxSig = computeBoxSig(boxes[i], stu, sigHdr);
         changedBoxes.push(children[i]);
     }
+    requestAnimationFrame(() => container.classList.remove('mmt-full-render'));
     bindImageAutoScroll(container);
     scrollChatToBottom(container);
     emitChatRendered({ chatId: currentStudentId, mode: 'full', empty: false, changedBoxes });
@@ -2506,11 +2561,18 @@ function renderChat() {
     }
 
     try {
+        container.classList.remove('mmt-full-render');
         const kids = [];
+        let preservedTyping = null;
         for (let c = container.firstElementChild; c; ) {
             const next = c.nextElementSibling;
-            if (!c.dataset || !c.dataset.boxId) c.remove();
-            else kids.push(c);
+            if (c.classList && c.classList.contains('mmt-typing-row')) {
+                preservedTyping = c;
+            } else if (!c.dataset || !c.dataset.boxId) {
+                c.remove();
+            } else {
+                kids.push(c);
+            }
             c = next;
         }
         if (kids.length === 0) {
@@ -2519,22 +2581,27 @@ function renderChat() {
         }
 
         const n = boxes.length;
-        const sigs = new Array(n);
-        for (let i = 0; i < n; i++) sigs[i] = computeBoxSig(boxes[i], stu);
-
-        let start = 0;
+        const sigHdr = buildBoxSigHeader(stu);
         const curLen = kids.length;
         const minLen = curLen < n ? curLen : n;
-        while (
-            start < minLen &&
-            kids[start].dataset.boxId === String(boxes[start].id) &&
-            kids[start].__mmtBoxSig === sigs[start]
-        ) {
+
+        let start = 0;
+        let firstChangedSig = null;
+        while (start < minLen) {
+            if (kids[start].dataset.boxId !== String(boxes[start].id)) break;
+            const s = computeBoxSig(boxes[start], stu, sigHdr);
+            if (kids[start].__mmtBoxSig !== s) {
+                firstChangedSig = s;
+                break;
+            }
             start++;
         }
 
         // 快速路径 1：完全无变化
         if (start === curLen && start === n) {
+            if (preservedTyping && container.lastElementChild !== preservedTyping) {
+                container.appendChild(preservedTyping);
+            }
             scrollChatToBottom(container);
             return;
         }
@@ -2543,18 +2610,26 @@ function renderChat() {
         if (start === curLen && n > curLen) {
             const tmp = document.createElement('div');
             let html = '';
-            for (let i = start; i < n; i++) html += boxHtml(boxes[i]);
+            const tailSigs = new Array(n - start);
+            for (let i = start; i < n; i++) {
+                html += boxHtml(boxes[i]);
+                tailSigs[i - start] = computeBoxSig(boxes[i], stu, sigHdr);
+            }
             tmp.innerHTML = html;
             const frag = document.createDocumentFragment();
             const changedBoxes = [];
-            let idx = start;
+            let idx = 0;
             while (tmp.firstElementChild) {
                 const el = tmp.firstElementChild;
-                el.__mmtBoxSig = sigs[idx++];
+                el.__mmtBoxSig = tailSigs[idx++];
                 changedBoxes.push(el);
                 frag.appendChild(el);
             }
-            container.appendChild(frag);
+            if (preservedTyping && preservedTyping.parentNode === container) {
+                container.insertBefore(frag, preservedTyping);
+            } else {
+                container.appendChild(frag);
+            }
             bindImageAutoScrollForNodes(container, changedBoxes);
             scrollChatToBottom(container);
             emitChatRendered({ chatId: currentStudentId, mode: 'incremental', empty: false, changedBoxes });
@@ -2564,8 +2639,8 @@ function renderChat() {
         // 通用键控对账路径：编辑、追加到末尾已有盒子、上移/下移、拆分、合并、删除
         const existingById = new Map();
         const staleTail = [];
-        for (let i = start; i < container.children.length; i++) {
-            const child = container.children[i];
+        for (let i = start; i < kids.length; i++) {
+            const child = kids[i];
             const bid = child.dataset && child.dataset.boxId;
             if (bid && !existingById.has(bid)) existingById.set(bid, child);
             else staleTail.push(child);
@@ -2576,7 +2651,7 @@ function renderChat() {
         const changedBoxes = [];
         for (let i = start; i < n; i++) {
             const bid = String(boxes[i].id);
-            const sig = sigs[i];
+            const sig = (i === start && firstChangedSig != null) ? firstChangedSig : computeBoxSig(boxes[i], stu, sigHdr);
             const hit = existingById.get(bid);
             let el;
             if (hit && hit.__mmtBoxSig === sig) {
@@ -2592,12 +2667,23 @@ function renderChat() {
                 el.__mmtBoxSig = sig;
                 changedBoxes.push(el);
             }
-            const ref = container.children[i] || null;
+            const ref = container.children[i] || preservedTyping || null;
             if (ref !== el) container.insertBefore(el, ref);
         }
 
         for (const leftover of existingById.values()) leftover.remove();
-        while (container.children.length > n) container.lastElementChild.remove();
+        const targetCount = n + (preservedTyping && preservedTyping.parentNode === container ? 1 : 0);
+        while (container.children.length > targetCount) {
+            const lastEl = container.lastElementChild;
+            if (lastEl === preservedTyping && container.children.length > 1) {
+                lastEl.previousElementSibling.remove();
+            } else {
+                lastEl.remove();
+            }
+        }
+        if (preservedTyping && container.lastElementChild !== preservedTyping) {
+            container.appendChild(preservedTyping);
+        }
 
         if (changedBoxes.length) bindImageAutoScrollForNodes(container, changedBoxes);
         scrollChatToBottom(container);
@@ -3012,7 +3098,8 @@ function openReplyEditor(boxId, itemId) {
     ]);
 
     const body = document.getElementById('modal-body');
-    body.addEventListener('click', e => {
+    const editorHost = body.querySelector('.form-field') || body;
+    editorHost.addEventListener('click', e => {
         const remove = e.target.closest('[data-remove-option]');
         if (remove) {
             const current = Array.from(body.querySelectorAll('.reply-option-input')).map(el => el.value);
@@ -3814,15 +3901,33 @@ function takeScreenshot() {
     }).then(res => {
         const canvas = res && res.canvas ? res.canvas : res;
         if (!canvas || typeof canvas.toDataURL !== 'function') throw new Error('截图模块返回格式错误');
-        const dataUrl = canvas.toDataURL('image/png');
-        const html = `<div class="screenshot-wrap"><img id="screenshot-preview-img" src="${dataUrl}" alt=""></div>`;
-        showModal(T('screenshotTitle', null, '聊天截图'), html, [
-            {
-                text: T('screenshotSave', null, '保存图片'), class: 'confirm',
-                onClick: () => { downloadDataUrl(dataUrl, screenshotFilename()); closeModal(); }
-            },
-            { text: T('closeBtn', null, '关闭'), class: 'cancel', onClick: closeModal }
-        ]);
+        const showPreview = (previewSrc, blobObj) => {
+            const html = `<div class="screenshot-wrap"><img id="screenshot-preview-img" src="${previewSrc}" alt=""></div>`;
+            showModal(T('screenshotTitle', null, '聊天截图'), html, [
+                {
+                    text: T('screenshotSave', null, '保存图片'), class: 'confirm',
+                    onClick: () => {
+                        if (blobObj) downloadBlob(blobObj, screenshotFilename());
+                        else downloadDataUrl(previewSrc, screenshotFilename());
+                        closeModal();
+                    }
+                },
+                { text: T('closeBtn', null, '关闭'), class: 'cancel', onClick: closeModal }
+            ]);
+        };
+        if (typeof canvas.toBlob === 'function') {
+            canvas.toBlob(blob => {
+                if (!blob) {
+                    showPreview(canvas.toDataURL('image/png'), null);
+                    return;
+                }
+                const objUrl = URL.createObjectURL(blob);
+                activeModalObjectUrls.push(objUrl);
+                showPreview(objUrl, blob);
+            }, 'image/png');
+        } else {
+            showPreview(canvas.toDataURL('image/png'), null);
+        }
     }).catch(err => {
         console.error('截图失败：', err);
         showModal(T('screenshotFailTitle', null, '截图失败'),
@@ -3895,17 +4000,18 @@ function downloadDataUrl(dataUrl, filename) {
 }
 
 let appBootComplete = false;
+let dataRevision = 0;
 let lastAutoBackupSignature = '';
 let autoBackupTimer = null;
 let autoBackupInFlight = false;
 let autoBackupQueued = false;
 
+function bumpDataRevision() {
+    dataRevision += 1;
+}
+
 function computeAutoBackupSignature() {
-    try {
-        return JSON.stringify({ myStudents, customStudents, chats });
-    } catch {
-        return String(Date.now());
-    }
+    return 'rev:' + dataRevision;
 }
 
 function scheduleAutoBackup() {
@@ -4117,15 +4223,17 @@ function initPullRefresh() {
             return;
         }
         refreshing = true;
+        indicator.classList.add('refreshing');
         indicator.style.transform = 'translateY(0)';
         setText(T('refreshing', null, '刷新中…'));
         const started = Date.now();
         Promise.resolve(loadLibrary()).then(() => {
-            renderContactList();
+            renderContactList(true);
             const wait = Math.max(0, 500 - (Date.now() - started));
             setTimeout(() => {
                 refreshing = false;
                 pull = 0;
+                indicator.classList.remove('refreshing');
                 indicator.style.transform = '';
                 setText(T('refreshDone', null, '刷新完成'));
                 showToast(T('refreshDone', null, '刷新完成'));
@@ -4133,6 +4241,7 @@ function initPullRefresh() {
         }).catch(() => {
             refreshing = false;
             pull = 0;
+            indicator.classList.remove('refreshing');
             indicator.style.transform = '';
         });
     };
@@ -4221,8 +4330,10 @@ function chatsKey() { return CONFIG.storage.chatsKey || 'momotalk_chats_v8'; }
 function legacyChatsKey() { return CONFIG.storage.legacyChatsKey || 'momotalk_chats_v7'; }
 
 function saveMyStudents() {
+    bumpDataRevision();
     try { localStorage.setItem(myKey(), JSON.stringify(myStudents)); }
     catch (e) { console.error('保存我的学生失败：', e); }
+    try { window.dispatchEvent(new CustomEvent('mmt:contacts-updated')); } catch {}
 }
 
 let quotaWarned = false;
@@ -4260,6 +4371,7 @@ function flushSaveChats(force) {
 }
 
 function saveChats(immediate) {
+    bumpDataRevision();
     saveChatsDirty = true;
     // 首条变更立即同步落盘（防止刚发完消息进程被强杀丢消息），300ms 内连续高频写合并尾随落盘
     if (immediate === true || (performance.now() - lastSaveChatsFlushTs > 350)) {
@@ -4485,6 +4597,14 @@ const modalTitle = document.getElementById('modal-title');
 const modalBody = document.getElementById('modal-body');
 const modalActions = document.getElementById('modal-actions');
 
+const activeModalObjectUrls = [];
+function revokeModalObjectUrls() {
+    while (activeModalObjectUrls.length) {
+        const u = activeModalObjectUrls.pop();
+        try { URL.revokeObjectURL(u); } catch {}
+    }
+}
+
 function showModal(title, bodyHtml, actions) {
     modalTitle.textContent = title;
     modalBody.innerHTML = bodyHtml;
@@ -4501,6 +4621,7 @@ function showModal(title, bodyHtml, actions) {
 
 function closeModal() {
     modalOverlay.classList.remove('active');
+    revokeModalObjectUrls();
 }
 
 modalOverlay.addEventListener('click', e => {
