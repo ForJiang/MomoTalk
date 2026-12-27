@@ -91,21 +91,21 @@
           }
         }
         try { localStorage.setItem(LAST_ASSET_BASE_KEY, cur); } catch {}
-      }
-      if (typeof chats !== 'undefined' && chats && typeof chats === 'object') {
-        Object.values(chats).forEach((arr) => {
-          if (!Array.isArray(arr)) return;
-          arr.forEach((b) => {
-            if (!b || !Array.isArray(b.items)) return;
-            b.items.forEach((it) => {
-              ['src', 'text'].forEach((f) => {
-                if (typeof it[f] === 'string' && it[f].indexOf('127.0.0.1:') !== -1) {
-                  it[f] = it[f].replace(re, cur + '$1');
-                }
+        if (typeof chats !== 'undefined' && chats && typeof chats === 'object') {
+          Object.values(chats).forEach((arr) => {
+            if (!Array.isArray(arr)) return;
+            arr.forEach((b) => {
+              if (!b || !Array.isArray(b.items)) return;
+              b.items.forEach((it) => {
+                ['src', 'text'].forEach((f) => {
+                  if (typeof it[f] === 'string' && it[f].indexOf('127.0.0.1:') !== -1) {
+                    it[f] = it[f].replace(re, cur + '$1');
+                  }
+                });
               });
             });
           });
-        });
+        }
       }
     } catch {}
   }
@@ -478,11 +478,8 @@
       const fi = document.createElement('input');
       fi.type = 'file';
       fi.accept = 'image/*';
-      fi.style.display = 'none';
-      document.body.appendChild(fi);
       fi.onchange = () => {
         const file = fi.files && fi.files[0];
-        fi.remove();
         if (!file || !file.type.startsWith('image/')) return;
         const reader = new FileReader();
         reader.onload = async () => {
@@ -708,8 +705,14 @@
     const DL = DEMO_LABELS[window.__MMT_LOCALE] || DEMO_LABELS['zh-CN'];
     try {
       if (on) {
-        if (window.mmtAi) { window.mmtAi._demoAiPrev = window.mmtAi.settings.enabled; window.mmtAi.settings.enabled = false; }
-        if (window.mmtVoice) { window.mmtVoice._demoAutoPrev = window.mmtVoice.settings.auto; window.mmtVoice.settings.auto = false; }
+        if (window.mmtAi) {
+          if (window.mmtAi._demoAiPrev === undefined) window.mmtAi._demoAiPrev = window.mmtAi.settings.enabled;
+          window.mmtAi.settings.enabled = false;
+        }
+        if (window.mmtVoice) {
+          if (window.mmtVoice._demoAutoPrev === undefined) window.mmtVoice._demoAutoPrev = window.mmtVoice.settings.auto;
+          window.mmtVoice.settings.auto = false;
+        }
         // 后台添加示例学生(不打开选择器、不切页面);已有则复用(全语言匹配简体名)
         const sid = demoStudentId();
         if (!sid) throw new Error('demo student not in library');
@@ -743,8 +746,14 @@
         if (rs) rs.style.removeProperty('display');
         if (!silent) toast(DL.onToast, true);
       } else {
-        if (window.mmtAi) window.mmtAi.settings.enabled = window.mmtAi._demoAiPrev !== undefined ? window.mmtAi._demoAiPrev : true;
-        if (window.mmtVoice) window.mmtVoice.settings.auto = window.mmtVoice._demoAutoPrev !== undefined ? window.mmtVoice._demoAutoPrev : false;
+        if (window.mmtAi) {
+          window.mmtAi.settings.enabled = window.mmtAi._demoAiPrev !== undefined ? window.mmtAi._demoAiPrev : true;
+          delete window.mmtAi._demoAiPrev;
+        }
+        if (window.mmtVoice) {
+          window.mmtVoice.settings.auto = window.mmtVoice._demoAutoPrev !== undefined ? window.mmtVoice._demoAutoPrev : false;
+          delete window.mmtVoice._demoAutoPrev;
+        }
         const rs = document.getElementById('role-switch');
         if (rs) rs.style.setProperty('display', 'none');
         if (!silent) toast(DL.offToast, true);
@@ -831,6 +840,8 @@
         const rs = document.getElementById('role-switch');
         if (rs) rs.style.removeProperty('display');
       }
+      const myavHide = document.getElementById('opt-myavhide-toggle');
+      if (myavHide) myavHide.checked = myAvatarShow();
     } catch {}
     const tick = () => {
       const tiles = document.getElementById('more-tiles');

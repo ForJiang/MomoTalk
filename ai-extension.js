@@ -93,7 +93,7 @@
       }));
     } catch {}
   };
-  (async () => {
+  const keyReady = (async () => {
     try {
       if (window.mmtSafe && window.mmtSafe.loadKey) {
         const storedKey = await window.mmtSafe.loadKey();
@@ -489,10 +489,12 @@
   }
 
   async function chatCompletionRich(messages, temperature, overrides) {
+    await keyReady;
     const ov = overrides && typeof overrides === 'object' ? overrides : {};
     const base = normalizeBaseUrl(ov.baseUrl || S.baseUrl);
     const activeModel = String(ov.model || S.model || '').trim();
     const activeKey = ov.apiKey !== undefined ? String(ov.apiKey || '') : S.apiKey;
+    const disableThinking = !!ov.disableThinking;
     const tempNum = Number(temperature);
     const safeTemp = Number.isFinite(tempNum) ? tempNum : 0.8;
 
@@ -522,7 +524,7 @@
     const isGoogle = isGoogleOpenAiApi(base);
 
     // Ollama 思考型模型（Gemma 4 / Qwen3 / DeepSeek-R1 / QwQ 等）优先走原生 /api/chat + think:true，确保完整拿到 message.thinking
-    if (isOllama && isThinkingCapableModel(activeModel) && !/\/chat\/completions$/i.test(String(ov.baseUrl || ''))) {
+    if (!disableThinking && isOllama && isThinkingCapableModel(activeModel) && !/\/chat\/completions$/i.test(String(ov.baseUrl || ''))) {
       try {
         let origin = 'http://127.0.0.1:11434';
         try { origin = new URL(base).origin; } catch {}
@@ -541,17 +543,24 @@
             options: { temperature: safeTemp, num_ctx: 8192 },
           }),
         });
+        if (nativeRes && nativeRes.status === 0) {
+          throw new Error(nativeRes.error || a('ollamaOffline', '无法连接本机 Ollama（127.0.0.1:11434），请先安装并启动 Ollama（详见「更多 → 教程」）'));
+        }
         if (nativeRes && nativeRes.status >= 200 && nativeRes.status < 300 && nativeRes.text) {
           const nd = JSON.parse(nativeRes.text);
           const parsedNative = extractThinkingAndText(nd);
           if (parsedNative.text) return parsedNative;
         }
-      } catch {}
+      } catch (nativeErr) {
+        if (nativeErr && /timeout|Ollama|127\.0\.0\.1/i.test(String(nativeErr.message || nativeErr))) {
+          throw nativeErr;
+        }
+      }
     }
 
     let lastErr = null;
     let localRetried = false;
-    let extraThinkDisabled = false;
+    let extraThinkDisabled = disableThinking;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         if (attempt > 0 && !localRetried && !extraThinkDisabled) await new Promise((r) => setTimeout(r, 800));
@@ -627,12 +636,16 @@
     throw lastErr;
   }
 
-  async function chatCompletion(messages, temperature) {
-    const res = await chatCompletionRich(messages, temperature);
+  async function chatCompletion(messages, temperature, overrides) {
+    const res = await chatCompletionRich(messages, temperature, overrides);
     return res.text;
   }
 
+  let listModelsInFlight = null;
   async function listModels() {
+    await keyReady;
+    if (listModelsInFlight) return listModelsInFlight;
+    listModelsInFlight = (async () => {
     const base = normalizeBaseUrl(S.baseUrl);
     if (isLocalDeviceEndpoint(base)) {
       const localAI = typeof window !== 'undefined' ? window.mmtLocalAI : null;
@@ -671,6 +684,9 @@
       throw new Error('HTTP ' + tr.status);
     }
     throw primaryErr || new Error('listModels failed');
+    })();
+    try { return await listModelsInFlight; }
+    finally { listModelsInFlight = null; }
   }
 
   // ── 上下文与回复写入 ─────────────────────────────────────
@@ -750,6 +766,7 @@
 
   // 视觉识别：禁止硬编码端点，自动适配 data URL 实时帧 / Ollama 原生端点 / OpenAI 兼容多模态端点
   async function describeImage(imageUrl, customPrompt) {
+    await keyReady;
     let mime = 'image/jpeg';
     let b64 = '';
     const dataMatch = /^data:(image\/(?:png|jpeg|jpg|gif|webp));base64,(.+)$/i.exec(String(imageUrl || '').trim());
@@ -790,12 +807,23 @@
           }],
           stream: false,
         };
+    // 安全隔离：仅当视觉端点与主聊天 API 同源时才附带主 API Key，防止将云端密钥泄露至本地或第三方视觉主机
+    let attachKey = false;
+    if (S.apiKey) {
+      if (!S.visBaseUrl || !String(S.visBaseUrl).trim()) {
+        attachKey = true;
+      } else {
+        try {
+          attachKey = new URL(visBase).origin === new URL(normalizeBaseUrl(S.baseUrl || DEFAULTS.baseUrl)).origin;
+        } catch {}
+      }
+    }
     const r = await window.mmtVoiceBridge.request(targetUrl, {
       method: 'POST',
       timeoutMs: useOllamaNative ? 300000 : 90000,
       headers: {
         'Content-Type': 'application/json',
-        ...(S.apiKey ? { Authorization: 'Bearer ' + S.apiKey } : {}),
+        ...(attachKey ? { Authorization: 'Bearer ' + S.apiKey } : {}),
       },
       body: JSON.stringify(payload),
     });
@@ -927,13 +955,56 @@
     typingEl = null;
   }
 
-  function syncActiveTypingIndicator() {
+  const chatEpochs = new Map();
+  function getChatEpoch(cid) { return chatEpochs.get(String(cid)) || 0; }
+  function bumpChatEpoch(cid) {
+    const k = String(cid);
+    chatEpochs.set(k, (chatEpochs.get(k) || 0) + 1);
+  }
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('mmt:chat-cleared', (e) => {
+      const cid = e && e.detail && e.detail.chatId;
+      if (cid != null) bumpChatEpoch(cid);
+    });
+  }
+  function isChatStillPresent(cid) {
     try {
-      const cur = window.__mmtChatState && window.__mmtChatState();
-      if (!cur || cur.id == null) { removeTyping(); return; }
-      const cid = String(cur.id);
+      if (typeof window.__mmtStudentList === 'function') {
+        const list = window.__mmtStudentList();
+        if (Array.isArray(list) && list.length > 0) {
+          return list.some((s) => s && String(s.id) === String(cid));
+        }
+      }
+    } catch {}
+    return true;
+  }
+
+  function finishChatRequest(cid, targetChatId, reqToken) {
+    const rec = activeChatReqs.get(cid);
+    if (rec && rec.token === reqToken) activeChatReqs.delete(cid);
+    syncActiveTypingIndicator();
+    if (pendingChatReqs.has(cid)) {
+      pendingChatReqs.delete(cid);
+      try {
+        const stNow = window.__mmtChatState && window.__mmtChatState(targetChatId);
+        const lastNow = stNow && stNow.history[stNow.history.length - 1];
+        if (S.enabled && localStorage.getItem('mmt_demo_mode_v1') !== '1' && stNow && stNow.id != null && lastNow && lastNow.role === 'sensei') {
+          setTimeout(() => generate(targetChatId), 200);
+        }
+      } catch {}
+    }
+  }
+
+  function syncActiveTypingIndicator(ev) {
+    try {
+      const hasDetail = Boolean(ev && ev.detail && Object.prototype.hasOwnProperty.call(ev.detail, 'chatId'));
+      const activeId = hasDetail
+        ? ev.detail.chatId
+        : (window.__mmtChatState && window.__mmtChatState()?.id);
+      if (activeId == null) { removeTyping(); return; }
+      const cid = String(activeId);
       if (activeChatReqs.has(cid)) showTyping(cid);
-      else removeTyping(cid);
+      else removeTyping();
     } catch {}
   }
 
@@ -952,28 +1023,36 @@
     if (summarizing || id == null) return;
     summarizing = true;
     try {
-      const st = window.__mmtChatState && window.__mmtChatState();
+      const st = window.__mmtChatState && window.__mmtChatState(id);
       if (!st || String(st.id) !== String(id)) return;
       const memories = loadMemories();
       const rec = memories[String(id)] || { summary: '', upto: 0 };
       const olderEnd = Math.max(0, st.count - 24); // 最近 24 条之外的更早部分
+      if (olderEnd < rec.upto) {
+        rec.upto = olderEnd;
+        memories[String(id)] = rec;
+        try { localStorage.setItem(MEM_KEY, JSON.stringify(memories)); } catch {}
+        return;
+      }
       if (olderEnd - rec.upto < 20) return;        // 新增不足 20 条，不总结
-      const older = st.older(rec.upto, olderEnd);
+      const batchEnd = Math.min(olderEnd, rec.upto + 40);
+      const older = st.older(rec.upto, batchEnd);
       if (!older.length) return;
-      const transcript = older
+      let transcript = older
         .filter((m) => m.text)
         .map((m) => (m.role === 'sensei' ? '老师：' : '学生：') + m.text)
         .join('\n');
+      if (transcript.length > 6000) transcript = transcript.slice(-6000);
       if (transcript.length < 30) return;
       const prevSection = rec.summary ? `【已有长期记忆】\n${rec.summary}\n\n` : '';
       const summary = await chatCompletion([
         { role: 'user', content: `以下是学生「${name || '学生'}」与老师的较早对话记录。${prevSection ? '请将已有长期记忆与新增对话合并精简，' : ''}请用不超过 200 字总结需要长期记住的信息（彼此的称呼、身份与事实、约定过的事、重要喜好与情绪基调），直接输出摘要本身，不要评论：\n\n${prevSection}【新增较早对话】\n${transcript}` },
-      ], 0.3);
+      ], 0.3, { disableThinking: true });
       const memories2 = loadMemories();
       const merged = rec.summary ? summary.slice(0, MAX_MEM_CHARS) : summary.slice(0, 500);
       memories2[String(id)] = {
         summary: merged,
-        upto: olderEnd,
+        upto: batchEnd,
       };
       try { localStorage.setItem(MEM_KEY, JSON.stringify(memories2)); } catch {}
     } catch {} // 摘要失败静默，不影响正常回信
@@ -993,6 +1072,7 @@
     }
     if (!S.baseUrl || !S.model) { toast(a('fail', 'AI 回复失败：') + 'API URL / model', false); return; }
     const reqToken = ++reqSeq;
+    const startEpoch = getChatEpoch(cid);
     activeChatReqs.set(cid, { token: reqToken, chatId: targetChatId, startedAt: Date.now() });
     showTyping(cid);
     try {
@@ -1018,6 +1098,7 @@
         try {
           const card = await window.mmtAgentUI.maybeHandleInChatTool(latestBeforeCall, last0.text);
           if (card && card.summary) {
+            if (getChatEpoch(cid) !== startEpoch || !isChatStillPresent(cid)) return;
             const curOpenA = window.__mmtChatState && window.__mmtChatState();
             const isStillOpenA = Boolean(curOpenA && curOpenA.id != null && String(curOpenA.id) === cid);
             if (isStillOpenA) removeTyping(cid);
@@ -1041,6 +1122,8 @@
       const cardOvGen = resolveCardOverrides(latestBeforeCall);
       const effectiveTemp = (cardOvGen && cardOvGen.temperature != null) ? cardOvGen.temperature : S.temperature;
       const reply = await chatCompletionRich(msgs, effectiveTemp);
+
+      if (getChatEpoch(cid) !== startEpoch || !isChatStillPresent(cid)) return;
 
       const curOpen = window.__mmtChatState && window.__mmtChatState();
       const isStillOpen = Boolean(curOpen && curOpen.id != null && String(curOpen.id) === cid);
@@ -1073,14 +1156,20 @@
 
       const targetState = window.__mmtChatState && window.__mmtChatState(targetChatId);
       if (targetState && targetState.id != null) {
+        const batch = [];
         let thoughtAttached = false;
         if (clean) {
-          targetState.pushStudent(clean, targetChatId, thinkingText ? { thinking: thinkingText } : undefined);
+          batch.push({ text: clean, meta: thinkingText ? { thinking: thinkingText } : undefined });
           thoughtAttached = true;
         }
         for (const u of imgUrls.slice(0, 3)) {
-          targetState.pushStudent(u, targetChatId, (!thoughtAttached && thinkingText) ? { thinking: thinkingText } : undefined);
+          batch.push({ text: u, meta: (!thoughtAttached && thinkingText) ? { thinking: thinkingText } : undefined });
           thoughtAttached = true;
+        }
+        if (typeof targetState.pushStudentItems === 'function') {
+          targetState.pushStudentItems(batch, targetChatId);
+        } else {
+          for (const it of batch) targetState.pushStudent(it.text, targetChatId, it.meta);
         }
         if (typeof window.flushSaveChats === 'function') {
           try { window.flushSaveChats(true); } catch {}
@@ -1108,19 +1197,7 @@
       if (curOpen && curOpen.id != null && String(curOpen.id) === cid) removeTyping(cid);
       toast(a('fail', 'AI 回复失败：') + (e.message || e), false);
     } finally {
-      const rec = activeChatReqs.get(cid);
-      if (rec && rec.token === reqToken) activeChatReqs.delete(cid);
-      syncActiveTypingIndicator();
-      if (pendingChatReqs.has(cid)) {
-        pendingChatReqs.delete(cid);
-        try {
-          const stNow = window.__mmtChatState && window.__mmtChatState(targetChatId);
-          const lastNow = stNow && stNow.history[stNow.history.length - 1];
-          if (S.enabled && localStorage.getItem('mmt_demo_mode_v1') !== '1' && stNow && stNow.id != null && lastNow && lastNow.role === 'sensei') {
-            setTimeout(() => generate(targetChatId), 200);
-          }
-        } catch {}
-      }
+      finishChatRequest(cid, targetChatId, reqToken);
     }
   }
 
@@ -1241,6 +1318,7 @@
     const cidKey = String(targetChatId);
     if (activeChatReqs.has(cidKey)) return false;
     const reqToken = ++reqSeq;
+    const startEpoch = getChatEpoch(cidKey);
     activeChatReqs.set(cidKey, { token: reqToken, chatId: targetChatId, startedAt: Date.now() });
 
     const activeState0 = window.__mmtChatState && window.__mmtChatState();
@@ -1253,6 +1331,7 @@
       const cardOvRand = resolveCardOverrides(targetState);
       const baseRandTemp = (cardOvRand && cardOvRand.temperature != null) ? cardOvRand.temperature : (Number(S.temperature) || 0.85);
       const reply = await chatCompletionRich(msgs, Math.min(1.1, Math.max(0.65, baseRandTemp)));
+      if (getChatEpoch(cidKey) !== startEpoch || !isChatStillPresent(cidKey)) return false;
       const activeState1 = window.__mmtChatState && window.__mmtChatState();
       const isCurrentOpen = Boolean(activeState1 && String(activeState1.id) === cidKey);
       if (isCurrentOpen) removeTyping(cidKey);
@@ -1278,15 +1357,24 @@
       clean = clean.replace(/\n{3,}/g, '\n\n').replace(/[\[(]{1,2}\s*$/, '').trim();
       if (!clean && !imgUrls.length) return false;
 
-      const lines = clean
-        ? clean.split(/\n+/).map((l) => l.trim()).filter(Boolean).slice(0, 3)
+      const rawLines = clean
+        ? clean.split(/\n+/).map((l) => l.trim()).filter(Boolean)
         : [];
+      const lines = rawLines.length > 3
+        ? [rawLines[0], rawLines[1], rawLines.slice(2).join('\n')]
+        : rawLines;
       const latestState = (window.__mmtChatState && window.__mmtChatState(targetChatId)) || targetState;
+      const batch = [];
       for (let idx = 0; idx < lines.length; idx++) {
-        latestState.pushStudent(lines[idx], targetChatId, (idx === 0 && thinkingText) ? { thinking: thinkingText } : undefined);
+        batch.push({ text: lines[idx], meta: (idx === 0 && thinkingText) ? { thinking: thinkingText } : undefined });
       }
       for (let idx = 0; idx < imgUrls.slice(0, 2).length; idx++) {
-        latestState.pushStudent(imgUrls[idx], targetChatId, (!lines.length && idx === 0 && thinkingText) ? { thinking: thinkingText } : undefined);
+        batch.push({ text: imgUrls[idx], meta: (!lines.length && idx === 0 && thinkingText) ? { thinking: thinkingText } : undefined });
+      }
+      if (typeof latestState.pushStudentItems === 'function') {
+        latestState.pushStudentItems(batch, targetChatId);
+      } else {
+        for (const it of batch) latestState.pushStudent(it.text, targetChatId, it.meta);
       }
       if (typeof window.flushSaveChats === 'function') {
         try { window.flushSaveChats(true); } catch {}
@@ -1308,9 +1396,7 @@
       if (curNow && String(curNow.id) === cidKey) removeTyping(cidKey);
       return false;
     } finally {
-      const rec = activeChatReqs.get(cidKey);
-      if (rec && rec.token === reqToken) activeChatReqs.delete(cidKey);
-      syncActiveTypingIndicator();
+      finishChatRequest(cidKey, targetChatId, reqToken);
     }
   }
 
@@ -1471,8 +1557,8 @@
   }
   if (typeof window.addEventListener === 'function' && !window.__mmtAiRenderTypingBound) {
     window.__mmtAiRenderTypingBound = true;
-    window.addEventListener('mmt:chat-rendered', () => {
-      try { syncActiveTypingIndicator(); } catch {}
+    window.addEventListener('mmt:chat-rendered', (ev) => {
+      try { syncActiveTypingIndicator(ev); } catch {}
     });
   }
   let hookTries = 0;
@@ -2454,7 +2540,7 @@
       #mmt-ollama-overlay .mmt-ostart-bar{display:flex;gap:8px;}
       #more-general textarea{height:68px;resize:vertical;line-height:1.6;}
       #mmt-persona-overlay textarea{min-height:86px;resize:vertical;line-height:1.6;}
-      #mmt-persona-extra{min-height:72px !important;}
+      #mmta-persona-extra{min-height:72px !important;}
       #more-general .row2,#mmt-persona-overlay .row2{display:flex;gap:8px;align-items:center;margin-top:4px;}
       #more-general .row2 input{flex:1;min-width:0;}
       #more-general .mini,#mmt-persona-overlay .mini{border:1px solid #eee0e5;background:#fdf0f3;color:#e56d84;
@@ -2696,7 +2782,8 @@
     };
     model.onchange = () => { S.model = model.value.trim() || DEFAULTS.model; save(); syncRandomMsgUI(); };
     prompt.onchange = () => { S.prompt = prompt.value; save(); };
-    temp.oninput = () => { S.temperature = Number(temp.value); tempV.textContent = S.temperature.toFixed(1); save(); };
+    temp.oninput = () => { S.temperature = Number(temp.value); tempV.textContent = S.temperature.toFixed(1); };
+    temp.onchange = () => { S.temperature = Number(temp.value); tempV.textContent = S.temperature.toFixed(1); save(); };
     const allowCardChk = $('mmta-allow-card-edit');
     if (allowCardChk) {
       allowCardChk.checked = !!S.allowCardEdit;
@@ -3015,6 +3102,12 @@
       if (modelId) S.model = String(modelId).trim();
       localConnectionVerified = true;
       save();
+      try {
+        const urlEl = document.getElementById('mmta-url');
+        const mdlEl = document.getElementById('mmta-model');
+        if (urlEl) urlEl.value = S.baseUrl;
+        if (mdlEl && S.model) mdlEl.value = S.model;
+      } catch {}
       syncRandomMsgUI();
       return true;
     },

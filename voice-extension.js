@@ -123,6 +123,25 @@
   let speakingEl = null;
   let speakSeq = 0;
 
+  function decodeBase64Bytes(b64) {
+    const bin = atob(b64);
+    const len = bin.length;
+    const out = new Uint8Array(len);
+    for (let i = 0; i < len; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function getLocaleVoices() {
+    const all = speechSynthesis.getVoices() || [];
+    if (!all.length) return [];
+    const loc = String(window.__MMT_LOCALE || 'zh-CN').toLowerCase();
+    const prefix = loc.startsWith('ja') ? 'ja' : (loc.startsWith('en') ? 'en' : 'zh');
+    const matched = all.filter((vo) => vo.lang && vo.lang.toLowerCase().startsWith(prefix));
+    if (matched.length) return matched;
+    const zhFallback = all.filter((vo) => vo.lang && vo.lang.toLowerCase().startsWith('zh'));
+    return zhFallback.length ? zhFallback : all;
+  }
+
   // ── VoiceStudio 探测（经主进程代理，无 CORS 问题）──────────────
   async function checkVS(force) {
     if (!force && vsOnline !== null) return vsOnline;
@@ -131,8 +150,13 @@
       const r = await window.mmtVoiceBridge.request(url, { method: 'GET', timeoutMs: 1500 });
       if (r.status >= 200 && r.status < 300 && r.text) {
         const d = JSON.parse(r.text);
-        characters = Array.isArray(d) ? d : (d.characters || d.data || []);
-        vsOnline = characters.length >= 0;
+        const list = Array.isArray(d) ? d : (Array.isArray(d && d.characters) ? d.characters : (Array.isArray(d && d.data) ? d.data : null));
+        if (list) {
+          characters = list;
+          vsOnline = true;
+        } else {
+          vsOnline = false;
+        }
       } else vsOnline = false;
     } catch { vsOnline = false; }
     return vsOnline;
@@ -153,12 +177,24 @@
     return S.vsChar || String(charId(characters[0]));
   }
 
+  let currentUtterance = null;
+  let speakQueue = [];
+
   // ── 播放控制 ──────────────────────────────────────────────
-  function stopAll() {
+  function stopAll(keepQueue) {
     speakSeq += 1;
+    if (!keepQueue) speakQueue = [];
+    currentUtterance = null;
     try { speechSynthesis.cancel(); } catch {}
     if (currentAudio) {
-      try { currentAudio.pause(); } catch {}
+      try {
+        currentAudio.onplay = null;
+        currentAudio.onended = null;
+        currentAudio.onerror = null;
+        currentAudio.pause();
+        currentAudio.removeAttribute('src');
+        currentAudio.load();
+      } catch {}
       currentAudio = null;
     }
     if (currentAudioUrl) {
@@ -202,24 +238,32 @@
     return h;
   }
   function resolveVoice(name) {
-    const zh = speechSynthesis.getVoices().filter((v) => v.lang && v.lang.toLowerCase().startsWith('zh'));
-    if (!zh.length) return null;
+    const pool = getLocaleVoices();
+    if (!pool.length) return null;
     const explicit = lookupStudentMap(loadVoiceMap(), name);
     if (explicit && !String(explicit).startsWith('rvc:')) {
-      const hit = zh.find((v) => v.voiceURI === explicit);
+      const hit = pool.find((vo) => vo.voiceURI === explicit)
+        || (speechSynthesis.getVoices() || []).find((vo) => vo.voiceURI === explicit);
       if (hit) return { voice: hit, pitch: 1 };
     }
     if (S.sysVoice) {
-      const defHit = zh.find((v) => v.voiceURI === S.sysVoice);
+      const defHit = pool.find((vo) => vo.voiceURI === S.sysVoice)
+        || (speechSynthesis.getVoices() || []).find((vo) => vo.voiceURI === S.sysVoice);
       if (defHit) return { voice: defHit, pitch: 1 };
     }
     const h = nameHash(canonicalVoiceKey(name));
-    return { voice: zh[h % zh.length], pitch: 0.9 + ((h >> 8) % 5) * 0.08 };
+    return { voice: pool[h % pool.length], pitch: 0.9 + ((h >> 8) % 5) * 0.08 };
+  }
+
+  function advanceSpeakQueue(finishedSeq) {
+    if (finishedSeq !== speakSeq || !speakQueue.length) return;
+    const next = speakQueue.shift();
+    if (next) speak(next.text, next.name, next.bubble, { fromQueue: true });
   }
 
   async function playB64(b64, mime, rate, mySeq, speakerName) {
     if (typeof mySeq === 'number' && mySeq !== speakSeq) return;
-    const blob = new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: mime || 'audio/wav' });
+    const blob = new Blob([decodeBase64Bytes(b64)], { type: mime || 'audio/wav' });
     const objUrl = URL.createObjectURL(blob);
     if (currentAudioUrl) {
       try { URL.revokeObjectURL(currentAudioUrl); } catch {}
@@ -229,19 +273,30 @@
     a.playbackRate = Number(rate) || 1;
     currentAudio = a;
     currentAudioUrl = objUrl;
-    const cleanup = () => {
+    let cleaned = false;
+    const cleanup = (isEnd) => {
+      if (cleaned) return;
+      cleaned = true;
+      a.onplay = null;
+      a.onended = null;
+      a.onerror = null;
       if (currentAudio === a) currentAudio = null;
       if (currentAudioUrl === objUrl) currentAudioUrl = null;
       try { URL.revokeObjectURL(objUrl); } catch {}
-      clearGlow();
+      if (typeof mySeq !== 'number' || mySeq === speakSeq) {
+        clearGlow();
+        if (isEnd) advanceSpeakQueue(mySeq);
+      }
     };
-    a.onplay = () => emitVoiceState(true, speakerName);
-    a.onended = cleanup;
-    a.onerror = cleanup;
+    a.onplay = () => {
+      if (typeof mySeq !== 'number' || mySeq === speakSeq) emitVoiceState(true, speakerName);
+    };
+    a.onended = () => cleanup(true);
+    a.onerror = () => cleanup(false);
     try {
       await a.play();
     } catch (err) {
-      cleanup();
+      cleanup(false);
       if (err && (err.name === 'NotAllowedError' || /NotAllowedError|play\(\) failed/i.test(String(err.message || err)))) {
         return false;
       }
@@ -257,7 +312,7 @@
       const text = `你好，我是${name}。很高兴见到你，老师，以后请多多关照。`;
       const sys = await window.mmtTTSBase.synth(text, 1);
       if (!sys || !sys.b64) return false;
-      const bin = Uint8Array.from(atob(sys.b64), (c) => c.charCodeAt(0));
+      const bin = decodeBase64Bytes(sys.b64);
       const boundary = '----mmtc' + Date.now();
       const enc = new TextEncoder();
       const pre = enc.encode(
@@ -362,13 +417,14 @@
     return S.rvcModel || '';
   }
 
-  async function rvcConvert(wavB64, modelName) {
+  async function rvcConvert(wavB64, modelName, mySeq) {
     // 协议 1: voice-studio multipart (/api/v1/rvc/convert)；协议 2: rvc-sound-clone 桥 JSON；协议 3: 官方 gradio
     const idxRate = resolvedRvcIndex();
     const pitchKey = resolvedRvcKey();
+    const isStale = () => typeof mySeq === 'number' && mySeq !== speakSeq;
     try {
-      if (S.vsUrl) {
-        const bin = Uint8Array.from(atob(wavB64), (c) => c.charCodeAt(0));
+      if (S.vsUrl && !isStale()) {
+        const bin = decodeBase64Bytes(wavB64);
         const attempt = async (indexRate) => {
           const boundary = '----mmt' + Date.now() + Math.floor(Math.random() * 1e6);
           const enc = new TextEncoder();
@@ -389,23 +445,28 @@
           });
         };
         let rv = await attempt(idxRate);
+        if (isStale()) return null;
         if (!(rv.status >= 200 && rv.status < 300 && rv.b64) && !(rv.text && rv.text.includes('faiss'))) {
           // 模型缺失/未指定 → 自动导入随包模型后重试
           if (await autoImportRvcModel()) {
+            if (isStale()) return null;
             if (!S.rvcModel) {
               S.rvcModel = 'trump'; save();
               const rvcModelEl = document.getElementById('mmtv-rvc-model');
               if (rvcModelEl) rvcModelEl.value = 'trump';
             }
             rv = await attempt(idxRate);
+            if (isStale()) return null;
           }
         }
         if (!(rv.status >= 200 && rv.status < 300 && rv.b64) && rv.text && rv.text.includes('faiss')) {
           rv = await attempt(0); // 索引与 faiss 版本不兼容 → 降级 index_rate=0（检索索引只影响相似度微调）
+          if (isStale()) return null;
         }
         if (rv.status >= 200 && rv.status < 300 && rv.b64) return rv.b64;
       }
     } catch {}
+    if (isStale()) return null;
     try {
       const rb = await window.mmtVoiceBridge.request(S.rvcUrl.replace(/\/+$/, '') + '/api/convert', {
         method: 'POST',
@@ -425,11 +486,13 @@
           },
         }),
       });
+      if (isStale()) return null;
       if (rb.status >= 200 && rb.status < 300 && rb.text) {
         const d = JSON.parse(rb.text);
         if (d && d.audio) return String(d.audio).replace(/^data:audio\/[^;]+;base64,/, '');
       }
     } catch {}
+    if (isStale()) return null;
     const r = await window.mmtVoiceBridge.request(S.rvcUrl.replace(/\/+$/, '') + '/run/predict', {
       method: 'POST',
       timeoutMs: 60000,
@@ -443,6 +506,7 @@
         ],
       }),
     });
+    if (isStale()) return null;
     if (r.b64) return r.b64;
     if (r.text) {
       const t = r.text.trim();
@@ -466,21 +530,33 @@
     setTimeout(() => el.remove(), 4200);
   }
 
-  function sysSpeak(text, name) {
+  function sysSpeak(text, name, mySeq) {
     try {
+      const seq = typeof mySeq === 'number' ? mySeq : speakSeq;
       const u = new SpeechSynthesisUtterance(text);
+      currentUtterance = u; // 模块级强引用，防止 Chromium GC 回收 utterance 导致 onend 永不触发
       u.rate = Number(S.rate) || 1;
       const resolved = resolveVoice(name);
       if (resolved && resolved.voice) u.voice = resolved.voice;
       u.pitch = resolved ? resolved.pitch : 1;
-      u.onstart = () => emitVoiceState(true, name);
-      u.onend = clearGlow;
-      u.onerror = clearGlow;
-      emitVoiceState(true, name);
+      u.onstart = () => { if (seq === speakSeq) emitVoiceState(true, name); };
+      u.onend = () => {
+        if (currentUtterance === u) currentUtterance = null;
+        if (seq === speakSeq) {
+          clearGlow();
+          advanceSpeakQueue(seq);
+        }
+      };
+      u.onerror = () => {
+        if (currentUtterance === u) currentUtterance = null;
+        if (seq === speakSeq) clearGlow();
+      };
+      if (seq === speakSeq) emitVoiceState(true, name);
       speechSynthesis.speak(u);
       return true;
     } catch {
-      clearGlow();
+      currentUtterance = null;
+      if (typeof mySeq !== 'number' || mySeq === speakSeq) clearGlow();
       return false;
     }
   }
@@ -509,20 +585,22 @@
     return r;
   }
 
-  async function speak(text, name, el) {
+  let lastVsOfflineAt = 0;
+  async function speak(text, name, el, opts) {
     text = (text || '').trim();
     if (!text) return;
-    stopAll();
+    stopAll(Boolean(opts && opts.fromQueue));
     const mySeq = speakSeq;
     if (el) { el.classList.add('mmt-speaking'); speakingEl = el; }
 
     if (S.engine === 'vs') {
-      let online = await checkVS();
+      const recentlyOffline = vsOnline === false && (Date.now() - lastVsOfflineAt < 15000);
+      let online = recentlyOffline ? false : await checkVS(true);
       if (mySeq !== speakSeq) return;
-      if (!online) {
-        // 服务冷启动中（首次加载 GPT-SoVITS 权重约 30–60 秒）：等待就绪而不是静默回退
-        toast(v('vsWaiting', '语音服务启动中，首次需加载模型（约 30–60 秒）…'), true);
-        for (let i = 0; i < 60; i++) {
+      if (!online && !recentlyOffline) {
+        // 有限重试等待本地冷启动（最多 8 秒），避免服务未启动时卡死 60-150 秒
+        toast(v('vsWaiting', '语音服务启动中，请稍候…'), true);
+        for (let i = 0; i < 8; i++) {
           await wait(1000);
           if (mySeq !== speakSeq) return;
           online = await checkVS(true);
@@ -530,6 +608,7 @@
           if (online) break;
         }
         document.querySelectorAll('.mmt-voice-toast').forEach((t) => t.remove());
+        if (!online) lastVsOfflineAt = Date.now();
       }
       if (online) {
         try {
@@ -556,7 +635,7 @@
         if (mySeq !== speakSeq) return;
         toast(v('gptFail', 'GPT-SoVITS 失败：') + String(e.message || e).slice(0, 100), false);
       }
-      if (mySeq === speakSeq) sysSpeak(text, name);
+      if (mySeq === speakSeq) sysSpeak(text, name, mySeq);
       return;
     }
     if (S.engine === 'rvc') {
@@ -576,50 +655,97 @@
         }
       }
       if (!b64 && S.vsUrl) {
-        // voice-studio 的 GPT-SoVITS 角色克隆音作底座（角色名与学生名匹配时）
-        for (let i = 0; i < 45; i++) {
-          if (mySeq !== speakSeq) return;
-          const ok = await (async () => { try { const h = await window.mmtVoiceBridge.request(S.vsUrl.replace(/\/+$/, '') + '/api/v1/health', { method: 'GET', timeoutMs: 1500 }); return h.status >= 200 && h.status < 300; } catch { return false; } })();
-          if (mySeq !== speakSeq) return;
-          if (ok) break;
-          if (i === 0) toast(v('vsWaiting', '语音服务启动中，首次需加载模型（约 30–60 秒）…'), true);
-          await wait(1000);
+        const recentlyOffline = vsOnline === false && (Date.now() - lastVsOfflineAt < 15000);
+        let vsReady = false;
+        if (!recentlyOffline) {
+          for (let i = 0; i < 6; i++) {
+            if (mySeq !== speakSeq) return;
+            const ok = await (async () => { try { const h = await window.mmtVoiceBridge.request(S.vsUrl.replace(/\/+$/, '') + '/api/v1/health', { method: 'GET', timeoutMs: 1500 }); return h.status >= 200 && h.status < 300; } catch { return false; } })();
+            if (mySeq !== speakSeq) return;
+            if (ok) { vsReady = true; vsOnline = true; break; }
+            if (i === 0) toast(v('vsWaiting', '语音服务启动中，请稍候…'), true);
+            await wait(1000);
+          }
+          document.querySelectorAll('.mmt-voice-toast').forEach((t) => t.remove());
+          if (!vsReady) { vsOnline = false; lastVsOfflineAt = Date.now(); }
         }
-        document.querySelectorAll('.mmt-voice-toast').forEach((t) => t.remove());
         if (mySeq !== speakSeq) return;
-        try {
-          const r = await ttsViaVoiceStudio(text, name, mySeq);
-          if (mySeq !== speakSeq) return;
-          if (r && r.status >= 200 && r.status < 300 && r.b64) { b64 = r.b64; mime = r.mime || 'audio/wav'; }
-        } catch {}
+        if (vsReady) {
+          try {
+            const r = await ttsViaVoiceStudio(text, name, mySeq);
+            if (mySeq !== speakSeq) return;
+            if (r && r.status >= 200 && r.status < 300 && r.b64) { b64 = r.b64; mime = r.mime || 'audio/wav'; }
+          } catch {}
+        }
       }
       if (!b64) {
         const sys = await window.mmtTTSBase.synth(String(text || '').slice(0, 500), 1);
         if (mySeq !== speakSeq) return;
-        if (!sys || !sys.b64) { toast(v('baseFail', '系统底座合成失败'), false); sysSpeak(text, name); return; }
+        if (!sys || !sys.b64) { toast(v('baseFail', '系统底座合成失败'), false); sysSpeak(text, name, mySeq); return; }
         b64 = sys.b64; mime = sys.mime || 'audio/wav';
       }
       if (S.rvcOn) {
-        try { b64 = await rvcConvert(b64, rvcModelFor(name)); mime = 'audio/wav'; }
-        catch { if (mySeq === speakSeq) toast(v('rvcFail', 'RVC 转换失败，播放原声'), false); }
+        try {
+          const conv = await rvcConvert(b64, rvcModelFor(name), mySeq);
+          if (mySeq !== speakSeq) return;
+          if (conv) { b64 = conv; mime = 'audio/wav'; }
+        } catch {
+          if (mySeq === speakSeq) toast(v('rvcFail', 'RVC 转换失败，播放原声'), false);
+        }
       }
       if (mySeq !== speakSeq) return;
       await playB64(b64, mime, Number(S.rate) || 1, mySeq, name);
       return;
     }
-    if (mySeq === speakSeq) sysSpeak(text, name);
+    if (mySeq === speakSeq) sysSpeak(text, name, mySeq);
   }
 
-  // ── 气泡朗读按钮 + 自动朗读（基于 data-item-id + chatId，兼容 v8 整段重渲染）──────────
+  // ── 气泡朗读按钮 + 自动朗读（单一事件委托 + 零强制回流）──────────
   let initializedAutoChatId = null;
   let seenAutoItemIds = new Set();
 
   function currentActiveChatId() {
-    try { return (typeof window.__mmtChatState === 'function' ? window.__mmtChatState()?.id : '') || ''; }
-    catch { return ''; }
+    try {
+      if (typeof window.__mmtActiveChatId === 'function') return window.__mmtActiveChatId() || '';
+      return (typeof window.__mmtChatState === 'function' ? window.__mmtChatState()?.id : '') || '';
+    } catch { return ''; }
   }
 
-  function decorateSingleBox(box, curChatId, boxIdx, curKeys, candidates) {
+  function bindSayDelegation() {
+    const root = document.getElementById('chat-content') || document.body;
+    if (!root || typeof root.addEventListener !== 'function') return false;
+    if (root.__mmtVoiceSayDelegated) return true;
+    root.__mmtVoiceSayDelegated = true;
+    root.addEventListener('click', (e) => {
+      const btn = e.target && typeof e.target.closest === 'function' ? e.target.closest('.mmt-say') : null;
+      if (!btn) return;
+      e.stopPropagation();
+      const item = btn.closest('.msg-item');
+      const box = btn.closest('.msg-box');
+      const bubble = item ? item.querySelector(':scope > .msg-bubble') : null;
+      if (!bubble) return;
+      const textEl = typeof bubble.querySelector === 'function' ? bubble.querySelector('.mmt-msg-text') : null;
+      const text = (textEl || bubble).textContent;
+      const nameEl = box ? box.querySelector('.box-name') : null;
+      const name = nameEl ? nameEl.textContent : '';
+      if (text && text.trim()) speak(text, name, bubble);
+    });
+    return true;
+  }
+
+  function enqueueAutoSpeakCandidates(candidates) {
+    if (!S.auto || !candidates.length || candidates.length > 3) return;
+    try { if (localStorage.getItem('mmt_demo_mode_v1') === '1') return; } catch {}
+    const first = candidates[0];
+    if (candidates.length > 1) {
+      speakQueue = candidates.slice(1).map((c) => ({ text: c.text, name: c.name, bubble: c.bubble }));
+    } else {
+      speakQueue = [];
+    }
+    speak(first.text, first.name, first.bubble, { fromQueue: true });
+  }
+
+  function decorateSingleBox(box, curChatId, boxIdx, curKeys, candidates, delegated) {
     if (!box || !box.classList || !box.classList.contains('student')) return;
     const nameEl = box.querySelector('.box-name');
     const name = nameEl ? nameEl.textContent : '';
@@ -636,10 +762,9 @@
         btn.className = 'mmt-say';
         btn.innerHTML = '<svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor" style="display:block"><path d="M3 9v6h4l5 5V4L7 9H3z"/></svg>';
         btn.title = v('readTip', '朗读这条消息');
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          speak(text, name, bubble);
-        });
+        if (!delegated) {
+          btn.onclick = (e) => { if (e && e.stopPropagation) e.stopPropagation(); speak(text, name, bubble); };
+        }
         item.appendChild(btn);
       }
       const rawId = item.getAttribute('data-item-id');
@@ -650,19 +775,17 @@
   }
 
   function decorate(incrementalBoxes) {
+    const delegated = bindSayDelegation();
     const curChatId = currentActiveChatId();
     if (Array.isArray(incrementalBoxes) && curChatId && curChatId === initializedAutoChatId) {
       if (!incrementalBoxes.length) return;
       const curKeys = [];
       const candidates = [];
       for (let i = 0; i < incrementalBoxes.length; i++) {
-        decorateSingleBox(incrementalBoxes[i], curChatId, i, curKeys, candidates);
+        decorateSingleBox(incrementalBoxes[i], curChatId, i, curKeys, candidates, delegated);
       }
       for (let i = 0; i < curKeys.length; i++) seenAutoItemIds.add(curKeys[i]);
-      if (S.auto && candidates.length > 0 && candidates.length <= 2) {
-        const last = candidates[candidates.length - 1];
-        speak(last.text, last.name, last.bubble);
-      }
+      enqueueAutoSpeakCandidates(candidates);
       return;
     }
 
@@ -670,7 +793,7 @@
     const curKeys = [];
     const candidates = [];
     for (let boxIdx = 0; boxIdx < boxes.length; boxIdx++) {
-      decorateSingleBox(boxes[boxIdx], curChatId, boxIdx, curKeys, candidates);
+      decorateSingleBox(boxes[boxIdx], curChatId, boxIdx, curKeys, candidates, delegated);
     }
 
     if (curChatId !== initializedAutoChatId) {
@@ -683,16 +806,14 @@
       return;
     }
     for (let i = 0; i < curKeys.length; i++) seenAutoItemIds.add(curKeys[i]);
-    if (S.auto && candidates.length > 0 && candidates.length <= 2) {
-      const last = candidates[candidates.length - 1];
-      speak(last.text, last.name, last.bubble);
-    }
+    enqueueAutoSpeakCandidates(candidates);
   }
 
   function maybeRefreshVoiceMapTable() {
     if (typeof voiceExtRefreshVoiceMap === 'function') {
+      const panel = document.getElementById('more-students');
       const box = document.getElementById('mmtv-voicemap');
-      if (box && box.offsetParent !== null) {
+      if (panel && panel.classList.contains('active') && box) {
         const n = ((window.__mmtStudentList && window.__mmtStudentList()) || []).length;
         if (n !== box.querySelectorAll('.vmap-row').length) voiceExtRefreshVoiceMap();
       }
@@ -709,7 +830,6 @@
       vtScheduled = false;
       try {
         decorate();
-        maybeRefreshVoiceMapTable();
       } catch {}
     });
   });
@@ -727,9 +847,13 @@
         } else {
           decorate();
         }
-        maybeRefreshVoiceMapTable();
       } catch {}
     });
+    window.addEventListener('mmt:contacts-updated', () => {
+      try { maybeRefreshVoiceMapTable(); } catch {}
+    });
+    window.addEventListener('mmt:chat-closed', () => { try { stopAll(); } catch {} });
+    window.addEventListener('mmt:chat-opened', () => { try { stopAll(); } catch {} });
   }
 
   if (!window.__mmtChatRenderEvents) {
@@ -942,7 +1066,7 @@
       const box = $('mmtv-voicemap');
       if (!box) return;
       const students = (window.__mmtStudentList && window.__mmtStudentList()) || [];
-      const zh = speechSynthesis.getVoices().filter((v) => v.lang && v.lang.toLowerCase().startsWith('zh'));
+      const zh = getLocaleVoices();
       const map = loadVoiceMap();
       const rvcMode = S.engine === 'rvc';
       if (rvcMode && (!rvcModelsCache || Date.now() - rvcModelsAt > 30000)) {
@@ -1065,7 +1189,7 @@
 
     const populateSysVoices = () => {
       sysSel.innerHTML = `<option value="">${v('defaultCn', '默认中文音色')}</option>`;
-      speechSynthesis.getVoices().filter((v) => v.lang && v.lang.toLowerCase().startsWith('zh'))
+      getLocaleVoices()
         .forEach((voice) => {
           const o = document.createElement('option');
           o.value = voice.voiceURI; o.textContent = voice.name;
@@ -1074,7 +1198,11 @@
       sysSel.value = S.sysVoice || '';
       renderVoiceMap();
     };
-    speechSynthesis.onvoiceschanged = populateSysVoices;
+    if (typeof speechSynthesis.addEventListener === 'function') {
+      speechSynthesis.addEventListener('voiceschanged', populateSysVoices);
+    } else {
+      speechSynthesis.onvoiceschanged = populateSysVoices;
+    }
     populateSysVoices();
 
     auto.onchange = () => { S.auto = auto.checked; save(); };
@@ -1086,7 +1214,8 @@
     url.onchange = () => { S.vsUrl = url.value.trim() || DEFAULTS.vsUrl; vsOnline = null; save(); refreshDot(); };
     charSel.onchange = () => { S.vsChar = charSel.value; save(); };
     sysSel.onchange = () => { S.sysVoice = sysSel.value; save(); };
-    rate.oninput = () => { S.rate = Number(rate.value) || 1; rateV.textContent = S.rate.toFixed(1) + 'x'; save(); };
+    rate.oninput = () => { S.rate = Number(rate.value) || 1; rateV.textContent = S.rate.toFixed(1) + 'x'; };
+    rate.onchange = () => { S.rate = Number(rate.value) || 1; rateV.textContent = S.rate.toFixed(1) + 'x'; save(); };
 
     syncEngineUI();
 
@@ -1140,7 +1269,9 @@
       }, 500);
     }
 
-    checkVS().then(refreshDot);
+    if (S.engine === 'vs' || S.engine === 'rvc') {
+      checkVS().then(refreshDot);
+    }
   }
 
   buildUI();
