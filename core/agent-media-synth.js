@@ -252,98 +252,142 @@
     var panX = Number(cam.panX || 0);
     var panY = Number(cam.panY || 0);
     var zoom = clamp(Number(cam.zoom || 1), 0.7, 1.5);
+    var invZoom = 1 / zoom;
     var phase = Number(cam.phase || 0);
 
     var sunX = 0.72 + panX * 0.15;
     var sunY = 0.28 + panY * 0.1;
     var horizonY = 0.68;
+    var invWm1 = 1 / Math.max(1, w - 1);
+    var invHm1 = 1 / Math.max(1, h - 1);
+    var aspect = h / Math.max(1, w);
+    var isCyber = meta.theme === 'cyberpunk';
+    var hasWater = Boolean(pal.water);
+
+    var skyTopR = pal.skyTop[0], skyTopG = pal.skyTop[1], skyTopB = pal.skyTop[2];
+    var skyBotR = pal.skyBottom[0], skyBotG = pal.skyBottom[1], skyBotB = pal.skyBottom[2];
+    var sunR = pal.sunColor[0], sunG = pal.sunColor[1], sunB = pal.sunColor[2];
+    var mFarR = pal.mountainFar[0], mFarG = pal.mountainFar[1], mFarB = pal.mountainFar[2];
+    var mNearR = pal.mountainNear[0], mNearG = pal.mountainNear[1], mNearB = pal.mountainNear[2];
+    var flR = pal.floorColor[0], flG = pal.floorColor[1], flB = pal.floorColor[2];
+
+    // Precompute X-dependent coordinates & terrain silhouettes once per frame (saves h× redundant trig/noise)
+    var nxArr = new Float32Array(w);
+    var uArr = new Float32Array(w);
+    var farHArr = new Float32Array(w);
+    var nearHArr = new Float32Array(w);
+    var vxSqArr = new Float32Array(w);
+    var sunDxArr = new Float32Array(w);
+    var sunSpecXArr = new Float32Array(w);
+    for (var px = 0; px < w; px++) {
+      var nx0 = px * invWm1;
+      var u0 = (nx0 - 0.5) * invZoom + 0.5 + panX;
+      nxArr[px] = nx0;
+      uArr[px] = u0;
+      var vx0 = nx0 - 0.5;
+      vxSqArr[px] = vx0 * vx0;
+      var sdx = nx0 - sunX;
+      sunDxArr[px] = sdx * sdx;
+      sunSpecXArr[px] = Math.exp(-Math.abs(sdx) * 6.5) * 0.72;
+      if (isCyber) {
+        farHArr[px] = 0.45 + 0.16 * hash2(Math.floor((u0 + 2) * 14), 1, seed);
+        nearHArr[px] = 0.52 + 0.13 * hash2(Math.floor((u0 + 3) * 10), 7, seed + 5);
+      } else {
+        farHArr[px] = 0.54 + 0.11 * Math.sin(u0 * 6.5 + 1.2) + 0.06 * valueNoise2d(u0 * 5.0, 2.0, seed + 31);
+        nearHArr[px] = 0.61 + 0.07 * Math.cos(u0 * 8.2 - 0.5) + 0.04 * valueNoise2d(u0 * 8.0, 5.0, seed + 71);
+      }
+    }
+
+    var cloudPhaseX = phase * 0.18;
+    var wavePhase = phase * 3.2;
 
     // 1. Sky + horizon + clouds + terrain + foreground pass
     for (var y = 0; y < h; y++) {
-      var ny = y / Math.max(1, h - 1);
-      var skyT = clamp(ny / horizonY, 0, 1);
-      var baseR = lerp(pal.skyTop[0], pal.skyBottom[0], Math.pow(skyT, 0.85));
-      var baseG = lerp(pal.skyTop[1], pal.skyBottom[1], Math.pow(skyT, 0.85));
-      var baseB = lerp(pal.skyTop[2], pal.skyBottom[2], Math.pow(skyT, 0.85));
+      var ny = y * invHm1;
+      var v = (ny - 0.5) * invZoom + 0.5 + panY;
+      var vCloud = v * 5.2;
+      var skyT = ny >= horizonY ? 1 : (ny <= 0 ? 0 : ny / horizonY);
+      var skyPow = Math.pow(skyT, 0.85);
+      var baseR = skyTopR + (skyBotR - skyTopR) * skyPow;
+      var baseG = skyTopG + (skyBotG - skyTopG) * skyPow;
+      var baseB = skyTopB + (skyBotB - skyTopB) * skyPow;
+      var dy = (ny - sunY) * aspect;
+      var dySq = dy * dy;
+      var vy = ny - 0.5;
+      var vySq = vy * vy;
+      var aboveHorizon = ny < horizonY;
+      var inFarBand = ny <= horizonY + 0.04;
+      var inNearBand = ny <= horizonY + 0.02;
+      var belowHorizon = ny > horizonY;
+      var wt = belowHorizon ? (ny - horizonY) / (1 - horizonY) : 0;
+      var cloudWeight = (1 - skyT * 0.45) * 0.55;
+      var waterBaseR = hasWater ? (flR + (skyBotR - flR) * (0.25 * (1 - wt))) : 0;
+      var waterBaseG = hasWater ? (flG + (skyBotG - flG) * (0.25 * (1 - wt))) : 0;
+      var waterBaseB = hasWater ? (flB + (skyBotB - flB) * (0.25 * (1 - wt))) : 0;
+      var rowOff = y * w * 4;
 
       for (var x = 0; x < w; x++) {
-        var nx = x / Math.max(1, w - 1);
-        var u = (nx - 0.5) / zoom + 0.5 + panX;
-        var v = (ny - 0.5) / zoom + 0.5 + panY;
+        var u = uArr[x];
+        var sunDist = Math.sqrt(sunDxArr[x] + dySq);
+        var sunMix = Math.exp(-sunDist * 4.5) * 0.65;
+        if (sunDist < 0.075) sunMix += smoothstep(0.075, 0.055, sunDist) * 0.92;
+        if (sunMix > 1) sunMix = 1;
 
-        var dx = nx - sunX;
-        var dy = (ny - sunY) * (h / Math.max(1, w));
-        var sunDist = Math.sqrt(dx * dx + dy * dy);
-        var sunHalo = Math.exp(-sunDist * 4.5) * 0.65;
-        var sunDisc = sunDist < 0.075 ? smoothstep(0.075, 0.055, sunDist) * 0.92 : 0;
-
-        var r = lerp(baseR, pal.sunColor[0], clamp(sunHalo + sunDisc, 0, 1));
-        var g = lerp(baseG, pal.sunColor[1], clamp(sunHalo + sunDisc, 0, 1));
-        var b = lerp(baseB, pal.sunColor[2], clamp(sunHalo + sunDisc, 0, 1));
+        var r = baseR + (sunR - baseR) * sunMix;
+        var g = baseG + (sunG - baseG) * sunMix;
+        var b = baseB + (sunB - baseB) * sunMix;
 
         // Subtle FBM clouds / nebulae above horizon
-        if (ny < horizonY) {
-          var cloudN = fbm2d(u * 4.2 + phase * 0.18, v * 5.2, seed + 17, 3);
-          var cloudMask = smoothstep(0.52, 0.78, cloudN) * (1 - skyT * 0.45) * 0.55;
-          r = lerp(r, pal.sunColor[0], cloudMask);
-          g = lerp(g, pal.sunColor[1], cloudMask);
-          b = lerp(b, pal.sunColor[2], cloudMask);
+        if (aboveHorizon) {
+          var cloudN = fbm2d(u * 4.2 + cloudPhaseX, vCloud, seed + 17, 3);
+          if (cloudN > 0.52) {
+            var cloudMask = smoothstep(0.52, 0.78, cloudN) * cloudWeight;
+            r += (sunR - r) * cloudMask;
+            g += (sunG - g) * cloudMask;
+            b += (sunB - b) * cloudMask;
+          }
         }
 
         // Far mountain / city silhouette
-        var farH;
-        if (meta.theme === 'cyberpunk') {
-          var towerIdx = Math.floor((u + 2) * 14);
-          farH = 0.45 + 0.16 * hash2(towerIdx, 1, seed);
-        } else {
-          farH = 0.54 + 0.11 * Math.sin(u * 6.5 + 1.2) + 0.06 * valueNoise2d(u * 5.0, 2.0, seed + 31);
-        }
-        if (ny > farH && ny <= horizonY + 0.04) {
-          var haze = 0.88;
-          r = lerp(r, pal.mountainFar[0], haze);
-          g = lerp(g, pal.mountainFar[1], haze);
-          b = lerp(b, pal.mountainFar[2], haze);
+        if (inFarBand && ny > farHArr[x]) {
+          r += (mFarR - r) * 0.88;
+          g += (mFarG - g) * 0.88;
+          b += (mFarB - b) * 0.88;
         }
 
         // Near silhouette
-        var nearH;
-        if (meta.theme === 'cyberpunk') {
-          var bIdx = Math.floor((u + 3) * 10);
-          nearH = 0.52 + 0.13 * hash2(bIdx, 7, seed + 5);
-        } else {
-          nearH = 0.61 + 0.07 * Math.cos(u * 8.2 - 0.5) + 0.04 * valueNoise2d(u * 8.0, 5.0, seed + 71);
-        }
-        if (ny > nearH && ny <= horizonY + 0.02) {
-          r = lerp(r, pal.mountainNear[0], 0.94);
-          g = lerp(g, pal.mountainNear[1], 0.94);
-          b = lerp(b, pal.mountainNear[2], 0.94);
+        if (inNearBand && ny > nearHArr[x]) {
+          r += (mNearR - r) * 0.94;
+          g += (mNearG - g) * 0.94;
+          b += (mNearB - b) * 0.94;
         }
 
         // Water reflection or foreground terrain
-        if (ny > horizonY) {
-          var wt = (ny - horizonY) / (1 - horizonY);
-          if (pal.water) {
-            var wave = Math.sin((u * 42 + phase * 3.2) + 8 * valueNoise2d(u * 12, ny * 24, seed)) * 0.5 + 0.5;
-            var spec = Math.exp(-Math.abs(nx - sunX) * 6.5) * wave * 0.72;
-            r = lerp(pal.floorColor[0], pal.skyBottom[0], 0.25 * (1 - wt)) + spec * pal.sunColor[0];
-            g = lerp(pal.floorColor[1], pal.skyBottom[1], 0.25 * (1 - wt)) + spec * pal.sunColor[1];
-            b = lerp(pal.floorColor[2], pal.skyBottom[2], 0.25 * (1 - wt)) + spec * pal.sunColor[2];
+        if (belowHorizon) {
+          if (hasWater) {
+            var wave = Math.sin((u * 42 + wavePhase) + 8 * valueNoise2d(u * 12, ny * 24, seed)) * 0.5 + 0.5;
+            var spec = sunSpecXArr[x] * wave;
+            r = waterBaseR + spec * sunR;
+            g = waterBaseG + spec * sunG;
+            b = waterBaseB + spec * sunB;
           } else {
-            var gr = valueNoise2d(u * 16, v * 16, seed + 101) * 0.18;
-            r = pal.floorColor[0] * (1 - wt * 0.22 + gr);
-            g = pal.floorColor[1] * (1 - wt * 0.22 + gr);
-            b = pal.floorColor[2] * (1 - wt * 0.22 + gr);
+            var gr = 1 - wt * 0.22 + valueNoise2d(u * 16, v * 16, seed + 101) * 0.18;
+            r = flR * gr;
+            g = flG * gr;
+            b = flB * gr;
           }
         }
 
         // Subtle cinema vignette
-        var vx = nx - 0.5;
-        var vy = ny - 0.5;
-        var vig = 1 - clamp((vx * vx + vy * vy) * 0.55, 0, 0.35);
-        var idx = (y * w + x) * 4;
-        rgba[idx] = clamp(Math.round(r * vig), 0, 255);
-        rgba[idx + 1] = clamp(Math.round(g * vig), 0, 255);
-        rgba[idx + 2] = clamp(Math.round(b * vig), 0, 255);
+        var vigDist = (vxSqArr[x] + vySq) * 0.55;
+        var vig = 1 - (vigDist > 0.35 ? 0.35 : vigDist);
+        var idx = rowOff + (x << 2);
+        var rv = r * vig;
+        var gv = g * vig;
+        var bv = b * vig;
+        rgba[idx] = rv <= 0 ? 0 : (rv >= 255 ? 255 : (rv + 0.5) | 0);
+        rgba[idx + 1] = gv <= 0 ? 0 : (gv >= 255 ? 255 : (gv + 0.5) | 0);
+        rgba[idx + 2] = bv <= 0 ? 0 : (bv >= 255 ? 255 : (bv + 0.5) | 0);
         rgba[idx + 3] = 255;
       }
     }
@@ -460,8 +504,10 @@
 
     var secPerBeat = 60 / bpm;
     var beatsTotal = Math.ceil(durationSec / secPerBeat);
+    var TWO_PI = 2 * Math.PI;
+    var invSr = 1 / sampleRate;
 
-    // 1. Warm Chord Pads + Bass per bar (4 beats per chord)
+    // 1. Warm Chord Pads + Bass per bar (4 beats per chord — hoisted angular frequencies)
     var chordBars = Math.ceil(beatsTotal / 2);
     for (var b = 0; b < chordBars; b++) {
       var t0 = b * 2 * secPerBeat;
@@ -471,19 +517,28 @@
       var s0 = Math.floor(t0 * sampleRate);
       var s1 = Math.min(nSamples, Math.floor(t1 * sampleRate));
       var len = Math.max(1, s1 - s0);
-      var bassFreq = midiToFreq(rootMidi - 12 + chord[0]);
+      var invLen = 1 / len;
+      var bassOmega = TWO_PI * midiToFreq(rootMidi - 12 + chord[0]);
+      var chordLen = chord.length;
+      var invChordLen = 0.22 / chordLen;
+      var chordW1 = new Float64Array(chordLen);
+      var chordW2 = new Float64Array(chordLen);
+      for (var ci0 = 0; ci0 < chordLen; ci0++) {
+        var cf = midiToFreq(rootMidi + chord[ci0]);
+        chordW1[ci0] = TWO_PI * cf;
+        chordW2[ci0] = TWO_PI * cf * 1.003;
+      }
 
       for (var i = s0; i < s1; i++) {
-        var rel = (i - s0) / len;
+        var rel = (i - s0) * invLen;
         var env = smoothstep(0, 0.14, rel) * (1 - smoothstep(0.82, 1.0, rel));
-        var t = i / sampleRate;
+        var t = i * invSr;
         var padVal = 0;
-        for (var ci = 0; ci < chord.length; ci++) {
-          var f = midiToFreq(rootMidi + chord[ci]);
-          padVal += Math.sin(2 * Math.PI * f * t) + 0.25 * Math.sin(2 * Math.PI * (f * 1.003) * t);
+        for (var ci = 0; ci < chordLen; ci++) {
+          padVal += Math.sin(chordW1[ci] * t) + 0.25 * Math.sin(chordW2[ci] * t);
         }
-        padVal = (padVal / chord.length) * env * 0.22;
-        var bassVal = Math.sin(2 * Math.PI * bassFreq * t) * env * 0.2;
+        padVal *= invChordLen * env;
+        var bassVal = Math.sin(bassOmega * t) * env * 0.2;
         mixL[i] += padVal * 0.92 + bassVal;
         mixR[i] += padVal * 1.08 + bassVal;
       }
@@ -504,23 +559,29 @@
       var degree = scale[Math.floor(prng() * scale.length)];
       var octaveShift = prng() < 0.22 ? 12 : 0;
       var freq = midiToFreq(rootMidi + 12 + degree + octaveShift);
+      var w1 = TWO_PI * freq;
+      var w2 = w1 * 2;
+      var w3 = w1 * 3;
+      var decayRate = isMusicBox ? -5.5 : -3.2;
       var pan = 0.35 + prng() * 0.3;
+      var panL = 0.28 * (1 - pan * 0.35);
+      var panR = 0.28 * (0.65 + pan * 0.35);
 
       for (var j = ns0; j < ns1; j++) {
-        var dt = (j - ns0) / sampleRate;
-        var nEnv = smoothstep(0, 0.012, dt) * Math.exp(-dt * (isMusicBox ? 5.5 : 3.2));
+        var dt = (j - ns0) * invSr;
+        var nEnv = smoothstep(0, 0.012, dt) * Math.exp(dt * decayRate);
         var wave;
         if (isChiptune) {
           var ph = (freq * dt) % 1;
           wave = ph < 0.5 ? 0.8 : -0.8;
         } else if (isMusicBox) {
-          wave = Math.sin(2 * Math.PI * freq * dt) + 0.32 * Math.sin(4 * Math.PI * freq * dt);
+          wave = Math.sin(w1 * dt) + 0.32 * Math.sin(w2 * dt);
         } else {
-          wave = Math.sin(2 * Math.PI * freq * dt) + 0.24 * Math.sin(4 * Math.PI * freq * dt) + 0.1 * Math.sin(6 * Math.PI * freq * dt);
+          wave = Math.sin(w1 * dt) + 0.24 * Math.sin(w2 * dt) + 0.1 * Math.sin(w3 * dt);
         }
-        var sample = wave * nEnv * 0.28;
-        mixL[j] += sample * (1 - pan * 0.35);
-        mixR[j] += sample * (0.65 + pan * 0.35);
+        var sample = wave * nEnv;
+        mixL[j] += sample * panL;
+        mixR[j] += sample * panR;
       }
 
       // Gentle soft percussion on lofi/upbeat/jazz/chiptune

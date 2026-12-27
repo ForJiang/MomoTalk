@@ -56,14 +56,17 @@
 
   /**
    * Precompute separable Lanczos-3 tap tables for 1D resampling from srcLen -> dstLen.
+   * Pre-clamps tap indices and multiplies by byte/element stride to eliminate inner-loop branches.
    */
-  function buildLanczosTables(srcLen, dstLen) {
+  function buildLanczosTables(srcLen, dstLen, stride) {
     var ratio = srcLen / dstLen;
     var support = ratio > 1 ? 3 * ratio : 3;
     var filterScale = ratio > 1 ? 1 / ratio : 1;
     var maxTaps = Math.ceil(support * 2) + 2;
+    var tapStride = stride || 1;
     var starts = new Int32Array(dstLen);
     var counts = new Uint8Array(dstLen);
+    var offsets = new Int32Array(dstLen * maxTaps);
     var weights = new Float32Array(dstLen * maxTaps);
 
     for (var i = 0; i < dstLen; i++) {
@@ -85,6 +88,8 @@
       var base = i * maxTaps;
       for (var t = 0; t < count; t++) {
         var sx = left + t;
+        var clampedSx = sx < 0 ? 0 : (sx >= srcLen ? srcLen - 1 : sx);
+        offsets[base + t] = clampedSx * tapStride;
         var w = lanczos3Kernel((center - sx) * filterScale);
         weights[base + t] = w;
         sum += w;
@@ -95,15 +100,18 @@
           weights[base + k] *= inv;
         }
       } else {
+        var fallbackSx = clampNum(Math.round(center), 0, srcLen - 1);
         weights[base] = 1;
+        offsets[base] = fallbackSx * tapStride;
         counts[i] = 1;
-        starts[i] = clampNum(Math.round(center), 0, srcLen - 1);
+        starts[i] = fallbackSx;
       }
     }
 
     return {
       starts: starts,
       counts: counts,
+      offsets: offsets,
       weights: weights,
       maxTaps: maxTaps
     };
@@ -130,34 +138,34 @@
       dh = Math.max(1, Math.round(dh * capScale));
     }
 
-    var xTbl = buildLanczosTables(sw, dw);
-    var yTbl = buildLanczosTables(sh, dh);
+    var xTbl = buildLanczosTables(sw, dw, 4);
+    var yTbl = buildLanczosTables(sh, dh, dw * 4);
     var temp = new Float32Array(dw * sh * 4);
+    var xCounts = xTbl.counts;
+    var xOffsets = xTbl.offsets;
+    var xWeights = xTbl.weights;
+    var xMaxTaps = xTbl.maxTaps;
 
     // Horizontal pass: sw x sh -> dw x sh
     for (var y = 0; y < sh; y++) {
       var srcRowOff = y * sw * 4;
       var dstRowOff = y * dw * 4;
       for (var dx = 0; dx < dw; dx++) {
-        var left = xTbl.starts[dx];
-        var cnt = xTbl.counts[dx];
-        var wBase = dx * xTbl.maxTaps;
+        var cnt = xCounts[dx];
+        var wBase = dx * xMaxTaps;
         var r = 0;
         var g = 0;
         var b = 0;
         var a = 0;
         for (var t = 0; t < cnt; t++) {
-          var sx = left + t;
-          if (sx < 0) sx = 0;
-          else if (sx >= sw) sx = sw - 1;
-          var w = xTbl.weights[wBase + t];
-          var si = srcRowOff + sx * 4;
+          var w = xWeights[wBase + t];
+          var si = srcRowOff + xOffsets[wBase + t];
           r += srcRgba[si] * w;
           g += srcRgba[si + 1] * w;
           b += srcRgba[si + 2] * w;
           a += srcRgba[si + 3] * w;
         }
-        var di = dstRowOff + dx * 4;
+        var di = dstRowOff + (dx << 2);
         temp[di] = r;
         temp[di + 1] = g;
         temp[di + 2] = b;
@@ -167,44 +175,43 @@
 
     // Vertical pass: dw x sh -> dw x dh
     var out = new Uint8ClampedArray(dw * dh * 4);
+    var yCounts = yTbl.counts;
+    var yOffsets = yTbl.offsets;
+    var yWeights = yTbl.weights;
+    var yMaxTaps = yTbl.maxTaps;
+    var dw4 = dw * 4;
     for (var dy = 0; dy < dh; dy++) {
-      var top = yTbl.starts[dy];
-      var vCnt = yTbl.counts[dy];
-      var vwBase = dy * yTbl.maxTaps;
-      var outRow = dy * dw * 4;
-      for (var x = 0; x < dw; x++) {
+      var vCnt = yCounts[dy];
+      var vwBase = dy * yMaxTaps;
+      var outRow = dy * dw4;
+      for (var x4 = 0; x4 < dw4; x4 += 4) {
         var vr = 0;
         var vg = 0;
         var vb = 0;
         var va = 0;
         for (var vt = 0; vt < vCnt; vt++) {
-          var sy = top + vt;
-          if (sy < 0) sy = 0;
-          else if (sy >= sh) sy = sh - 1;
-          var vw = yTbl.weights[vwBase + vt];
-          var ti = (sy * dw + x) * 4;
+          var vw = yWeights[vwBase + vt];
+          var ti = yOffsets[vwBase + vt] + x4;
           vr += temp[ti] * vw;
           vg += temp[ti + 1] * vw;
           vb += temp[ti + 2] * vw;
           va += temp[ti + 3] * vw;
         }
-        var oi = outRow + x * 4;
-        out[oi] = clampByte(vr);
-        out[oi + 1] = clampByte(vg);
-        out[oi + 2] = clampByte(vb);
-        out[oi + 3] = clampByte(va);
+        var oi = outRow + x4;
+        out[oi] = vr <= 0 ? 0 : (vr >= 255 ? 255 : (vr + 0.5) | 0);
+        out[oi + 1] = vg <= 0 ? 0 : (vg >= 255 ? 255 : (vg + 0.5) | 0);
+        out[oi + 2] = vb <= 0 ? 0 : (vb >= 255 ? 255 : (vb + 0.5) | 0);
+        out[oi + 3] = va <= 0 ? 0 : (va >= 255 ? 255 : (va + 0.5) | 0);
       }
     }
 
-    // Luminance-weighted Unsharp Mask (3x3 Gaussian blur on Rec.601 Y)
+    // Luminance-weighted Unsharp Mask (3x3 Gaussian blur on Rec.601 Y, in-place on out)
     if (sharpen > 0 && dw >= 3 && dh >= 3) {
       var total = dw * dh;
       var luma = new Float32Array(total);
-      for (var p = 0; p < total; p++) {
-        var idx = p * 4;
+      for (var p = 0, idx = 0; p < total; p++, idx += 4) {
         luma[p] = 0.299 * out[idx] + 0.587 * out[idx + 1] + 0.114 * out[idx + 2];
       }
-      var sharpCopy = new Uint8ClampedArray(out);
       for (var py = 1; py < dh - 1; py++) {
         var rPrev = (py - 1) * dw;
         var rCur = py * dw;
@@ -218,9 +225,12 @@
           ) * 0.0625;
           var delta = (luma[center] - blur) * sharpen;
           var oi2 = center * 4;
-          out[oi2] = clampByte(sharpCopy[oi2] + delta);
-          out[oi2 + 1] = clampByte(sharpCopy[oi2 + 1] + delta);
-          out[oi2 + 2] = clampByte(sharpCopy[oi2 + 2] + delta);
+          var nr = out[oi2] + delta;
+          var ng = out[oi2 + 1] + delta;
+          var nb = out[oi2 + 2] + delta;
+          out[oi2] = nr <= 0 ? 0 : (nr >= 255 ? 255 : (nr + 0.5) | 0);
+          out[oi2 + 1] = ng <= 0 ? 0 : (ng >= 255 ? 255 : (ng + 0.5) | 0);
+          out[oi2 + 2] = nb <= 0 ? 0 : (nb >= 255 ? 255 : (nb + 0.5) | 0);
         }
       }
     }
@@ -234,17 +244,23 @@
   }
 
   /**
-   * Scaled perceptual redmean RGB Euclidean distance in [0, ~255].
+   * Scaled squared perceptual redmean distance (avoids sqrt in inner BFS loops; equals (d * 3)^2).
    */
-  function perceptualColorDistance(r1, g1, b1, r2, g2, b2) {
+  function perceptualColorDistSq(r1, g1, b1, r2, g2, b2) {
     var rMean = (r1 + r2) * 0.5;
     var dr = r1 - r2;
     var dg = g1 - g2;
     var db = b1 - b2;
-    var wR = 2 + rMean / 256;
-    var wG = 4;
-    var wB = 2 + (255 - rMean) / 256;
-    return Math.sqrt(wR * dr * dr + wG * dg * dg + wB * db * db) / 3;
+    var wR = 2 + rMean * 0.00390625;
+    var wB = 2 + (255 - rMean) * 0.00390625;
+    return wR * dr * dr + 4 * dg * dg + wB * db * db;
+  }
+
+  /**
+   * Scaled perceptual redmean RGB Euclidean distance in [0, ~255].
+   */
+  function perceptualColorDistance(r1, g1, b1, r2, g2, b2) {
+    return Math.sqrt(perceptualColorDistSq(r1, g1, b1, r2, g2, b2)) / 3;
   }
 
   /**
@@ -327,12 +343,20 @@
   }
 
   function minDistToClusters(r, g, b, clusters) {
-    var best = Infinity;
+    var bestSq = Infinity;
     for (var i = 0; i < clusters.length; i++) {
-      var d = perceptualColorDistance(r, g, b, clusters[i].r, clusters[i].g, clusters[i].b);
-      if (d < best) best = d;
+      var dSq = perceptualColorDistSq(r, g, b, clusters[i].r, clusters[i].g, clusters[i].b);
+      if (dSq < bestSq) bestSq = dSq;
     }
-    return best;
+    return Math.sqrt(bestSq) / 3;
+  }
+
+  function isWithinClusterTolerance(r, g, b, clusters, tolSq) {
+    for (var i = 0; i < clusters.length; i++) {
+      var c = clusters[i];
+      if (perceptualColorDistSq(r, g, b, c.r, c.g, c.b) <= tolSq) return true;
+    }
+    return false;
   }
 
   /**
@@ -347,6 +371,7 @@
     var h = dims.height;
     var options = opts || {};
     var tolerance = clampNum(Number(options.tolerance === undefined ? 38 : options.tolerance), 4, 200);
+    var tolSq = tolerance * tolerance * 9;
     var featherPx = clampNum(Math.round(Number(options.featherPx === undefined ? 2 : options.featherPx)), 0, 8);
 
     var clusters = extractBorderClusters(srcRgba, w, h, 4);
@@ -362,7 +387,7 @@
       if (visited[idx]) return;
       visited[idx] = 1;
       var pi = idx * 4;
-      if (srcRgba[pi + 3] < 24 || minDistToClusters(srcRgba[pi], srcRgba[pi + 1], srcRgba[pi + 2], clusters) <= tolerance) {
+      if (srcRgba[pi + 3] < 24 || isWithinClusterTolerance(srcRgba[pi], srcRgba[pi + 1], srcRgba[pi + 2], clusters, tolSq)) {
         bgMask[idx] = 1;
         queue[tail++] = idx;
       }
@@ -377,23 +402,54 @@
       if (w > 1) trySeedBorder(w - 1, y);
     }
 
-    var dx4 = [-1, 1, 0, 0];
-    var dy4 = [0, 0, -1, 1];
+    var wm1 = w - 1;
+    var hm1 = h - 1;
     while (head < tail) {
       var cur = queue[head++];
       var cx = cur % w;
       var cy = (cur - cx) / w;
-      for (var dir = 0; dir < 4; dir++) {
-        var nx = cx + dx4[dir];
-        var ny = cy + dy4[dir];
-        if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
-        var nIdx = ny * w + nx;
-        if (visited[nIdx]) continue;
-        visited[nIdx] = 1;
-        var ni = nIdx * 4;
-        if (srcRgba[ni + 3] < 24 || minDistToClusters(srcRgba[ni], srcRgba[ni + 1], srcRgba[ni + 2], clusters) <= tolerance) {
-          bgMask[nIdx] = 1;
-          queue[tail++] = nIdx;
+      if (cx > 0) {
+        var nL = cur - 1;
+        if (!visited[nL]) {
+          visited[nL] = 1;
+          var niL = nL * 4;
+          if (srcRgba[niL + 3] < 24 || isWithinClusterTolerance(srcRgba[niL], srcRgba[niL + 1], srcRgba[niL + 2], clusters, tolSq)) {
+            bgMask[nL] = 1;
+            queue[tail++] = nL;
+          }
+        }
+      }
+      if (cx < wm1) {
+        var nR = cur + 1;
+        if (!visited[nR]) {
+          visited[nR] = 1;
+          var niR = nR * 4;
+          if (srcRgba[niR + 3] < 24 || isWithinClusterTolerance(srcRgba[niR], srcRgba[niR + 1], srcRgba[niR + 2], clusters, tolSq)) {
+            bgMask[nR] = 1;
+            queue[tail++] = nR;
+          }
+        }
+      }
+      if (cy > 0) {
+        var nU = cur - w;
+        if (!visited[nU]) {
+          visited[nU] = 1;
+          var niU = nU * 4;
+          if (srcRgba[niU + 3] < 24 || isWithinClusterTolerance(srcRgba[niU], srcRgba[niU + 1], srcRgba[niU + 2], clusters, tolSq)) {
+            bgMask[nU] = 1;
+            queue[tail++] = nU;
+          }
+        }
+      }
+      if (cy < hm1) {
+        var nD = cur + w;
+        if (!visited[nD]) {
+          visited[nD] = 1;
+          var niD = nD * 4;
+          if (srcRgba[niD + 3] < 24 || isWithinClusterTolerance(srcRgba[niD], srcRgba[niD + 1], srcRgba[niD + 2], clusters, tolSq)) {
+            bgMask[nD] = 1;
+            queue[tail++] = nD;
+          }
         }
       }
     }
@@ -408,17 +464,31 @@
     }
 
     // Soft alpha feathering along foreground pixels adjacent to removed background
-    if (featherPx > 0) {
+    if (featherPx > 0 && removedPixels > 0 && removedPixels < total) {
       var distMap = new Int16Array(total);
       distMap.fill(-1);
       var fQueue = new Int32Array(total);
       var fHead = 0;
       var fTail = 0;
 
-      for (var bi = 0; bi < total; bi++) {
-        if (bgMask[bi]) {
-          distMap[bi] = 0;
-          fQueue[fTail++] = bi;
+      // Seed ONLY foreground pixels directly adjacent to removed background (distance 1)
+      for (var fy0 = 0; fy0 < h; fy0++) {
+        var rowStart = fy0 * w;
+        for (var fx0 = 0; fx0 < w; fx0++) {
+          var idx0 = rowStart + fx0;
+          if (bgMask[idx0]) {
+            distMap[idx0] = 0;
+            continue;
+          }
+          if (
+            (fx0 > 0 && bgMask[idx0 - 1]) ||
+            (fx0 < wm1 && bgMask[idx0 + 1]) ||
+            (fy0 > 0 && bgMask[idx0 - w]) ||
+            (fy0 < hm1 && bgMask[idx0 + w])
+          ) {
+            distMap[idx0] = 1;
+            fQueue[fTail++] = idx0;
+          }
         }
       }
 
@@ -426,24 +496,20 @@
         var fCur = fQueue[fHead++];
         var curDist = distMap[fCur];
         if (curDist >= featherPx) continue;
+        var nextDist = curDist + 1;
         var fx = fCur % w;
         var fy = (fCur - fx) / w;
-        for (var fd = 0; fd < 4; fd++) {
-          var fnx = fx + dx4[fd];
-          var fny = fy + dy4[fd];
-          if (fnx < 0 || fnx >= w || fny < 0 || fny >= h) continue;
-          var fnIdx = fny * w + fnx;
-          if (distMap[fnIdx] !== -1) continue;
-          distMap[fnIdx] = curDist + 1;
-          fQueue[fTail++] = fnIdx;
-        }
+        if (fx > 0 && distMap[fCur - 1] === -1) { distMap[fCur - 1] = nextDist; fQueue[fTail++] = fCur - 1; }
+        if (fx < wm1 && distMap[fCur + 1] === -1) { distMap[fCur + 1] = nextDist; fQueue[fTail++] = fCur + 1; }
+        if (fy > 0 && distMap[fCur - w] === -1) { distMap[fCur - w] = nextDist; fQueue[fTail++] = fCur - w; }
+        if (fy < hm1 && distMap[fCur + w] === -1) { distMap[fCur + w] = nextDist; fQueue[fTail++] = fCur + w; }
       }
 
-      for (var fi = 0; fi < total; fi++) {
-        if (bgMask[fi]) continue;
-        var dEdge = distMap[fi];
+      for (var fi = 0; fi < fTail; fi++) {
+        var pix = fQueue[fi];
+        var dEdge = distMap[pix];
         if (dEdge > 0 && dEdge <= featherPx) {
-          var pIdx = fi * 4;
+          var pIdx = pix * 4;
           var cDist = minDistToClusters(srcRgba[pIdx], srcRgba[pIdx + 1], srcRgba[pIdx + 2], clusters);
           var tEdge = dEdge / (featherPx + 1);
           var cFactor = clampNum((cDist - tolerance) / Math.max(tolerance, 16), 0, 1);
@@ -599,14 +665,27 @@
       }
     }
 
-    // Step 2: Damped 8-neighbor anisotropic harmonic relaxation
+    // Step 2: Damped 8-neighbor anisotropic harmonic relaxation (fast unrolled path for interior pixels)
+    var holeIsInterior = new Uint8Array(holeCount);
+    var wm1In = w - 1;
+    var hm1In = h - 1;
+    for (var ik = 0; ik < holeCount; ik++) {
+      var hIdx = holeList[ik];
+      var ix = hIdx % w;
+      var iy = (hIdx - ix) / w;
+      if (ix > 0 && ix < wm1In && iy > 0 && iy < hm1In) {
+        holeIsInterior[ik] = 1;
+      }
+    }
+
     var omega = 0.72;
+    var oneMinusOmega = 1 - omega;
+    var DIAG_W = 0.70710678;
     for (var it = 0; it < iterations; it++) {
-      var forward = (it % 2) === 0;
+      var forward = (it & 1) === 0;
       for (var k = 0; k < holeCount; k++) {
-        var hi = holeList[forward ? k : (holeCount - 1 - k)];
-        var hx = hi % w;
-        var hy = (hi - hx) / w;
+        var slot = forward ? k : (holeCount - 1 - k);
+        var hi = holeList[slot];
         var curR = bufR[hi];
         var curG = bufG[hi];
         var curB = bufB[hi];
@@ -616,29 +695,72 @@
         var aa = 0;
         var awSum = 0;
 
-        for (var d2 = 0; d2 < 8; d2++) {
-          var nx2 = hx + ox[d2];
-          var ny2 = hy + oy[d2];
-          if (nx2 < 0 || nx2 >= w || ny2 < 0 || ny2 >= h) continue;
-          var nIdx2 = ny2 * w + nx2;
-          var dr = bufR[nIdx2] - curR;
-          var dg = bufG[nIdx2] - curG;
-          var db = bufB[nIdx2] - curB;
-          var diff = (dr * dr + dg * dg + db * db) * 0.0005;
-          var anisoW = baseW[d2] / (1 + diff);
-          ar += bufR[nIdx2] * anisoW;
-          ag += bufG[nIdx2] * anisoW;
-          ab += bufB[nIdx2] * anisoW;
-          aa += bufA[nIdx2] * anisoW;
-          awSum += anisoW;
+        if (holeIsInterior[slot]) {
+          var n0 = hi - w - 1;
+          var dr = bufR[n0] - curR, dg = bufG[n0] - curG, db = bufB[n0] - curB;
+          var aw = DIAG_W / (1 + (dr * dr + dg * dg + db * db) * 0.0005);
+          ar += bufR[n0] * aw; ag += bufG[n0] * aw; ab += bufB[n0] * aw; aa += bufA[n0] * aw; awSum += aw;
+
+          var n1 = hi - w;
+          dr = bufR[n1] - curR; dg = bufG[n1] - curG; db = bufB[n1] - curB;
+          aw = 1 / (1 + (dr * dr + dg * dg + db * db) * 0.0005);
+          ar += bufR[n1] * aw; ag += bufG[n1] * aw; ab += bufB[n1] * aw; aa += bufA[n1] * aw; awSum += aw;
+
+          var n2 = hi - w + 1;
+          dr = bufR[n2] - curR; dg = bufG[n2] - curG; db = bufB[n2] - curB;
+          aw = DIAG_W / (1 + (dr * dr + dg * dg + db * db) * 0.0005);
+          ar += bufR[n2] * aw; ag += bufG[n2] * aw; ab += bufB[n2] * aw; aa += bufA[n2] * aw; awSum += aw;
+
+          var n3 = hi - 1;
+          dr = bufR[n3] - curR; dg = bufG[n3] - curG; db = bufB[n3] - curB;
+          aw = 1 / (1 + (dr * dr + dg * dg + db * db) * 0.0005);
+          ar += bufR[n3] * aw; ag += bufG[n3] * aw; ab += bufB[n3] * aw; aa += bufA[n3] * aw; awSum += aw;
+
+          var n4 = hi + 1;
+          dr = bufR[n4] - curR; dg = bufG[n4] - curG; db = bufB[n4] - curB;
+          aw = 1 / (1 + (dr * dr + dg * dg + db * db) * 0.0005);
+          ar += bufR[n4] * aw; ag += bufG[n4] * aw; ab += bufB[n4] * aw; aa += bufA[n4] * aw; awSum += aw;
+
+          var n5 = hi + w - 1;
+          dr = bufR[n5] - curR; dg = bufG[n5] - curG; db = bufB[n5] - curB;
+          aw = DIAG_W / (1 + (dr * dr + dg * dg + db * db) * 0.0005);
+          ar += bufR[n5] * aw; ag += bufG[n5] * aw; ab += bufB[n5] * aw; aa += bufA[n5] * aw; awSum += aw;
+
+          var n6 = hi + w;
+          dr = bufR[n6] - curR; dg = bufG[n6] - curG; db = bufB[n6] - curB;
+          aw = 1 / (1 + (dr * dr + dg * dg + db * db) * 0.0005);
+          ar += bufR[n6] * aw; ag += bufG[n6] * aw; ab += bufB[n6] * aw; aa += bufA[n6] * aw; awSum += aw;
+
+          var n7 = hi + w + 1;
+          dr = bufR[n7] - curR; dg = bufG[n7] - curG; db = bufB[n7] - curB;
+          aw = DIAG_W / (1 + (dr * dr + dg * dg + db * db) * 0.0005);
+          ar += bufR[n7] * aw; ag += bufG[n7] * aw; ab += bufB[n7] * aw; aa += bufA[n7] * aw; awSum += aw;
+        } else {
+          var hx = hi % w;
+          var hy = (hi - hx) / w;
+          for (var d2 = 0; d2 < 8; d2++) {
+            var nx2 = hx + ox[d2];
+            var ny2 = hy + oy[d2];
+            if (nx2 < 0 || nx2 >= w || ny2 < 0 || ny2 >= h) continue;
+            var nIdx2 = ny2 * w + nx2;
+            var bdr = bufR[nIdx2] - curR;
+            var bdg = bufG[nIdx2] - curG;
+            var bdb = bufB[nIdx2] - curB;
+            var anisoW = baseW[d2] / (1 + (bdr * bdr + bdg * bdg + bdb * bdb) * 0.0005);
+            ar += bufR[nIdx2] * anisoW;
+            ag += bufG[nIdx2] * anisoW;
+            ab += bufB[nIdx2] * anisoW;
+            aa += bufA[nIdx2] * anisoW;
+            awSum += anisoW;
+          }
         }
 
         if (awSum > 0) {
-          var invA = 1 / awSum;
-          bufR[hi] = curR * (1 - omega) + (ar * invA) * omega;
-          bufG[hi] = curG * (1 - omega) + (ag * invA) * omega;
-          bufB[hi] = curB * (1 - omega) + (ab * invA) * omega;
-          bufA[hi] = bufA[hi] * (1 - omega) + (aa * invA) * omega;
+          var invA = omega / awSum;
+          bufR[hi] = curR * oneMinusOmega + ar * invA;
+          bufG[hi] = curG * oneMinusOmega + ag * invA;
+          bufB[hi] = curB * oneMinusOmega + ab * invA;
+          bufA[hi] = bufA[hi] * oneMinusOmega + aa * invA;
         }
       }
     }

@@ -97,24 +97,27 @@
     const ui = getUI();
     const invoke = ui && ui._helpers && ui._helpers.invokeCompletion;
     if (typeof invoke !== 'function') return { note: '', captions: null };
+    let tid = null;
     try {
       const taskLabel = kind === 'image_gen'
         ? '给老师画一张插画'
         : (kind === 'music_gen' ? '给老师写一段原创配乐' : '给老师制作一个三幕分镜短视频');
-      const timer = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5500));
+      const timer = new Promise((_, rej) => { tid = setTimeout(() => rej(new Error('timeout')), 5500); });
+      const msgs = [
+        { role: 'system', content: (student && student.persona) || `你是「${(student && student.name) || '学生'}」，请维持你的性格与口癖。` },
+        { role: 'user', content: `老师希望你${taskLabel}，主题是「${prompt}」。请用 1 句温馨简短的中文回应老师（不要超过 60 字）。` },
+      ];
       const reply = await Promise.race([
-        invoke(
-          `你是「${student.name}」。老师希望你${taskLabel}，主题是「${prompt}」。` +
-          `请维持你的性格，用 1 句温馨简短的中文回应老师（不要超过 60 字）。`,
-          student.chatId,
-          student.name
-        ),
+        invoke(msgs, { temperature: 0.75, maxTokens: 120 }),
         timer,
       ]);
-      const clean = String(reply || '').trim().replace(/\s+/g, ' ').slice(0, 90);
+      const rawText = (reply && typeof reply === 'object') ? (reply.text || reply.content || '') : reply;
+      const clean = String(rawText || '').trim().replace(/\s+/g, ' ').slice(0, 90);
       return { note: clean ? `「${student.name}」：${clean}` : '', captions: null };
     } catch {
       return { note: '', captions: null };
+    } finally {
+      if (tid) clearTimeout(tid);
     }
   }
 
@@ -151,8 +154,9 @@
       };
     }
 
+    let stream = null;
     try {
-      const stream = canvas.captureStream(budget.fps);
+      stream = canvas.captureStream(budget.fps);
       const chunks = [];
       const rec = new MediaRecorder(stream, { mimeType: mime });
       rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
@@ -161,9 +165,12 @@
 
       const frameMs = Math.max(35, Math.round(1000 / budget.fps));
       for (let i = 0; i < totalFrames; i++) {
+        const t0 = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
         const f = synth.renderVideoFrameRgba(plan, i, totalFrames, budget.videoWidth, budget.videoHeight, reusableRgba);
         ctx.putImageData(new ImageData(f.rgba, budget.videoWidth, budget.videoHeight), 0, 0);
-        await new Promise((r) => setTimeout(r, frameMs));
+        const elapsed = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - t0;
+        const waitMs = Math.max(4, Math.round(frameMs - elapsed));
+        await new Promise((r) => setTimeout(r, waitMs));
       }
 
       rec.stop();
@@ -187,6 +194,9 @@
         engine: 'offline-canvas-recorder',
       };
     } finally {
+      if (stream) {
+        try { stream.getTracks().forEach((tr) => tr.stop()); } catch {}
+      }
       canvas.width = 0;
       canvas.height = 0;
     }
