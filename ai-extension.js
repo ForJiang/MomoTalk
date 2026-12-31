@@ -293,10 +293,34 @@
   function loadVisDescs() {
     return readCachedJsonMap(VIS_KEY);
   }
+  function visDescKey(rawUrl) {
+    const s = String(rawUrl || '');
+    if (!s) return '';
+    if (s.length <= 256 && !/^data:/i.test(s)) return s;
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b1;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+      h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+    }
+    return 'd:' + s.length + ':' + h1.toString(16) + h2.toString(16);
+  }
+  function getVisDescEntry(store, rawUrl) {
+    if (!store || !rawUrl) return null;
+    const k = visDescKey(rawUrl);
+    return (k && store[k]) || store[String(rawUrl)] || null;
+  }
   function saveVisDesc(rawUrl, desc) {
     try {
+      const key = visDescKey(rawUrl);
+      if (!key) return;
       const store = loadVisDescs();
-      store[String(rawUrl)] = { desc, t: Date.now() };
+      store[key] = { desc, t: Date.now() };
+      const rawKey = String(rawUrl);
+      if (key !== rawKey && Object.prototype.hasOwnProperty.call(store, rawKey)) {
+        delete store[rawKey];
+      }
       const keys = Object.keys(store);
       if (keys.length > MAX_VIS_CACHE) {
         keys.sort((k1, k2) => (store[k1]?.t || 0) - (store[k2]?.t || 0));
@@ -479,12 +503,20 @@
         stripped = strayClose[2];
       }
     }
+    // 5) 容错：输出在思考段内被截断（有起始思考标签但缺少闭合标签），剥离未闭合标签避免原始令牌泄漏
+    stripped = stripped.replace(/(?:<(?:think|thought|reasoning)>|<\|channel>thought\b[\r\n]*|<\|thought\|>|\[THINK\])([\s\S]*)$/i, (_m, inner) => {
+      addThink(inner);
+      return '';
+    });
     stripped = stripped.trim();
 
-    const text = stripped || rawText;
+    const fallbackText = extraParts.length
+      ? rawText.replace(/<\/?(?:think|thought|reasoning)>|<\|channel>thought\b|<channel\|>|<\|\/?thought\|>|\[\/?THINK\]/gi, '').trim()
+      : rawText;
+    const text = stripped || fallbackText || rawText;
     const thinking = stripped
       ? extraParts.join('\n\n').trim()
-      : extraParts.filter((x) => !rawText.includes(x)).join('\n\n').trim();
+      : extraParts.filter((x) => !text.includes(x)).join('\n\n').trim();
     return { text, thinking };
   }
 
@@ -561,10 +593,10 @@
     let lastErr = null;
     let localRetried = false;
     let extraThinkDisabled = disableThinking;
+    let curModel = activeModel;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         if (attempt > 0 && !localRetried && !extraThinkDisabled) await new Promise((r) => setTimeout(r, 800));
-        const curModel = String(ov.model || S.model || '').trim();
         const reqPayload = {
           model: curModel,
           messages,
@@ -607,9 +639,18 @@
               lastErr = new Error(a('ollamaNoModel', '已连接本机 Ollama，但尚未下载聊天模型（请在终端运行 ollama pull qwen2.5:7b 或 qwen2.5:1.5b）'));
               break;
             }
-            if (!list.includes(S.model) && syncLocalOllamaModel(list, true)) {
-              attempt = -1; // 切换至本机已安装模型后立即重试
-              continue;
+            if (!list.includes(curModel)) {
+              if (syncLocalOllamaModel(list, true)) {
+                curModel = S.model;
+                attempt = -1; // 切换至本机已安装模型后立即重试
+                continue;
+              }
+              const bestLocal = pickBestLocalChatModel(list);
+              if (bestLocal && bestLocal !== curModel) {
+                curModel = bestLocal;
+                attempt = -1;
+                continue;
+              }
             }
           } catch {}
         }
@@ -879,22 +920,36 @@
     const mem = state.id != null ? memoryFor(state.id) : '';
     if (mem) sys += '\n\n【你们更早对话的记忆摘要】\n' + mem;
     if (imageList && imageList.length) {
+      const promptImages = imageList.slice(0, 12);
       sys += '\n\n【发送图片】如果当前语境适合发一张图片（照片、表情包等），可以在回复的最后另起一行输出 [图:编号]。当前可用图片：\n'
-        + imageList.map((im, i) => `${i + 1}. ${im.name}`).join('\n')
+        + promptImages.map((im, i) => `${i + 1}. ${im.name}`).join('\n')
         + '\n没有合适的图片就不要使用该标记，也绝不要编造其它图片地址或链接。';
     }
     const visDescs = loadVisDescs();
     const visFor = (rawUrl) => {
-      const hit = visDescs[rawUrl];
+      const hit = getVisDescEntry(visDescs, rawUrl);
       return hit ? '[图片：' + String(hit.desc).slice(0, 120) + ']' : '[图片]';
     };
-    const msgs = [{ role: 'system', content: sys }];
+    const MAX_MSG_CHARS = 2000;
+    const MAX_HISTORY_CHARS = 14000;
+    const rawHist = [];
     for (const m of state.history) {
       if (!m.text) continue;
-      const t = m.text === '[图片]' ? visFor(m.rawUrl || '') : m.text;
-      if (m.role === 'sensei') msgs.push({ role: 'user', content: t });
-      else if (m.role === 'student') msgs.push({ role: 'assistant', content: t });
+      let t = m.text === '[图片]' ? visFor(m.rawUrl || '') : String(m.text);
+      if (t.length > MAX_MSG_CHARS) t = t.slice(0, MAX_MSG_CHARS) + '…';
+      if (m.role === 'sensei') rawHist.push({ role: 'user', content: t });
+      else if (m.role === 'student') rawHist.push({ role: 'assistant', content: t });
     }
+    const trimmedHist = [];
+    let usedChars = 0;
+    for (let i = rawHist.length - 1; i >= 0; i--) {
+      const len = rawHist[i].content.length;
+      if (trimmedHist.length > 0 && usedChars + len > MAX_HISTORY_CHARS) break;
+      trimmedHist.push(rawHist[i]);
+      usedChars += len;
+    }
+    trimmedHist.reverse();
+    const msgs = [{ role: 'system', content: sys }, ...trimmedHist];
     if (msgs.length === 1) {
       msgs.push({ role: 'user', content: '……' });
     } else if (msgs[msgs.length - 1].role === 'assistant') {
@@ -1022,15 +1077,17 @@
   async function maybeSummarize(id, name) {
     if (summarizing || id == null) return;
     summarizing = true;
+    const cid = String(id);
+    const startEpoch = getChatEpoch(cid);
     try {
       const st = window.__mmtChatState && window.__mmtChatState(id);
-      if (!st || String(st.id) !== String(id)) return;
+      if (!st || String(st.id) !== cid) return;
       const memories = loadMemories();
-      const rec = memories[String(id)] || { summary: '', upto: 0 };
+      const rec = memories[cid] ? { ...memories[cid] } : { summary: '', upto: 0 };
       const olderEnd = Math.max(0, st.count - 24); // 最近 24 条之外的更早部分
       if (olderEnd < rec.upto) {
         rec.upto = olderEnd;
-        memories[String(id)] = rec;
+        memories[cid] = rec;
         try { localStorage.setItem(MEM_KEY, JSON.stringify(memories)); } catch {}
         return;
       }
@@ -1048,9 +1105,12 @@
       const summary = await chatCompletion([
         { role: 'user', content: `以下是学生「${name || '学生'}」与老师的较早对话记录。${prevSection ? '请将已有长期记忆与新增对话合并精简，' : ''}请用不超过 200 字总结需要长期记住的信息（彼此的称呼、身份与事实、约定过的事、重要喜好与情绪基调），直接输出摘要本身，不要评论：\n\n${prevSection}【新增较早对话】\n${transcript}` },
       ], 0.3, { disableThinking: true });
+      if (getChatEpoch(cid) !== startEpoch || !isChatStillPresent(cid)) return;
+      const cleanSummary = String(summary || '').trim();
+      if (!cleanSummary) return;
       const memories2 = loadMemories();
-      const merged = rec.summary ? summary.slice(0, MAX_MEM_CHARS) : summary.slice(0, 500);
-      memories2[String(id)] = {
+      const merged = rec.summary ? cleanSummary.slice(0, MAX_MEM_CHARS) : cleanSummary.slice(0, 500);
+      memories2[cid] = {
         summary: merged,
         upto: batchEnd,
       };
@@ -1080,7 +1140,7 @@
       const liveState0 = (window.__mmtChatState && window.__mmtChatState(targetChatId)) || initState;
       const last0 = liveState0.history.length ? liveState0.history[liveState0.history.length - 1] : null;
       const visDescs0 = loadVisDescs();
-      if (S.visOn !== false && last0 && last0.role === 'sensei' && last0.rawUrl && !visDescs0[last0.rawUrl]) {
+      if (S.visOn !== false && last0 && last0.role === 'sensei' && last0.rawUrl && !getVisDescEntry(visDescs0, last0.rawUrl)) {
         toast(a('visDoing', '正在识别图片内容…（首次需加载视觉模型，请稍候）'), true);
         try {
           const desc = await describeImage(last0.rawUrl);
@@ -1183,7 +1243,7 @@
         }
       }
       // 视觉识别：仅当最新图片尚未缓存时后台“看图”
-      if (S.visOn !== false && imgUrls.length && !loadVisDescs()[String(imgUrls[0])]) {
+      if (S.visOn !== false && imgUrls.length && !getVisDescEntry(loadVisDescs(), imgUrls[0])) {
         (async () => {
           try {
             const desc = await describeImage(imgUrls[0]);
@@ -1195,7 +1255,9 @@
     } catch (e) {
       const curOpen = window.__mmtChatState && window.__mmtChatState();
       if (curOpen && curOpen.id != null && String(curOpen.id) === cid) removeTyping(cid);
-      toast(a('fail', 'AI 回复失败：') + (e.message || e), false);
+      if (getChatEpoch(cid) === startEpoch && isChatStillPresent(cid)) {
+        toast(a('fail', 'AI 回复失败：') + (e.message || e), false);
+      }
     } finally {
       finishChatRequest(cid, targetChatId, reqToken);
     }

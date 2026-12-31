@@ -18,6 +18,11 @@
     user-select: none;
 }
 
+input, textarea, .msg-bubble, .mmt-think-body {
+    user-select: text;
+    -webkit-user-select: text;
+}
+
 html, body {
     width: 100%;
     height: 100%;

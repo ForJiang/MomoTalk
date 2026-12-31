@@ -90,8 +90,8 @@
             if (nv !== v) { try { localStorage.setItem(k, nv); } catch {} }
           }
         }
-        try { localStorage.setItem(LAST_ASSET_BASE_KEY, cur); } catch {}
-        if (typeof chats !== 'undefined' && chats && typeof chats === 'object') {
+        const hasInMemChats = typeof chats !== 'undefined' && chats && typeof chats === 'object';
+        if (hasInMemChats) {
           Object.values(chats).forEach((arr) => {
             if (!Array.isArray(arr)) return;
             arr.forEach((b) => {
@@ -105,6 +105,7 @@
               });
             });
           });
+          try { localStorage.setItem(LAST_ASSET_BASE_KEY, cur); } catch {}
         }
       }
     } catch {}
@@ -423,14 +424,18 @@
     return new Promise((resolve) => {
       if (!dataUrl) { try { localStorage.removeItem(MYAV_KEY); } catch {} resolve(''); return; }
       if (!isSafeAvatarUrl(dataUrl)) { resolve(''); return; }
+      const persist = (val) => {
+        if (!val || !isSafeAvatarUrl(val)) return '';
+        try { localStorage.setItem(MYAV_KEY, val); return val; } catch { return ''; }
+      };
       // 压缩到 256px 再存,避免 localStorage 膨胀(复用上游 compressImage)
       if (typeof window.compressImage === 'function') {
         window.compressImage(dataUrl, 256, 0.85).then((small) => {
-          const safe = isSafeAvatarUrl(small) ? small : (isSafeAvatarUrl(dataUrl) ? dataUrl : '');
-          if (safe) { try { localStorage.setItem(MYAV_KEY, safe); } catch {} }
-          resolve(safe);
-        }).catch(() => { try { localStorage.setItem(MYAV_KEY, dataUrl); } catch {} resolve(dataUrl); });
-      } else { try { localStorage.setItem(MYAV_KEY, dataUrl); } catch {} resolve(dataUrl); }
+          resolve(persist(isSafeAvatarUrl(small) ? small : dataUrl));
+        }).catch(() => resolve(''));
+      } else {
+        resolve(persist(dataUrl));
+      }
     });
   }
   function openMyAvatarModal() {

@@ -1002,8 +1002,19 @@
     const sendImage = async (file) => {
       if (!file || !file.type.startsWith('image/')) return;
       if (typeof currentStudentId === 'undefined' || !currentStudentId) return;
+      if (typeof playback !== 'undefined' && playback) return;
       const targetChatId = currentStudentId;
+      const targetRole = (typeof currentRole !== 'undefined' && currentRole) ? currentRole : 'sensei';
       const reader = new FileReader();
+      reader.onerror = () => {
+        document.querySelectorAll('.mmt-img-toast').forEach((t) => t.remove());
+        const t = document.createElement('div');
+        t.className = 'mmt-img-toast';
+        t.style.background = 'rgba(217,83,79,.95)';
+        t.textContent = IMG_ERR_LABELS[window.__MMT_LOCALE] || IMG_ERR_LABELS['zh-CN'];
+        document.body.appendChild(t);
+        setTimeout(() => t.remove(), 3000);
+      };
       reader.onload = async () => {
         try {
           let payload = String(reader.result || '');
@@ -1013,18 +1024,32 @@
           if (typeof currentStudentId === 'undefined' || String(currentStudentId) !== String(targetChatId)) return;
           const url = await window.mmtImages.save(payload);
           if (!url) {
-            document.querySelectorAll('.mmt-img-toast').forEach((t) => t.remove());
-            const t = document.createElement('div');
-            t.className = 'mmt-img-toast';
-            t.style.background = 'rgba(217,83,79,.95)';
-            t.textContent = IMG_ERR_LABELS[window.__MMT_LOCALE] || IMG_ERR_LABELS['zh-CN'];
-            document.body.appendChild(t);
-            setTimeout(() => t.remove(), 3000);
+            reader.onerror();
             return;
           }
           if (typeof currentStudentId === 'undefined' || String(currentStudentId) !== String(targetChatId)) return;
-          input.value = url;
-          window.sendMessage();
+          if (typeof playback !== 'undefined' && playback) return;
+          // 直接推送图片消息盒子，不覆盖用户正在输入栏里打字的未发草稿
+          if (typeof emptyBox === 'function' && typeof newItem === 'function' && typeof chats !== 'undefined') {
+            const box = emptyBox(targetRole);
+            box.items.push(newItem('image', { src: url }));
+            if (!Array.isArray(chats[targetChatId])) chats[targetChatId] = [];
+            chats[targetChatId].push(box);
+            if (typeof saveChats === 'function') saveChats();
+            if (typeof renderChat === 'function') renderChat();
+            try {
+              if (targetRole === 'sensei' && localStorage.getItem('mmt_demo_mode_v1') !== '1'
+                  && window.mmtAi && window.mmtAi.settings && window.mmtAi.settings.enabled
+                  && typeof window.mmtAi.generate === 'function') {
+                setTimeout(() => window.mmtAi.generate(targetChatId), 600);
+              }
+            } catch {}
+          } else {
+            const prevDraft = input.value;
+            input.value = url;
+            window.sendMessage();
+            if (prevDraft && input.value === '') input.value = prevDraft;
+          }
         } catch {}
       };
       reader.readAsDataURL(file);
@@ -1045,7 +1070,10 @@
       dragDepth = 0;
       document.body.classList.remove('mmt-dragging');
     };
+    window.addEventListener('blur', window.__mmtResetDrag);
+    document.addEventListener('dragend', window.__mmtResetDrag);
     document.addEventListener('dragenter', (e) => {
+      if (typeof currentStudentId === 'undefined' || !currentStudentId) return;
       if (e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files')) {
         dragDepth++;
         document.body.classList.add('mmt-dragging');
@@ -1549,7 +1577,7 @@
               ? { id: (typeof uid === 'function') ? uid('i') : 'i' + tsNow(), type: 'image', src: String(text) }
               : { id: (typeof uid === 'function') ? uid('i') : 'i' + tsNow(), type: 'text', text: String(text) };
             if (!isImg && meta && typeof meta.thinking === 'string' && meta.thinking.trim()) {
-              item.thinking = meta.thinking.trim();
+              item.thinking = meta.thinking.trim().slice(0, 12000);
             }
             const last = boxes.length ? boxes[boxes.length - 1] : null;
             if (last && last.role === 'student') {
@@ -1581,7 +1609,7 @@
             ? { id: (typeof uid === 'function') ? uid('i') : 'i' + tsNow(), type: 'image', src: String(text) }
             : { id: (typeof uid === 'function') ? uid('i') : 'i' + tsNow(), type: 'text', text: String(text) };
           if (!isImg && meta && typeof meta.thinking === 'string' && meta.thinking.trim()) {
-            item.thinking = meta.thinking.trim();
+            item.thinking = meta.thinking.trim().slice(0, 12000);
           }
           const boxes = chats[targetSid];
           const last = boxes.length ? boxes[boxes.length - 1] : null;
@@ -1658,7 +1686,7 @@
     } catch (e) { return null; }
   };
 
-  // 学生名单（供语音设置的学生音色分配使用，适配 v8 s.studentId）
+  // 学生名单（供语音设置的学生音色分配使用，适配 v8 s.studentId；同步更新 searchText 支持多语言检索）
   function applyLocaleNames() {
     const loc = window.__MMT_LOCALE || 'zh-CN';
     if (loc === 'zh-CN') return 0;
@@ -1676,6 +1704,10 @@
       const suffix = mm ? ((mm[2] || '') + (mm[3] || '')) : '';
       const nn = full + suffix;
       if (nn !== s.displayName) { s.displayName = nn; s.shortName = giv || full; n++; }
+      const extraTokens = [nn, full, fam, giv].filter(Boolean).join(' ').toLowerCase();
+      if (extraTokens && (!s.searchText || !s.searchText.includes(full.toLowerCase()))) {
+        s.searchText = ((s.searchText || '') + ' ' + extraTokens).trim();
+      }
     }
     return n;
   }
@@ -1726,20 +1758,32 @@
     window.expandStudents.__mmtFilterTest = true;
   }
 
-  // 挂钩 renderContactList：即使 loadLibrary 在稍后或下拉刷新重跑，也能即时完成学生译名同步（无泄漏轮询）
+  // 挂钩 renderContactList：仅在学生库实例变化或语言变化时执行译名与过滤同步，避免每次搜索按键扫描 800 条学生
+  let lastLocaleSyncedLib = null;
+  let lastLocaleSyncedKey = '';
   function patchContactRenderForLocale() {
     if (typeof window.renderContactList !== 'function' || window.renderContactList.__mmtLocaleHook) return;
     const orig = window.renderContactList;
     window.renderContactList = function () {
+      let syncedNow = false;
       if (typeof libraryReady !== 'undefined' && libraryReady) {
-        try { pruneHiddenTestStudents(); applyLocaleNames(); localeNamesApplied = true; } catch {}
+        const curLib = (typeof library !== 'undefined') ? library : null;
+        const curLoc = String(window.__MMT_LOCALE || 'zh-CN');
+        if (!localeNamesApplied || curLib !== lastLocaleSyncedLib || curLoc !== lastLocaleSyncedKey) {
+          try { pruneHiddenTestStudents(); applyLocaleNames(); localeNamesApplied = true; } catch {}
+          lastLocaleSyncedLib = (typeof library !== 'undefined') ? library : curLib;
+          lastLocaleSyncedKey = curLoc;
+          syncedNow = true;
+        }
       }
       const res = orig.apply(this, arguments);
-      try {
-        if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
-          window.dispatchEvent(new CustomEvent('mmt:contacts-updated'));
-        }
-      } catch {}
+      if (syncedNow) {
+        try {
+          if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('mmt:contacts-updated'));
+          }
+        } catch {}
+      }
       return res;
     };
     window.renderContactList.__mmtLocaleHook = true;
@@ -1972,19 +2016,23 @@
       bootTimer = null;
     }
   };
+  const startBootWatch = () => {
+    if (!runAllPatches() && !bootTimer) {
+      bootTimer = setInterval(() => {
+        if (runAllPatches() || ++initTicks >= 40) {
+          clearInterval(bootTimer);
+          bootTimer = null;
+        }
+      }, 250);
+    }
+  };
   if (typeof window.addEventListener === 'function') {
     window.addEventListener('mmt:library-ready', finishBootIfReady, { once: true });
   }
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', finishBootIfReady);
-  }
-  if (!runAllPatches()) {
-    bootTimer = setInterval(() => {
-      if (runAllPatches() || ++initTicks >= 40) {
-        clearInterval(bootTimer);
-        bootTimer = null;
-      }
-    }, 250);
+    document.addEventListener('DOMContentLoaded', startBootWatch, { once: true });
+  } else {
+    startBootWatch();
   }
 
   function revealApp() {

@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
+<link rel="preconnect" href="https://static.kivo.wiki" crossorigin>
 <link rel="icon" id="favicon" type="image/png" href="./resources/MomoTalk_favicon.png">
 <link rel="shortcut icon" id="favicon-shortcut" type="image/png" href="./resources/MomoTalk_favicon.png">
 <link rel="apple-touch-icon" id="apple-touch-icon" href="./resources/MomoTalk_favicon.png">
@@ -322,7 +323,7 @@
 
 </div>
 
-<script src="./resources/chat_screenshot.js"></script>
+<script defer src="./resources/chat_screenshot.js"></script>
 <script>
 const DATAS_URL = './resources/running_datas.json';
 
@@ -645,7 +646,8 @@ document.addEventListener('error', function (e) {
     let retries = parseInt(img.dataset.retries || '0', 10);
 
     // retries 0 / 1：保留 no-referrer 并通过限流队列（并发<=3）退避重拉，避免 400+ 头像二次并发轰炸 CDN
-    if (retries === 0 || retries === 1) {
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (!isOffline && (retries === 0 || retries === 1)) {
         const nextRetry = retries + 1;
         const delayMs = retries === 0 ? 250 : 650;
         img.dataset.retries = String(nextRetry);
@@ -661,7 +663,7 @@ document.addEventListener('error', function (e) {
     }
 
     // retries 2：若配置了 imageProxy，为外链静态资源尝试一次代理兜底
-    if (retries === 2) {
+    if (!isOffline && retries === 2) {
         img.dataset.retries = '3';
         const proxyTmpl = typeof screenshotImageProxy === 'function' ? screenshotImageProxy() : '';
         if (proxyTmpl && proxyTmpl.includes('{url}') && /^https?:\/\//i.test(origSrc) && !curSrc.includes('images.weserv.nl')) {
@@ -1361,7 +1363,12 @@ function expandStudents(rawList) {
         const shortName = givenCn || familyCn || fullName;
 
         const introduction = pickDescription(raw);
-        const gallery = normalizeGallery(raw.gallery);
+        const rawGallery = raw.gallery;
+        let cachedGallery = null;
+        const getLazyGallery = () => {
+            if (cachedGallery === null) cachedGallery = normalizeGallery(rawGallery);
+            return cachedGallery;
+        };
 
         const familyName = raw.familyName || {};
         const givenName = raw.givenName || {};
@@ -1397,7 +1404,7 @@ function expandStudents(rawList) {
         while (usedIds.has(mainId)) mainId = mainId * 100 + 1;
         usedIds.add(mainId);
 
-        result.push({
+        const mainEntry = {
             id: mainId,
             baseId: baseId,
             skinIndex: mainSkinIndex,
@@ -1407,10 +1414,11 @@ function expandStudents(rawList) {
             introduction: introduction,
             familyName: familyName,
             givenName: givenName,
-            gallery: gallery,
             skinName: '',
             searchText: [fullName, familyCn, givenCn].filter(Boolean).join(' ').toLowerCase()
-        });
+        };
+        Object.defineProperty(mainEntry, 'gallery', { enumerable: true, configurable: true, get: getLazyGallery });
+        result.push(mainEntry);
 
         skinList.forEach((skin, idx) => {
             if (idx === mainSkinIndex) return;
@@ -1434,7 +1442,7 @@ function expandStudents(rawList) {
             ) || baseAvatar;
             const displayName = fullName + '（' + skinName + '）';
 
-            result.push({
+            const skinEntry = {
                 id: entryId,
                 baseId: baseId,
                 skinIndex: idx,
@@ -1444,10 +1452,11 @@ function expandStudents(rawList) {
                 introduction: introduction,
                 familyName: familyName,
                 givenName: givenName,
-                gallery: gallery,
                 skinName: skinName,
                 searchText: [fullName, skinName, familyCn, givenCn].filter(Boolean).join(' ').toLowerCase()
-            });
+            };
+            Object.defineProperty(skinEntry, 'gallery', { enumerable: true, configurable: true, get: getLazyGallery });
+            result.push(skinEntry);
         });
     });
 
@@ -1702,7 +1711,9 @@ async function loadLibrary() {
     }
 
     try {
-        const res = await fetch(url, { cache: 'no-cache' });
+        const pref = (url === './resources/students.json' && prefetchedStudentsPromise) ? prefetchedStudentsPromise : null;
+        prefetchedStudentsPromise = null;
+        const res = (pref ? await pref : null) || await fetch(url);
         if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + res.statusText);
         const data = await res.json();
         if (!Array.isArray(data)) throw new Error('students.json 的顶层结构应为数组');
@@ -2342,6 +2353,12 @@ function openChat(chatId) {
     const headerAvatar = document.getElementById('chat-header-avatar');
     headerAvatar.dataset.fallback = fallbackAvatar(stu.displayName);
     headerAvatar.removeAttribute('data-retries');
+    delete headerAvatar.dataset.origSrc;
+    delete headerAvatar.dataset.activeSrc;
+    delete headerAvatar.dataset.retryUrl;
+    delete headerAvatar.dataset.proxyUrl;
+    delete headerAvatar.dataset.normalizedOnce;
+    delete headerAvatar.dataset.failedSrc;
     headerAvatar.src = stu.avatar || fallbackAvatar(stu.displayName);
     document.getElementById('chat-header-name').textContent = stu.displayName;
 
@@ -2497,7 +2514,7 @@ function bindImageAutoScrollForNodes(container, roots) {
     for (let i = 0; i < roots.length; i++) {
         const root = roots[i];
         if (!root || typeof root.querySelectorAll !== 'function') continue;
-        root.querySelectorAll('img').forEach(img => {
+        root.querySelectorAll('img.msg-image, img.emoji-img').forEach(img => {
             if (img.complete) return;
             img.addEventListener('load', () => {
                 if (!currentStudentId || playback) return;
@@ -2697,7 +2714,7 @@ function renderChat() {
 // 图片是懒加载/异步加载的：加载完成后如果用户仍在底部附近，就继续贴底，
 // 否则（用户正在往上翻）不要打扰。
 function bindImageAutoScroll(container) {
-    container.querySelectorAll('img').forEach(img => {
+    container.querySelectorAll('img.msg-image, img.emoji-img').forEach(img => {
         if (img.complete) return;
         img.addEventListener('load', () => {
             if (!currentStudentId || playback) return;
@@ -2971,8 +2988,16 @@ function sendEmoji(index) {
 
 function compressImage(dataUrl, maxSide, quality) {
     return new Promise((resolve, reject) => {
+        const raw = String(dataUrl || '');
+        // 保留动态 GIF 原图（<= 2.5MB），避免画到 canvas 变成静态第一帧
+        if (/^data:image\/gif;base64,/i.test(raw) && raw.length <= 3500000) {
+            resolve(raw);
+            return;
+        }
+        const keepAlpha = /^data:image\/(png|webp);base64,/i.test(raw);
         const img = new Image();
         img.onload = () => {
+            const canvas = document.createElement('canvas');
             try {
                 let w = img.naturalWidth || img.width;
                 let h = img.naturalHeight || img.height;
@@ -2980,18 +3005,33 @@ function compressImage(dataUrl, maxSide, quality) {
                 const scale = Math.min(1, maxSide / Math.max(w, h));
                 w = Math.max(1, Math.round(w * scale));
                 h = Math.max(1, Math.round(h * scale));
-                const canvas = document.createElement('canvas');
                 canvas.width = w;
                 canvas.height = h;
                 const ctx = canvas.getContext('2d');
-                ctx.fillStyle = '#ffffff';
-                ctx.fillRect(0, 0, w, h);
+                if (!keepAlpha) {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, w, h);
+                }
                 ctx.drawImage(img, 0, 0, w, h);
-                resolve(canvas.toDataURL('image/jpeg', quality));
-            } catch (err) { reject(err); }
+                let out = '';
+                if (keepAlpha) {
+                    out = canvas.toDataURL('image/webp', quality);
+                    if (!out || !out.startsWith('data:image/webp')) {
+                        out = canvas.toDataURL('image/png');
+                    }
+                } else {
+                    out = canvas.toDataURL('image/jpeg', quality);
+                }
+                resolve(out);
+            } catch (err) {
+                reject(err);
+            } finally {
+                canvas.width = 0;
+                canvas.height = 0;
+            }
         };
         img.onerror = () => reject(new Error('图片解析失败'));
-        img.src = dataUrl;
+        img.src = raw;
     });
 }
 
@@ -3868,6 +3908,8 @@ function screenshotImageProxy() {
     return typeof sc.imageProxy === 'string' ? sc.imageProxy.trim() : '';
 }
 
+let screenshotReqSeq = 0;
+
 function takeScreenshot() {
     if (!currentStudentId) return;
     if (playback) stopPlayback(false);
@@ -3882,6 +3924,7 @@ function takeScreenshot() {
         showToast(T('screenshotUnavailable', null, '截图模块未加载，请检查 resources/chat_screenshot.js'));
         return;
     }
+    const reqId = ++screenshotReqSeq;
     const content = document.getElementById('chat-content');
     const width = Math.max(300, Math.min(460, (content ? content.clientWidth : 360)));
     showModal(T('screenshotTitle', null, '聊天截图'),
@@ -3900,8 +3943,28 @@ function takeScreenshot() {
         }
     }).then(res => {
         const canvas = res && res.canvas ? res.canvas : res;
-        if (!canvas || typeof canvas.toDataURL !== 'function') throw new Error('截图模块返回格式错误');
+        const releaseCanvas = () => {
+            if (canvas) { try { canvas.width = 0; canvas.height = 0; } catch {} }
+        };
+        if (reqId !== screenshotReqSeq || !modalOverlay.classList.contains('active')) {
+            releaseCanvas();
+            return;
+        }
+        if (!canvas || typeof canvas.toDataURL !== 'function') {
+            releaseCanvas();
+            throw new Error('截图模块返回格式错误');
+        }
         const showPreview = (previewSrc, blobObj) => {
+            if (reqId !== screenshotReqSeq || !modalOverlay.classList.contains('active')) {
+                if (previewSrc && previewSrc.startsWith('blob:')) { try { URL.revokeObjectURL(previewSrc); } catch {} }
+                return;
+            }
+            if (!previewSrc || previewSrc === 'data:,') {
+                showModal(T('screenshotFailTitle', null, '截图失败'),
+                    `<div style="font-size:13px;color:#666;line-height:1.7;text-align:center;">${escapeHtml(T('screenshotTooLong', null, '对话过长超出浏览器画布限制，建议分段导出截图。'))}</div>`,
+                    [{ text: T('notReadyOk', null, '知道了'), class: 'confirm', onClick: closeModal }]);
+                return;
+            }
             const html = `<div class="screenshot-wrap"><img id="screenshot-preview-img" src="${previewSrc}" alt=""></div>`;
             showModal(T('screenshotTitle', null, '聊天截图'), html, [
                 {
@@ -3914,21 +3977,26 @@ function takeScreenshot() {
                 },
                 { text: T('closeBtn', null, '关闭'), class: 'cancel', onClick: closeModal }
             ]);
+            if (previewSrc.startsWith('blob:')) activeModalObjectUrls.push(previewSrc);
         };
         if (typeof canvas.toBlob === 'function') {
             canvas.toBlob(blob => {
+                const fallbackUrl = blob ? '' : (() => { try { return canvas.toDataURL('image/png'); } catch { return ''; } })();
+                releaseCanvas();
                 if (!blob) {
-                    showPreview(canvas.toDataURL('image/png'), null);
+                    showPreview(fallbackUrl, null);
                     return;
                 }
                 const objUrl = URL.createObjectURL(blob);
-                activeModalObjectUrls.push(objUrl);
                 showPreview(objUrl, blob);
             }, 'image/png');
         } else {
-            showPreview(canvas.toDataURL('image/png'), null);
+            const dataUrl = canvas.toDataURL('image/png');
+            releaseCanvas();
+            showPreview(dataUrl, null);
         }
     }).catch(err => {
+        if (reqId !== screenshotReqSeq) return;
         console.error('截图失败：', err);
         showModal(T('screenshotFailTitle', null, '截图失败'),
             `<div style="font-size:13px;color:#666;line-height:1.7;text-align:center;word-break:break-all;">
@@ -4118,7 +4186,7 @@ function initChatInteractions() {
         if (dx * dx + dy * dy > 64) clearPress();
     }, { passive: true });
 
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => {
+    ['pointerup', 'pointercancel', 'pointerleave', 'scroll'].forEach(ev => {
         container.addEventListener(ev, clearPress, { passive: true });
     });
 
@@ -4259,7 +4327,7 @@ function bindSwipeBack(pageEl, onBack) {
     let startX = 0, startY = 0, tracking = false, dx = 0, active = false;
 
     const ignoreTarget = target => !!(target && target.closest &&
-        target.closest('textarea, input, .setting-range, .emoji-grid, .more-tiles, .screenshot-wrap, .box-edit-list'));
+        target.closest('textarea, input, .setting-range, .emoji-grid, .more-tiles, .screenshot-wrap, .box-edit-list, .mmt-think-body, .diff-chips, .mmt-agent-overlay, #mmt-wp-overlay, #mmt-persona-overlay, #mmt-ollama-overlay'));
 
     pageEl.addEventListener('touchstart', e => {
         if (!e.touches || !e.touches.length) return;
@@ -4331,9 +4399,17 @@ function legacyChatsKey() { return CONFIG.storage.legacyChatsKey || 'momotalk_ch
 
 function saveMyStudents() {
     bumpDataRevision();
+    let ok = true;
     try { localStorage.setItem(myKey(), JSON.stringify(myStudents)); }
-    catch (e) { console.error('保存我的学生失败：', e); }
+    catch (e) { ok = false; console.error('保存我的学生失败：', e); }
+    try {
+        if (window.mmtShell && typeof window.mmtShell.setUnread === 'function') {
+            const totalUnread = myStudents.reduce((n, s) => n + (Number(s && s.unread) || 0), 0);
+            window.mmtShell.setUnread(totalUnread);
+        }
+    } catch {}
     try { window.dispatchEvent(new CustomEvent('mmt:contacts-updated')); } catch {}
+    return ok;
 }
 
 let quotaWarned = false;
@@ -4352,10 +4428,10 @@ function flushSaveChats(force) {
         clearTimeout(saveChatsTimer);
         saveChatsTimer = null;
     }
-    if (!saveChatsDirty && !force) return;
+    if (!saveChatsDirty && !force) return true;
     saveChatsDirty = false;
     lastSaveChatsFlushTs = performance.now();
-    try { localStorage.setItem(chatsKey(), JSON.stringify(chats)); scheduleAutoBackup(); }
+    try { localStorage.setItem(chatsKey(), JSON.stringify(chats)); scheduleAutoBackup(); return true; }
     catch (e) {
         console.error('保存聊天记录失败：', e);
         // 配额写满时原实现只写 console，界面照常显示、刷新后消息却消失；这里明确提示一次
@@ -4367,6 +4443,7 @@ function flushSaveChats(force) {
                 </div>
             `, [{ text: T('notReadyOk', null, '知道了'), class: 'confirm', onClick: closeModal }]);
         }
+        return false;
     }
 }
 
@@ -4461,8 +4538,20 @@ function exportData() {
 function importData(event) {
     const file = event.target.files[0];
     if (!file) return;
+    if (file.size && file.size > 32 * 1024 * 1024) {
+        event.target.value = '';
+        showModal(T('importFailTitle', null, '导入失败'),
+            `<div style="font-size:13px;color:#666;line-height:1.7;">${escapeHtml(T('importTooLarge', null, '备份文件超过 32 MB 上限，无法直接导入。'))}</div>`,
+            [{ text: T('closeBtn', null, '关闭'), class: 'confirm', onClick: closeModal }]);
+        return;
+    }
 
     const reader = new FileReader();
+    reader.onerror = function () {
+        showModal(T('importFailTitle', null, '导入失败'),
+            `<div style="font-size:13px;color:#666;line-height:1.7;">${escapeHtml(T('importReadFail', null, '无法读取所选文件。'))}</div>`,
+            [{ text: T('closeBtn', null, '关闭'), class: 'confirm', onClick: closeModal }]);
+    };
     reader.onload = function (e) {
         try {
             const parsed = JSON.parse(e.target.result);
@@ -4511,15 +4600,34 @@ function importData(event) {
 
             if (!libraryReady) throw new Error(T('importLibNotReady', null, '学生资料尚未加载完成'));
 
+            const prevMyStudents = myStudents.slice();
+            const prevCustomStudents = customStudents.slice();
+            const prevChatsSnapshot = Object.assign({}, chats);
+
             if (importedCustomStudents && importedCustomStudents.length) {
                 const customIds = new Set(customStudents.map(s => s.id));
+                const newlyAddedCustom = [];
                 importedCustomStudents.forEach(rec => {
                     if (customIds.has(rec.id)) return;
                     customStudents.push(rec);
                     customIds.add(rec.id);
+                    newlyAddedCustom.push(rec);
                 });
                 saveCustomStudents();
                 mergeCustomStudentsIntoLibrary();
+                if (newlyAddedCustom.length) {
+                    try {
+                        const pMap = JSON.parse(localStorage.getItem('mmt_ai_persona_v1') || '{}');
+                        let pChanged = false;
+                        newlyAddedCustom.forEach(rec => {
+                            if (rec.persona && !pMap[String(rec.id)]) {
+                                pMap[String(rec.id)] = rec.persona;
+                                pChanged = true;
+                            }
+                        });
+                        if (pChanged) localStorage.setItem('mmt_ai_persona_v1', JSON.stringify(pMap));
+                    } catch {}
+                }
             }
 
             const existing = new Set(myStudents.map(s => s.id));
@@ -4560,10 +4668,23 @@ function importData(event) {
                         if (knownChatIds.has(k) && incomingNew.length) chatMerged++;
                     }
                 });
-                saveChats();
             }
 
-            saveMyStudents();
+            const chatsSaved = importedChats ? flushSaveChats(true) : true;
+            const studentsSaved = chatsSaved ? saveMyStudents() : false;
+            if (!chatsSaved || !studentsSaved) {
+                // 配额不足时回滚内存态，防止假成功弹窗覆盖“本地存储已满”提示
+                myStudents = prevMyStudents;
+                customStudents = prevCustomStudents;
+                chats = prevChatsSnapshot;
+                mergeCustomStudentsIntoLibrary();
+                renderContactList();
+                renderCustomStudentsUI();
+                showModal(T('storageFullTitle', null, '本地存储已满'),
+                    `<div style="font-size:13px;color:#666;line-height:1.7;">${escapeHtml(T('storageFullBody', null, '浏览器本地存储空间不足，导入数据未能完整保存，已自动回滚。建议先清理不再需要的会话后重试。'))}</div>`,
+                    [{ text: T('closeBtn', null, '关闭'), class: 'confirm', onClick: closeModal }]);
+                return;
+            }
             renderContactList();
             renderCustomStudentsUI();
 
@@ -4606,6 +4727,7 @@ function revokeModalObjectUrls() {
 }
 
 function showModal(title, bodyHtml, actions) {
+    revokeModalObjectUrls();
     modalTitle.textContent = title;
     modalBody.innerHTML = bodyHtml;
     modalActions.innerHTML = '';
@@ -4628,8 +4750,21 @@ modalOverlay.addEventListener('click', e => {
     if (e.target === modalOverlay) closeModal();
 });
 
+function hasVisibleExtensionOverlay() {
+    if (document.querySelector('.mmt-agent-overlay')) return true;
+    const wp = document.getElementById('mmt-wp-overlay');
+    if (wp && wp.classList.contains('open')) return true;
+    const ids = ['mmt-persona-overlay', 'mmt-ollama-overlay', 'mmt-deploy-overlay', 'mmt-donate-overlay', 'mmt-clear-overlay', 'mmt-myavatar-overlay', 'mmt-wechat-qr-overlay', 'mmt-random-confirm-overlay'];
+    for (let i = 0; i < ids.length; i++) {
+        const el = document.getElementById(ids[i]);
+        if (el && el.style.display !== 'none') return true;
+    }
+    return false;
+}
+
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
+        if (hasVisibleExtensionOverlay()) return;
         if (modalOverlay.classList.contains('active')) closeModal();
         else if (morePanelOpen) closeMorePanel();
         else if (playback) stopPlayback(false);
@@ -4680,7 +4815,11 @@ window.resetAutoBackupDir = resetAutoBackupDir;
 window.openAutoBackupDir = openAutoBackupDir;
 window.refreshAutoBackupDirUI = refreshAutoBackupDirUI;
 
+let prefetchedStudentsPromise = null;
+
 (async function boot() {
+    // 并行预取默认学生资料，消除 running_datas.json -> students.json 串行瀑布等待
+    try { prefetchedStudentsPromise = fetch('./resources/students.json').catch(() => null); } catch {}
     await loadConfig();
     loadSettings();
     loadCustomStudents();
