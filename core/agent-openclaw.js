@@ -107,19 +107,29 @@
    * Extracts official Weixin QR login URL from `openclaw` / `@tencent-weixin/openclaw-weixin-cli` stdout.
    */
   function extractQrFromCliOutput(stdoutChunk) {
-    var text = String(stdoutChunk || '');
+    var text = String(stdoutChunk || '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '');
     var urlMatch = text.match(/https:\/\/liteapp\.weixin\.qq\.com\/q\/[^\s"'<>]+/i)
       || text.match(/https:\/\/[^\s"'<>]*weixin\.qq\.com[^\s"'<>]*/i);
     if (urlMatch) {
-      return { found: true, type: 'url', value: urlMatch[0] };
+      var cleanUrl = urlMatch[0].replace(/[.,;:!?)\]}]+$/, '');
+      return { found: true, type: 'url', value: cleanUrl };
     }
     return { found: false, type: 'none', value: '' };
   }
 
   function isWithinDndWindow(hour24, startHour, endHour) {
-    var h = ((Math.floor(Number(hour24)) % 24) + 24) % 24;
-    var s = ((Math.floor(Number(startHour)) % 24) + 24) % 24;
-    var e = ((Math.floor(Number(endHour)) % 24) + 24) % 24;
+    if (hour24 === '' || startHour === '' || endHour === '' || hour24 == null || startHour == null || endHour == null) {
+      return false;
+    }
+    var hNum = Number(hour24);
+    var sNum = Number(startHour);
+    var eNum = Number(endHour);
+    if (!Number.isFinite(hNum) || !Number.isFinite(sNum) || !Number.isFinite(eNum)) {
+      return false;
+    }
+    var h = ((Math.floor(hNum) % 24) + 24) % 24;
+    var s = ((Math.floor(sNum) % 24) + 24) % 24;
+    var e = ((Math.floor(eNum) % 24) + 24) % 24;
     if (s === e) return false;
     if (s < e) return h >= s && h < e;
     return h >= s || h < e;
@@ -135,16 +145,19 @@
     if (!c.hasContextToken) return { eligible: false, reason: 'missing_context_token' };
 
     var now = nowDate instanceof Date ? nowDate : new Date(nowDate || Date.now());
+    if (!Number.isFinite(now.getTime())) now = new Date();
     var hour = now.getHours();
-    var dndStart = c.dndStartHour === undefined ? 23 : Number(c.dndStartHour);
-    var dndEnd = c.dndEndHour === undefined ? 8 : Number(c.dndEndHour);
+    var rawStart = c.dndStartHour;
+    var rawEnd = c.dndEndHour;
+    var dndStart = (rawStart === undefined || rawStart === null || rawStart === '' || !Number.isFinite(Number(rawStart))) ? 23 : Number(rawStart);
+    var dndEnd = (rawEnd === undefined || rawEnd === null || rawEnd === '' || !Number.isFinite(Number(rawEnd))) ? 8 : Number(rawEnd);
     if (isWithinDndWindow(hour, dndStart, dndEnd)) {
       return { eligible: false, reason: 'dnd_quiet_hours' };
     }
 
-    var minIntervalMs = Math.max(30, Number(c.intervalMin || 180)) * 60000;
+    var minIntervalMs = Math.max(30, Number(c.intervalMin) || 180) * 60000;
     var lastSentMs = Number(c.lastHeartbeatAtMs || 0);
-    if (lastSentMs > 0 && (now.getTime() - lastSentMs) < minIntervalMs) {
+    if (Number.isFinite(lastSentMs) && lastSentMs > 0 && (now.getTime() - lastSentMs) < minIntervalMs) {
       return { eligible: false, reason: 'cooldown' };
     }
 

@@ -42,10 +42,17 @@
     for (var i = 0; i < words.length; i++) {
       var w = words[i];
       out[w] = true;
-      // Add CJK 2-char bigrams for substring matching without noisy single-char collisions
-      if (/^[\u4e00-\u9fa5]+$/.test(w) && w.length >= 2) {
-        for (var c = 0; c + 1 < w.length; c++) {
-          out[w.slice(c, c + 2)] = true;
+      // Add CJK 2-char bigrams for all contiguous CJK runs (including mixed tokens like "3D教室" or "第1幕咖啡厅")
+      var cjkRuns = w.match(/[\u4e00-\u9fa5]{2,}/g);
+      if (cjkRuns) {
+        for (var r = 0; r < cjkRuns.length; r++) {
+          var run = cjkRuns[r];
+          if (run.length >= 2) {
+            out[run] = true;
+            for (var c = 0; c + 1 < run.length; c++) {
+              out[run.slice(c, c + 2)] = true;
+            }
+          }
         }
       }
     }
@@ -112,8 +119,9 @@
       };
     }
 
-    var totalPx = w * h;
-    var stride = Math.max(1, Math.floor(totalPx / 2048));
+    // 2D grid sampling prevents power-of-2 column aliasing (e.g. 512px width with stride=128)
+    var stepX = Math.max(1, Math.floor(w / 48));
+    var stepY = Math.max(1, Math.floor(h / 48));
     var sampled = 0;
     var chromCount = 0;
     var sumLuma = 0;
@@ -121,25 +129,39 @@
     var sumWarm = 0;
     var lumaMin = 1;
     var lumaMax = 0;
+    var inv255 = 1 / 255;
 
-    for (var i = 0; i < totalPx; i += stride) {
-      var pi = i * 4;
-      if (rgba[pi + 3] < 24) continue;
-      var r = rgba[pi];
-      var g = rgba[pi + 1];
-      var b = rgba[pi + 2];
-      var hsv = rgbToHsv(r, g, b);
-      var luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-      sampled += 1;
-      sumLuma += luma;
-      sumSat += hsv.s;
-      sumWarm += (r - b) / 255;
-      if (luma < lumaMin) lumaMin = luma;
-      if (luma > lumaMax) lumaMax = luma;
-      if (hsv.s >= 0.14 && hsv.v >= 0.12) {
-        var bin = Math.min(11, Math.max(0, Math.floor(hsv.h / 30)));
-        hueBins[bin] += 1;
-        chromCount += 1;
+    for (var sy = 0; sy < h; sy += stepY) {
+      var rowOff = sy * w;
+      for (var sx = 0; sx < w; sx += stepX) {
+        var pi = (rowOff + sx) << 2;
+        if (rgba[pi + 3] < 24) continue;
+        var r = rgba[pi];
+        var g = rgba[pi + 1];
+        var b = rgba[pi + 2];
+        var maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+        var minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+        var dC = maxC - minC;
+        var hsvV = maxC * inv255;
+        var hsvS = maxC === 0 ? 0 : dC / maxC;
+        var luma = (0.299 * r + 0.587 * g + 0.114 * b) * inv255;
+        sampled += 1;
+        sumLuma += luma;
+        sumSat += hsvS;
+        sumWarm += (r - b) * inv255;
+        if (luma < lumaMin) lumaMin = luma;
+        if (luma > lumaMax) lumaMax = luma;
+        if (hsvS >= 0.14 && hsvV >= 0.12 && dC > 0) {
+          var hue6;
+          if (maxC === r) hue6 = ((g - b) / dC) + (g < b ? 6 : 0);
+          else if (maxC === g) hue6 = (b - r) / dC + 2;
+          else hue6 = (r - g) / dC + 4;
+          var bin = Math.floor(hue6 * 2);
+          if (bin < 0) bin = 0;
+          else if (bin > 11) bin = 11;
+          hueBins[bin] += 1;
+          chromCount += 1;
+        }
       }
     }
 

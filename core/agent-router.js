@@ -15,6 +15,30 @@
     return Tools || (typeof globalThis !== 'undefined' && globalThis.MmtAgentTools) || null;
   }
 
+  function isValidLanEndpoint(rawUrl) {
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed) return false;
+    const p4 = typeof globalThis !== 'undefined' && globalThis.MmtAgentPhase4;
+    if (p4 && typeof p4.validateLanDesktopEndpoint === 'function') {
+      return Boolean(p4.validateLanDesktopEndpoint(trimmed).ok);
+    }
+    try {
+      const u = new URL(trimmed);
+      if (u.username || u.password) return false;
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+      if (u.protocol === 'https:') return true;
+      const host = String(u.hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+      if (host === 'localhost' || host === '::1' || host.endsWith('.local')) return true;
+      const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+      if (!m) return false;
+      const a = Number(m[1]), b = Number(m[2]), c = Number(m[3]), d = Number(m[4]);
+      if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+      return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * 3-tier compute router:
    * - 'local': on-device llama.cpp / desktop Ollama / loaded GGUF
@@ -24,7 +48,8 @@
   function resolveComputeRoute(prefs = {}, capabilities = {}) {
     const mode = String(prefs.routeMode || 'auto').toLowerCase();
     const localReady = Boolean(capabilities.localReady);
-    const lanReady = Boolean(capabilities.lanReady && String(prefs.lanUrl || '').trim());
+    const rawLanUrl = String(prefs.lanUrl || '').trim();
+    const lanReady = Boolean(capabilities.lanReady && isValidLanEndpoint(rawLanUrl));
     const cloudReady = Boolean(capabilities.cloudReady);
 
     if (mode === 'local') {
@@ -57,13 +82,47 @@
 
   function extractPctfJson(rawText) {
     const raw = String(rawText || '').trim();
-    const m = raw.match(/```json\s*([\s\S]*?)```/i) || raw.match(/\{[\s\S]*"persona"[\s\S]*\}/);
-    if (!m) return null;
-    try {
-      const obj = JSON.parse(m[1] || m[0]);
-      if (obj && typeof obj === 'object') return obj;
-    } catch {}
-    return null;
+    const fencedRe = /```(?:json)?\s*([\s\S]*?)```/gi;
+    let fm;
+    while ((fm = fencedRe.exec(raw)) !== null) {
+      try {
+        const obj = JSON.parse(fm[1].trim());
+        if (obj && typeof obj === 'object' && !Array.isArray(obj)) return obj;
+      } catch {}
+    }
+    // String-aware balanced-brace scan (avoids greedy regex spanning across later prose braces)
+    let fallbackObj = null;
+    for (let start = raw.indexOf('{'); start >= 0; start = raw.indexOf('{', start + 1)) {
+      let depth = 0;
+      let inStr = false;
+      let esc = false;
+      for (let i = start; i < raw.length; i++) {
+        const ch = raw[i];
+        if (inStr) {
+          if (esc) { esc = false; continue; }
+          if (ch === '\\') { esc = true; continue; }
+          if (ch === '"') inStr = false;
+          continue;
+        }
+        if (ch === '"') { inStr = true; continue; }
+        if (ch === '{') depth++;
+        else if (ch === '}') {
+          depth--;
+          if (depth === 0) {
+            const slice = raw.slice(start, i + 1);
+            try {
+              const obj = JSON.parse(slice);
+              if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+                if (Object.prototype.hasOwnProperty.call(obj, 'persona')) return obj;
+                if (!fallbackObj) fallbackObj = obj;
+              }
+            } catch {}
+            break;
+          }
+        }
+      }
+    }
+    return fallbackObj;
   }
 
   function extractStudentNoteAndMain(toolId, rawText, studentName) {
@@ -79,11 +138,11 @@
       }
     }
     if (toolId === 'writing_aid') {
-      const splitIdx = raw.indexOf('\n---\n');
-      if (splitIdx >= 0) {
+      const splitM = /\r?\n[ \t]*---[ \t]*\r?\n/.exec(raw);
+      if (splitM) {
         return {
-          note: raw.slice(0, splitIdx).trim(),
-          mainText: raw.slice(splitIdx + 5).trim(),
+          note: raw.slice(0, splitM.index).trim(),
+          mainText: raw.slice(splitM.index + splitM[0].length).trim(),
         };
       }
     }
@@ -217,5 +276,7 @@
   return {
     resolveComputeRoute,
     runToolWithPersona,
+    extractPctfJson,
+    extractStudentNoteAndMain,
   };
 });

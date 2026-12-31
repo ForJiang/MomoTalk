@@ -66,7 +66,13 @@
   function speakSentenceP2(sentence, stuName, opts = {}) {
     return new Promise((resolve) => {
       let settled = false;
-      const done = () => { if (!settled) { settled = true; resolve(); } };
+      let tid = null;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        if (tid) { clearTimeout(tid); tid = null; }
+        resolve();
+      };
       const clean = String(sentence || '').trim();
       if (!clean) { done(); return; }
 
@@ -75,7 +81,7 @@
       if (voice && typeof voice.speak === 'function' && opts.useMmtVoice) {
         try {
           Promise.resolve(voice.speak(clean, stuName || '')).then(done, done);
-          setTimeout(done, Math.min(22000, Math.max(2500, clean.length * 420)));
+          tid = setTimeout(done, Math.min(22000, Math.max(2500, clean.length * 420)));
           return;
         } catch {}
       }
@@ -95,11 +101,11 @@
           u.onend = done;
           u.onerror = done;
           synth.speak(u);
-          setTimeout(done, Math.min(25000, Math.max(2200, clean.length * 380)));
+          tid = setTimeout(done, Math.min(25000, Math.max(2200, clean.length * 380)));
           return;
         } catch {}
       }
-      setTimeout(done, 1200);
+      tid = setTimeout(done, 1200);
     });
   }
 
@@ -118,6 +124,8 @@
     let active = false;
     let webRec = null;
     let nativeUnsub = null;
+    let restartTimer = null;
+    let consecutiveRestarts = 0;
 
     function start() {
       if (active) return;
@@ -163,6 +171,7 @@
         webRec.interimResults = true;
         webRec.continuous = Boolean(continuous);
         webRec.onresult = (e) => {
+          consecutiveRestarts = 0;
           let interim = '';
           let finals = '';
           for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -181,12 +190,24 @@
         };
         webRec.onend = () => {
           if (active && continuous) {
-            try { webRec.start(); } catch { active = false; onState?.('stopped'); }
+            consecutiveRestarts += 1;
+            if (consecutiveRestarts > 5) {
+              active = false;
+              onState?.('stopped');
+              return;
+            }
+            const delay = Math.min(1200, 150 * Math.pow(2, consecutiveRestarts - 1));
+            restartTimer = setTimeout(() => {
+              restartTimer = null;
+              if (!active || !webRec) return;
+              try { webRec.start(); } catch { active = false; onState?.('stopped'); }
+            }, delay);
           } else {
             active = false;
             onState?.('stopped');
           }
         };
+        consecutiveRestarts = 0;
         webRec.start();
         onState?.('listening');
       } catch (err) {
@@ -197,6 +218,8 @@
 
     function stop() {
       active = false;
+      consecutiveRestarts = 0;
+      if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
       if (nativeUnsub) { try { nativeUnsub(); } catch {} nativeUnsub = null; }
       try { window.mmtAgent?.stopSpeechListen?.(); } catch {}
       if (webRec) {
@@ -636,6 +659,7 @@
         const dataUrl = captureDataUrl();
         const prompt = guard.buildPrompt({ studentName: stu.name, persona: stu.persona, userQuestion });
         const rawDesc = await window.mmtAi.describeImage(dataUrl, prompt);
+        if (camClosed) return;
         const accepted = guard.acceptObservation(rawDesc, { isDirectAnswer: Boolean(userQuestion) });
         refreshStat(check.diffScore);
         if (!accepted.accepted) return;
@@ -644,12 +668,12 @@
         card.className = 'mmt-card-inline';
         card.innerHTML = `<div class="ci-head"><span class="ci-tag">${escHtml(stu.name)}</span><span style="font-size:11px;opacity:.7;">${userQuestion ? '问答' : '新变化发现'}</span></div><div>${escHtml(accepted.text)}</div>`;
         logEl.prepend(card);
-        if (speakChk.checked) speakSentenceP2(accepted.text, stu.name, { useMmtVoice: true });
+        if (speakChk.checked && !camClosed) speakSentenceP2(accepted.text, stu.name, { useMmtVoice: true });
       } catch (e) {
-        toast('识图失败：' + String(e?.message || e), false);
+        if (!camClosed) toast('识图失败：' + String(e?.message || e), false);
       } finally {
         inFlight = false;
-        askBtn.disabled = false;
+        if (!camClosed) askBtn.disabled = false;
       }
     }
 
@@ -679,6 +703,7 @@
     const stopCamera = () => {
       camClosed = true;
       camGen += 1;
+      stopAllAudioNow();
       if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
       if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
       try { videoEl.srcObject = null; } catch {}

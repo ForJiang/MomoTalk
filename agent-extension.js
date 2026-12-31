@@ -85,6 +85,27 @@
     }
     return copy;
   }
+  let cardsIndexCache = null;
+  function getCardsIndex() {
+    if (cardsIndexCache) return cardsIndexCache;
+    const store = loadCardStore();
+    const sorted = Object.values(store).sort((a, b) => (b?.createdAt || 0) - (a?.createdAt || 0));
+    const byPrefix48 = new Map();
+    const shortList = [];
+    for (const c of sorted) {
+      if (!c || !c.anchor) continue;
+      if (c.anchor.length >= 48) {
+        const key = c.anchor.slice(0, 48);
+        let bucket = byPrefix48.get(key);
+        if (!bucket) { bucket = []; byPrefix48.set(key, bucket); }
+        bucket.push(c);
+      } else {
+        shortList.push(c);
+      }
+    }
+    cardsIndexCache = { byPrefix48, shortList };
+    return cardsIndexCache;
+  }
   function saveCardRecord(chatId, textAnchor, card) {
     if (!card) return;
     try {
@@ -109,6 +130,7 @@
         for (const k of keys.slice(0, keys.length - MAX_CARDS_CACHE)) delete store[k];
       }
       cardsSortedCache = null;
+      cardsIndexCache = null;
       localStorage.setItem(CARDS_KEY, JSON.stringify(store));
     } catch {}
   }
@@ -116,16 +138,21 @@
     const clean = String(bubbleText || '').trim();
     if (!clean) return null;
     const cid = chatId != null ? String(chatId) : '';
+    const matchCard = (c) => c && c.anchor && (!cid || !c.chatId || c.chatId === cid) && clean.startsWith(c.anchor.slice(0, 48));
     if (sessionMediaCards.size > 0) {
       const memList = [...sessionMediaCards.values()].reverse();
-      const memHit = memList.find((c) => c && c.anchor && (!cid || !c.chatId || c.chatId === cid) && clean.startsWith(c.anchor.slice(0, 48)));
+      const memHit = memList.find(matchCard);
       if (memHit) return memHit;
     }
-    if (!cardsSortedCache) {
-      const store = loadCardStore();
-      cardsSortedCache = Object.values(store).sort((a, b) => (b?.createdAt || 0) - (a?.createdAt || 0));
+    const idx = getCardsIndex();
+    if (clean.length >= 48) {
+      const bucket = idx.byPrefix48.get(clean.slice(0, 48));
+      if (bucket) {
+        const hit = bucket.find(matchCard);
+        if (hit) return hit;
+      }
     }
-    return cardsSortedCache.find((c) => c && c.anchor && (!cid || !c.chatId || c.chatId === cid) && clean.startsWith(c.anchor.slice(0, 48))) || null;
+    return idx.shortList.find(matchCard) || null;
   }
 
   function escHtml(s) {
@@ -205,25 +232,36 @@
 
     if (route.tier === 'lan' && cfg.lanUrl && window.mmtVoiceBridge && typeof window.mmtVoiceBridge.request === 'function') {
       const base = String(cfg.lanUrl).trim().replace(/\/+$/, '');
-      const url = /\/chat\/completions$/i.test(base) ? base : (base + '/chat/completions');
-      const r = await window.mmtVoiceBridge.request(url, {
-        method: 'POST',
-        timeoutMs: 90000,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: s.model || 'qwen2.5:7b',
-          messages,
-          temperature: Number.isFinite(Number(opts.temperature)) ? Number(opts.temperature) : 0.65,
-        }),
-      });
-      if (r && r.status >= 200 && r.status < 300 && r.text) {
-        let d = null;
-        try { d = JSON.parse(r.text); } catch {}
-        const txt = d?.choices?.[0]?.message?.content || d?.message?.content || '';
-        if (txt) return { text: String(txt).trim(), routeTier: 'lan' };
-      }
-      if (cfg.routeMode === 'lan' || !cloudReady) {
-        throw new Error('局域网桌面节点请求失败：' + (r?.error || ('HTTP ' + (r?.status || 0))));
+      const lanCheck = window.MmtAgentPhase4 && typeof window.MmtAgentPhase4.validateLanDesktopEndpoint === 'function'
+        ? window.MmtAgentPhase4.validateLanDesktopEndpoint(base)
+        : { ok: /^https?:\/\//i.test(base) };
+      if (!lanCheck.ok) {
+        if (cfg.routeMode === 'lan' || !cloudReady) {
+          throw new Error('局域网桌面节点地址无效：' + (lanCheck.reason || base));
+        }
+      } else {
+        const url = /\/chat\/completions$/i.test(base)
+          ? base
+          : (/\/v1$/i.test(base) ? (base + '/chat/completions') : (base + '/v1/chat/completions'));
+        const r = await window.mmtVoiceBridge.request(url, {
+          method: 'POST',
+          timeoutMs: 90000,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: s.model || 'qwen2.5:7b',
+            messages,
+            temperature: Number.isFinite(Number(opts.temperature)) ? Number(opts.temperature) : 0.65,
+          }),
+        });
+        if (r && r.status >= 200 && r.status < 300 && r.text) {
+          let d = null;
+          try { d = JSON.parse(r.text); } catch {}
+          const txt = d?.choices?.[0]?.message?.content || d?.message?.content || '';
+          if (txt) return { text: String(txt).trim(), routeTier: 'lan' };
+        }
+        if (cfg.routeMode === 'lan' || !cloudReady) {
+          throw new Error('局域网桌面节点请求失败：' + (r?.error || ('HTTP ' + (r?.status || 0))));
+        }
       }
     }
 
@@ -910,7 +948,7 @@
 
     const logListener = (ev) => {
       if (!ev || !ev.data || ev.data.__mmtCodeCanvas !== true) return;
-      if (activeIframe && ev.source !== activeIframe.contentWindow) return;
+      if (!activeIframe || ev.source !== activeIframe.contentWindow) return;
       appendConsoleLine(`[${ev.data.kind}] ${ev.data.text}`);
     };
     window.addEventListener('message', logListener);
@@ -974,6 +1012,10 @@
         pyWorker = new Worker(blobUrl);
         URL.revokeObjectURL(blobUrl);
       }
+      pyWorker.onerror = (err) => {
+        appendConsoleLine(`[worker error] ${String((err && err.message) || 'Worker 异常终止')}`);
+        resetPyWorker();
+      };
       pyWorker.onmessage = (e) => {
         const d = e.data || {};
         if (d.type === 'stdout' || d.type === 'stderr') {
@@ -1632,6 +1674,7 @@
           if (aud) { try { aud.currentTime = 0; aud.play(); } catch {} }
           timer = setInterval(() => {
             if (!document.body.contains(sbCanvas)) { clearInterval(timer); timer = null; return; }
+            if (document.hidden) return;
             drawAt(idx);
             idx = (idx + 1) % total;
           }, 90);

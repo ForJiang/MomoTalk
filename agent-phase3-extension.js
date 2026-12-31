@@ -589,6 +589,7 @@
     body.querySelector('#mmt-er-clear').onclick = () => {
       if (!srcRgba) return;
       undoStack.push(maskCtx.getImageData(0, 0, maskCanvas.width, maskCanvas.height));
+      if (undoStack.length > 12) undoStack.shift();
       maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
     };
 
@@ -775,11 +776,13 @@
           });
         }
         mediaIdx.setCursorIndex(pos + 1);
-        persistIndex();
         const pct = Math.round(((pos + 1) / pendingQueue.length) * 100);
         barEl.style.width = `${pct}%`;
         statusEl.textContent = `扫描进度：${pos + 1} / ${pendingQueue.length}（已索引 ${mediaIdx.size()} 项）`;
-        renderResults();
+        if (((pos + 1) % 5 === 0) || (pos + 1) === pendingQueue.length) {
+          persistIndex();
+          renderResults();
+        }
         await new Promise((r) => setTimeout(r, 15));
       }
 
@@ -787,11 +790,14 @@
       pauseBtn.style.display = 'none';
       if (scanPaused && mediaIdx.getCursorIndex() < pendingQueue.length) {
         resumeBtn.style.display = '';
+        persistIndex();
+        renderResults();
         statusEl.textContent = `已暂停于第 ${mediaIdx.getCursorIndex()} / ${pendingQueue.length} 项，断点已保存`;
       } else {
         mediaIdx.setCursorIndex(0);
         pendingQueue = [];
         persistIndex();
+        renderResults();
         statusEl.textContent = `扫描完成！共索引 ${mediaIdx.size()} 项媒体`;
       }
     }
@@ -880,6 +886,8 @@
     let currentDuration = (savedCp && savedCp.durationSec) || 0;
     let trimAborter = false;
     let activeObjectUrl = '';
+    let captureCanvas = null;
+    let captureCtx = null;
 
     const revokeActiveObjectUrl = () => {
       if (activeObjectUrl) {
@@ -895,6 +903,7 @@
           saveCp();
         }
         try { videoEl.pause(); videoEl.removeAttribute('src'); videoEl.load(); } catch {}
+        if (captureCanvas) { captureCanvas.width = 0; captureCanvas.height = 0; captureCanvas = null; captureCtx = null; }
         revokeActiveObjectUrl();
       });
     }
@@ -1063,16 +1072,18 @@
       const vh = videoEl.videoHeight || 180;
       const sw = Math.min(192, vw);
       const sh = Math.max(1, Math.round((vh / Math.max(1, vw)) * sw));
-      const c = document.createElement('canvas');
-      c.width = sw;
-      c.height = sh;
-      const ctx = c.getContext('2d', { willReadFrequently: true });
-      ctx.drawImage(videoEl, 0, 0, sw, sh);
-      const rgba = ctx.getImageData(0, 0, sw, sh).data;
+      if (!captureCanvas) {
+        captureCanvas = document.createElement('canvas');
+      }
+      if (captureCanvas.width !== sw || captureCanvas.height !== sh) {
+        captureCanvas.width = sw;
+        captureCanvas.height = sh;
+        captureCtx = captureCanvas.getContext('2d', { willReadFrequently: true });
+      }
+      captureCtx.drawImage(videoEl, 0, 0, sw, sh);
+      const rgba = captureCtx.getImageData(0, 0, sw, sh).data;
       const lumaGrid = p2 && typeof p2.computeLumaGrid === 'function' ? p2.computeLumaGrid(rgba, sw, sh, 4, 4) : null;
-      const thumbUrl = c.toDataURL('image/jpeg', 0.68);
-      c.width = 0;
-      c.height = 0;
+      const thumbUrl = captureCanvas.toDataURL('image/jpeg', 0.68);
       return {
         rgba,
         width: sw,
@@ -1099,6 +1110,7 @@
       session.resume();
       startBtn.disabled = true;
       pauseBtn.disabled = false;
+      let progTicks = 0;
 
       const cp = await session.run(
         async (t) => {
@@ -1106,10 +1118,13 @@
           return seekAndCapture(t);
         },
         (prog) => {
+          progTicks += 1;
           barEl.style.width = `${Math.round(prog.progress * 100)}%`;
           statusEl.textContent = `索引中：${prog.timestampSec.toFixed(1)}s / ${prog.durationSec.toFixed(1)}s · 已收帧 ${prog.frameCount}${prog.skippedStatic ? '（跳过静止帧）' : ''}`;
-          saveCp();
-          renderMoments();
+          if (progTicks % 4 === 0 || prog.progress >= 1) {
+            saveCp();
+            renderMoments();
+          }
         }
       );
 
@@ -1155,6 +1170,7 @@
       canvas.height = Math.max(1, Math.round((videoEl.videoHeight || 360) * (canvas.width / Math.max(1, videoEl.videoWidth || 640))));
       const ctx = canvas.getContext('2d');
       const stream = canvas.captureStream(30);
+      const prevMuted = videoEl.muted;
       try {
         if (typeof videoEl.captureStream === 'function') {
           try {
@@ -1165,8 +1181,24 @@
         const rec = new MediaRecorder(stream, { mimeType: mime });
         rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
 
-        const doneP = new Promise((resolve) => {
-          rec.onstop = () => resolve(new Blob(chunks, { type: mime }));
+        const doneP = new Promise((resolve, reject) => {
+          let settled = false;
+          let stopTid = null;
+          const finOk = () => {
+            if (settled) return;
+            settled = true;
+            if (stopTid) { clearTimeout(stopTid); stopTid = null; }
+            resolve(new Blob(chunks, { type: mime }));
+          };
+          const finErr = (err) => {
+            if (settled) return;
+            settled = true;
+            if (stopTid) { clearTimeout(stopTid); stopTid = null; }
+            reject(err);
+          };
+          rec.onstop = finOk;
+          rec.onerror = (ev) => finErr(ev?.error || new Error('MediaRecorder 录制失败'));
+          rec._armStopTimeout = () => { stopTid = setTimeout(finOk, 5000); };
         });
 
         await seekVideoTo(startSec);
@@ -1188,7 +1220,10 @@
           tick();
         });
 
-        rec.stop();
+        rec._armStopTimeout();
+        if (rec.state !== 'inactive') {
+          try { rec.stop(); } catch {}
+        }
         const blob = await doneP;
         const ext = mime.includes('mp4') ? 'mp4' : 'webm';
         const outName = `${currentName.replace(/\.[^.]+$/, '')}_${startSec.toFixed(1)}-${endSec.toFixed(1)}.${ext}`;
@@ -1202,6 +1237,7 @@
         setTimeout(() => { try { URL.revokeObjectURL(dlUrl); } catch {} }, 2000);
         return { ok: true, filename: outName };
       } finally {
+        try { videoEl.pause(); videoEl.muted = prevMuted; } catch {}
         try { stream.getTracks().forEach((tr) => tr.stop()); } catch {}
         canvas.width = 0;
         canvas.height = 0;
