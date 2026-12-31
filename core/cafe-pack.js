@@ -165,12 +165,16 @@ function safeResolvePackFile(packRoot, relUrlPath) {
   return { ok: true, filePath: candReal, ext };
 }
 
-async function safeResolvePackFileAsync(packRoot, relUrlPath) {
+async function safeResolvePackFileAsync(packRoot, relUrlPath, opts = {}) {
   if (!packRoot || !relUrlPath) return { ok: false, reason: 'empty' };
   const raw = String(relUrlPath);
   if (raw.includes('\0') || raw.includes('\\')) return { ok: false, reason: 'invalid_chars' };
   let decoded;
-  try { decoded = decodeURIComponent(raw); } catch { return { ok: false, reason: 'bad_uri' }; }
+  if (opts && opts.alreadyDecoded) {
+    decoded = raw;
+  } else {
+    try { decoded = decodeURIComponent(raw); } catch { return { ok: false, reason: 'bad_uri' }; }
+  }
   if (decoded.includes('\0') || decoded.includes('\\')) return { ok: false, reason: 'invalid_chars' };
   const stripped = decoded.replace(/^\/+/, '');
   if (!stripped) return { ok: false, reason: 'empty' };
@@ -326,33 +330,51 @@ async function scanSubdirGlbsAsync(dirPath, relPrefix, depth = 0, maxDepth = 2, 
   }
   const singleGlbInDir = glbFileCount === 1;
 
+  const glbFiles = [];
+  const subDirs = [];
   for (const ent of entries) {
     const nm = ent.name;
     if (nm.startsWith('.') || nm === 'interactions' || nm === 'node_modules') continue;
     if (skipDirs && skipDirs.has(nm.toLowerCase())) continue;
     if (depth === 0 && ent.isDirectory() && knownIds && knownIds.has(nm)) continue;
-    if (ent.isFile() && /\.glb$/i.test(nm)) {
+    if (ent.isFile() && /\.glb$/i.test(nm)) glbFiles.push(nm);
+    else if (ent.isDirectory() && depth < maxDepth) subDirs.push(nm);
+  }
+
+  const parentFolder = relPrefix ? path.basename(relPrefix) : '';
+  const STAT_BATCH = 16;
+  for (let i = 0; i < glbFiles.length; i += STAT_BATCH) {
+    const slice = glbFiles.slice(i, i + STAT_BATCH);
+    const items = await Promise.all(slice.map(async (nm) => {
       try {
         const st = await fsp.stat(path.join(dirPath, nm));
         const stem = path.basename(nm, path.extname(nm));
         const relFile = relPrefix ? `${relPrefix}/${nm}` : nm;
-        const parentFolder = relPrefix ? path.basename(relPrefix) : '';
         const baseId = (depth > 0 && parentFolder && parentFolder !== 'all-animation' && parentFolder !== 'students' && parentFolder !== 'cafe' && parentFolder !== 'furniture')
           ? (stem === parentFolder || singleGlbInDir ? parentFolder : `${parentFolder}_${stem}`)
           : stem;
-        out.push({
+        return {
           id: makeSafeModelSlug(baseId),
           rawId: baseId,
           displayName: stem,
           relFile,
           bytes: st.size,
-        });
-      } catch {}
-    } else if (ent.isDirectory() && depth < maxDepth) {
+        };
+      } catch {
+        return null;
+      }
+    }));
+    for (const it of items) if (it) out.push(it);
+  }
+
+  const DIR_BATCH = 8;
+  for (let i = 0; i < subDirs.length; i += DIR_BATCH) {
+    const slice = subDirs.slice(i, i + DIR_BATCH);
+    const nested = await Promise.all(slice.map((nm) => {
       const nextPrefix = relPrefix ? `${relPrefix}/${nm}` : nm;
-      const sub = await scanSubdirGlbsAsync(path.join(dirPath, nm), nextPrefix, depth + 1, maxDepth, null, null);
-      out.push(...sub);
-    }
+      return scanSubdirGlbsAsync(path.join(dirPath, nm), nextPrefix, depth + 1, maxDepth, null, null);
+    }));
+    for (const sub of nested) out.push(...sub);
   }
   return out;
 }

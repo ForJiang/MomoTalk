@@ -7,7 +7,7 @@
  */
 
 // 预加载安全桥：在沙箱渲染进程中暴露受控的 IPC 能力
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('mmtVoiceBridge', {
   request: (url, opts) => ipcRenderer.invoke('mmt-voice:request', { url, opts }),
@@ -103,7 +103,6 @@ contextBridge.exposeInMainWorld('mmtAgent', {
   pickVideoFile: () => ipcRenderer.invoke('mmt-agent:pick-video-file'),
   resolveFilePath: (file) => {
     try {
-      const { webUtils } = require('electron');
       if (webUtils && typeof webUtils.getPathForFile === 'function' && file) {
         return webUtils.getPathForFile(file);
       }

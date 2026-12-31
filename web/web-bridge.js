@@ -120,7 +120,8 @@
       const isMapped = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff;
       const isTranslated = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0xffff && g[5] === 0;
       const isCompat = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0 && !(g[6] === 0 && g[7] === 1);
-      if (isMapped || isTranslated || isCompat) {
+      const isNat64 = g[0] === 0x0064 && g[1] === 0xff9b && ((g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) || g[2] === 1);
+      if (isMapped || isTranslated || isCompat || isNat64) {
         const v4 = `${(g[6] >> 8) & 0xff}.${g[6] & 0xff}.${(g[7] >> 8) & 0xff}.${g[7] & 0xff}`;
         if (isBlockedIpv4(v4)) return true;
       }
@@ -251,13 +252,38 @@
           try { if (r.body && typeof r.body.cancel === 'function') await r.body.cancel(); } catch {}
           return { status: 0, error: 'response too large' };
         }
+        const readCappedBytes = async (resp) => {
+          if (resp && resp.body && typeof resp.body.getReader === 'function') {
+            const reader = resp.body.getReader();
+            const chunks = [];
+            let total = 0;
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (value) {
+                total += value.byteLength;
+                if (total > maxBytes) {
+                  try { await reader.cancel(); } catch {}
+                  return null;
+                }
+                chunks.push(value);
+              }
+            }
+            const out = new Uint8Array(total);
+            let off = 0;
+            for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+            return out;
+          }
+          const ab = await resp.arrayBuffer();
+          if (ab.byteLength > maxBytes) return null;
+          return new Uint8Array(ab);
+        };
+        const bytes = await readCappedBytes(r);
+        if (!bytes) return { status: 0, error: 'response too large' };
         if (isBin) {
-          const buf = new Uint8Array(await r.arrayBuffer());
-          if (buf.byteLength > maxBytes) return { status: 0, error: 'response too large' };
-          return { status: r.status, mime, b64: bytesToBase64(buf) };
+          return { status: r.status, mime, b64: bytesToBase64(bytes) };
         }
-        const txt = await r.text();
-        if (txt.length > maxBytes) return { status: 0, error: 'response too large' };
+        const txt = new TextDecoder().decode(bytes);
         return { status: r.status, mime, text: txt };
       } catch (e) {
         const rawErr = String((e && e.message) || e || 'network error');
@@ -363,6 +389,7 @@
             deleteDb('mmt_web_safe_v1'),
             deleteDb('mmt_web_cafe_v1'),
             deleteDb('mmt_web_backup_v1'),
+            deleteDb('mmt_wallpaper_db_v1'),
           ]);
         }
         location.reload();
@@ -992,15 +1019,32 @@
       try {
         await backupIdbOp('snapshots', 'readwrite', (s) => s.put({ name: safeName, savedAt: Date.now(), json: text }));
         try {
-          const all = await backupIdbOp('snapshots', 'readonly', (s) => s.getAll());
-          if (Array.isArray(all) && all.length > 30) {
-            all.sort((a, b) => (a.savedAt || 0) - (b.savedAt || 0));
-            const stale = all.slice(0, all.length - 30);
-            for (const item of stale) {
-              if (item && item.name) {
-                await backupIdbOp('snapshots', 'readwrite', (s) => s.delete(item.name));
-              }
-            }
+          // 使用单事务游标按 savedAt 淘汰超额备份，避免一次性将 30+ 份完整 JSON 加载进内存
+          const db = await openBackupDb();
+          if (db) {
+            await new Promise((resolve) => {
+              const tx = db.transaction('snapshots', 'readwrite');
+              const store = tx.objectStore('snapshots');
+              const meta = [];
+              const curReq = store.openCursor();
+              curReq.onsuccess = () => {
+                const cur = curReq.result;
+                if (cur) {
+                  const v = cur.value;
+                  meta.push({ key: cur.key, savedAt: Number((v && v.savedAt) || 0) });
+                  cur.continue();
+                } else if (meta.length > 30) {
+                  meta.sort((a, b) => a.savedAt - b.savedAt);
+                  const excess = meta.length - 30;
+                  for (let i = 0; i < excess; i++) {
+                    try { store.delete(meta[i].key); } catch {}
+                  }
+                }
+              };
+              tx.oncomplete = () => resolve();
+              tx.onerror = () => resolve();
+              tx.onabort = () => resolve();
+            });
           }
         } catch {}
         const loc = `${internalLabel}/${safeName}`;
@@ -1107,7 +1151,15 @@
       if (tool === 'set_reminder_alarm') {
         const sec = Math.max(1, Math.min(86400, Number(args.seconds) || 60));
         const msg = String(args.message || 'MomoTalk 提醒时间到了！').slice(0, 120);
-        setTimeout(() => { try { alert(`⏰ ${msg}`); } catch {} }, sec * 1000);
+        if (!window.__mmtWebReminders) window.__mmtWebReminders = new Set();
+        if (window.__mmtWebReminders.size >= 32) {
+          return { ok: false, error: '当前待触发提醒已达上限（32 个）' };
+        }
+        const tid = setTimeout(() => {
+          window.__mmtWebReminders.delete(tid);
+          try { showWebToast(`⏰ ${msg}`, true); } catch {}
+        }, sec * 1000);
+        window.__mmtWebReminders.add(tid);
         return { ok: true, result: `已设置网页倒计时提醒 (${sec} 秒)：${msg}` };
       }
       if (tool === 'share_or_open_url') {
@@ -1183,23 +1235,41 @@
           try { if (resp.body && typeof resp.body.cancel === 'function') await resp.body.cancel(); } catch {}
           return { ok: false, status: resp.status, error: '响应体积超过 32 MiB 上限' };
         }
-        const ab = await resp.arrayBuffer();
-        if (ab.byteLength > maxBytes) {
-          return { ok: false, status: resp.status, error: '响应体积超过 32 MiB 上限' };
+        let bytes;
+        if (resp.body && typeof resp.body.getReader === 'function') {
+          const reader = resp.body.getReader();
+          const chunks = [];
+          let total = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              total += value.byteLength;
+              if (total > maxBytes) {
+                try { await reader.cancel(); } catch {}
+                return { ok: false, status: resp.status, error: '响应体积超过 32 MiB 上限' };
+              }
+              chunks.push(value);
+            }
+          }
+          bytes = new Uint8Array(total);
+          let off = 0;
+          for (const c of chunks) { bytes.set(c, off); off += c.byteLength; }
+        } else {
+          const ab = await resp.arrayBuffer();
+          if (ab.byteLength > maxBytes) {
+            return { ok: false, status: resp.status, error: '响应体积超过 32 MiB 上限' };
+          }
+          bytes = new Uint8Array(ab);
         }
         const mime = String(resp.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim();
         const isBinary = mime.startsWith('image/') || mime.startsWith('audio/') || mime.startsWith('video/');
         let b64;
         let text;
         if (isBinary) {
-          const bytes = new Uint8Array(ab);
-          let bin = '';
-          for (let i = 0; i < bytes.length; i += 0x8000) {
-            bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-          }
-          b64 = btoa(bin);
+          b64 = bytesToBase64(bytes);
         } else {
-          text = new TextDecoder().decode(ab);
+          text = new TextDecoder().decode(bytes);
         }
         return { ok: resp.ok, status: resp.status, mime, b64, text, error: resp.ok ? undefined : `HTTP ${resp.status}` };
       } catch (err) {
@@ -1250,6 +1320,7 @@
         return;
       }
       if (webWeixinPollInFlight) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
       webWeixinPollInFlight = true;
       try {
         const res = await callLocalWeixinEndpoint('poll-events', { sinceSeq: webWeixinLastSeq });

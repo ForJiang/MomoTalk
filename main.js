@@ -512,7 +512,7 @@ function startStaticServer() {
             res.end(buf);
             return;
           }
-          const resolved = await safeResolvePackFileAsync(act.packDir, relPackPath);
+          const resolved = await safeResolvePackFileAsync(act.packDir, relPackPath, { alreadyDecoded: true });
           if (!resolved.ok) {
             res.writeHead(resolved.reason === 'not_found' ? 404 : 403, SECURITY_HEADERS);
             res.end(resolved.reason === 'not_found' ? 'Not Found' : 'Forbidden');
@@ -539,18 +539,22 @@ function startStaticServer() {
           res.end('Forbidden');
           return;
         }
-        try {
-          const st = await fsp.stat(filePath);
-          if (st.isDirectory()) filePath = path.join(filePath, 'index.html');
-        } catch {}
-        const resolvedWww = await safeRealFileInside(WWW_ROOT, filePath);
+        let resolvedWww = await safeRealFileInside(WWW_ROOT, filePath);
+        if (!resolvedWww.ok && resolvedWww.reason === 'not_file') {
+          filePath = path.join(filePath, 'index.html');
+          resolvedWww = await safeRealFileInside(WWW_ROOT, filePath);
+        }
         if (!resolvedWww.ok) {
           const isNotFound = resolvedWww.reason === 'not_found' || resolvedWww.reason === 'not_file';
           res.writeHead(isNotFound ? 404 : 403, SECURITY_HEADERS);
           res.end(isNotFound ? 'Not Found' : 'Forbidden');
           return;
         }
-        if (filePath === rootIndexHtml) {
+        const rootIndexReal = path.join(rootRealCache.get(WWW_ROOT) || WWW_ROOT, 'index.html');
+        const isRootIndex = (IS_MAC || IS_WIN)
+          ? resolvedWww.filePath.toLowerCase() === rootIndexReal.toLowerCase()
+          : resolvedWww.filePath === rootIndexReal;
+        if (isRootIndex) {
           try {
             if (!cachedHtmlRaw || resolvedWww.mtimeMs !== cachedHtmlMtime) {
               cachedHtmlRaw = await fsp.readFile(resolvedWww.filePath, 'utf8');
@@ -560,9 +564,9 @@ function startStaticServer() {
             }
             const renderKey = `${cachedHtmlMtime}:${SHELL_LOCALE}`;
             if (!cachedRenderedBuf || cachedRenderedKey !== renderKey) {
-              // 用函数替换避免 LOCALE_JS 中若含 $& / $' 触发正则反向引用破坏脚本；同时彻底移除弃用的底部 + 按钮避免闪烁
+              // 用函数替换避免 LOCALE_JS 中若含 $& / $' 触发正则反向引用破坏脚本；同时内联 FRAME_CSS 消除首帧顶栏跳动并移除弃用 + 按钮
               const localeJsSrc = LOCALE_JS || (() => { try { return fs.readFileSync(path.join(__dirname, 'mmt-locale.js'), 'utf8'); } catch { return ''; } })();
-              const inject = `<meta charset="UTF-8"><script>window.__MMT_LOCALE=${JSON.stringify(SHELL_LOCALE)};window.__MMT_FJ=${JSON.stringify(FJ_BRAND)};</script><script>${localeJsSrc}</script>`;
+              const inject = `<meta charset="UTF-8"><style id="mmt-frame-css">${FRAME_CSS}</style><script>window.__MMT_LOCALE=${JSON.stringify(SHELL_LOCALE)};window.__MMT_FJ=${JSON.stringify(FJ_BRAND)};</script><script>${localeJsSrc}</script>`;
               const html = cachedHtmlRaw
                 .replace('<meta charset="UTF-8">', () => inject)
                 .replace(/<div\s+class="nav-add"[\s\S]*?<\/div>\s*/i, '');
@@ -588,9 +592,10 @@ function startStaticServer() {
         }
         const ext = path.extname(resolvedWww.filePath).toLowerCase();
         const type = MIME[ext] || 'application/octet-stream';
+        const isStaticImmutable = urlPath.startsWith('/resources/emoji/') || urlPath.startsWith('/cafe/vendor/');
         const extra = ext === '.html'
           ? { 'Content-Security-Policy': HTML_CSP, 'Cache-Control': 'no-cache' }
-          : { 'Cache-Control': 'no-cache' };
+          : { 'Cache-Control': isStaticImmutable ? 'public, max-age=86400' : 'no-cache' };
         streamFileResponse(req, res, resolvedWww.filePath, resolvedWww.size, type, extra, resolvedWww.mtimeMs);
       } catch {
         if (!res.headersSent) {
@@ -735,25 +740,37 @@ function createWindow(url) {
   });
 
   win.webContents.on('dom-ready', async () => {
-    try {
-      if (win.isDestroyed()) return;
-      await win.webContents.insertCSS(FRAME_CSS);
-      for (const coreSrc of AGENT_CORE_SRCS) {
-        if (win.isDestroyed()) return;
-        await win.webContents.executeJavaScript(coreSrc);
+    const safeExec = async (src, label) => {
+      if (!src || win.isDestroyed()) return;
+      try {
+        await win.webContents.executeJavaScript(src);
+      } catch (err) {
+        console.warn(`[ext-inject] ${label} failed:`, String((err && err.message) || err));
       }
-      if (VOICE_SRC) await win.webContents.executeJavaScript(VOICE_SRC);
-      if (AI_SRC) await win.webContents.executeJavaScript(AI_SRC);
-      if (FEATURES_SRC) await win.webContents.executeJavaScript(FEATURES_SRC);
-      if (CAFE_SRC) await win.webContents.executeJavaScript(CAFE_SRC);
-      if (WALLPAPER_SRC) await win.webContents.executeJavaScript(WALLPAPER_SRC);
-      if (AGENT_SRC) await win.webContents.executeJavaScript(AGENT_SRC);
-      if (AGENT_P2_SRC) await win.webContents.executeJavaScript(AGENT_P2_SRC);
-      if (AGENT_P3_SRC) await win.webContents.executeJavaScript(AGENT_P3_SRC);
-      if (AGENT_P4_SRC) await win.webContents.executeJavaScript(AGENT_P4_SRC);
-      if (AGENT_P5_WEIXIN_SRC) await win.webContents.executeJavaScript(AGENT_P5_WEIXIN_SRC);
-      // 拖入 .json 文件直接走页面自身的导入管线
-      await win.webContents.executeJavaScript(`
+    };
+    if (win.isDestroyed()) return;
+    // FRAME_CSS 已在静态服务首屏内联，此处仅做兜底（例如外部导航或重载）
+    try { await win.webContents.insertCSS(FRAME_CSS); } catch {}
+    for (let i = 0; i < AGENT_CORE_SRCS.length; i++) {
+      if (win.isDestroyed()) return;
+      await safeExec(AGENT_CORE_SRCS[i], `core[${i}]`);
+    }
+    await safeExec(VOICE_SRC, 'voice-extension');
+    await safeExec(AI_SRC, 'ai-extension');
+    await safeExec(FEATURES_SRC, 'mmt-features');
+    await safeExec(CAFE_SRC, 'cafe-extension');
+    if (WALLPAPER_SRC && !win.isDestroyed()) {
+      try { await win.webContents.executeJavaScript(WALLPAPER_SRC); } catch (e) { console.warn('[ext-inject] wallpaper failed:', String((e && e.message) || e)); }
+    }
+    if (AGENT_SRC && !win.isDestroyed()) {
+      try { await win.webContents.executeJavaScript(AGENT_SRC); } catch (e) { console.warn('[ext-inject] agent failed:', String((e && e.message) || e)); }
+    }
+    await safeExec(AGENT_P2_SRC, 'agent-phase2');
+    await safeExec(AGENT_P3_SRC, 'agent-phase3');
+    await safeExec(AGENT_P4_SRC, 'agent-phase4');
+    await safeExec(AGENT_P5_WEIXIN_SRC, 'weixin-agent');
+    // 拖入 .json 文件直接走页面自身的导入管线
+    await safeExec(`
       (() => {
         if (window.__momotalkDropReady) return;
         window.__momotalkDropReady = true;
@@ -771,8 +788,7 @@ function createWindow(url) {
           input.dispatchEvent(new Event('change'));
         });
       })()
-    `);
-    } catch {}
+    `, 'json-drop');
   });
 
   win.on('close', () => {
@@ -1148,7 +1164,7 @@ function switchLocale(loc) {
 
 function startUnreadBadge(win) {
   if (IS_WIN) return; // Windows 下 app.setBadgeCount 为空操作，彻底省去后台 IPC 轮询
-  const tick = async () => {
+  const syncOnce = async () => {
     try {
       if (!win || win.isDestroyed()) return;
       const unread = await win.webContents.executeJavaScript(`
@@ -1162,9 +1178,8 @@ function startUnreadBadge(win) {
       app.setBadgeCount(Number(unread) || 0);
     } catch {}
   };
-  win.webContents.on('did-finish-load', tick);
-  win.on('focus', tick);
-  win.on('blur', tick);
+  // 首次载入同步一次；后续未读变更由渲染进程通过 mmtShell.setUnread 实时推送，避免 focus/blur 反复执行脚本
+  win.webContents.on('did-finish-load', syncOnce);
 }
 if (typeof ipcMain.on === 'function') {
   ipcMain.on('mmt-shell:unread', (_e, count) => {
@@ -1305,7 +1320,7 @@ ipcMain.handle('mmt-cafe:select-pack-dir', async (e) => {
   if (canceled || !filePaths || !filePaths[0]) return { canceled: true, ...(await getCafeStatusPayloadAsync()) };
   const chosen = filePaths[0];
   const resolved = resolveCandidatePackRoot(chosen);
-  if (!resolved) {
+  if (!resolved || !isValidCafePackDir(resolved)) {
     return { ok: false, invalid: true, chosen, ...(await getCafeStatusPayloadAsync()) };
   }
   invalidateCafePackCache(resolved);
@@ -1598,22 +1613,24 @@ async function fetchLocalOllamaTags(origin, timeoutMs = 2500) {
   }
 }
 
-function scanLocalOllamaManifests() {
+async function scanLocalOllamaManifestsAsync() {
   const out = new Set();
   try {
     const modelsRoot = process.env.OLLAMA_MODELS || path.join(require('os').homedir(), '.ollama', 'models');
     const manifestsDir = path.join(modelsRoot, 'manifests');
-    if (!fs.existsSync(manifestsDir)) return [];
-    const registries = fs.readdirSync(manifestsDir, { withFileTypes: true }).filter((d) => d.isDirectory());
+    const registries = (await fsp.readdir(manifestsDir, { withFileTypes: true })).filter((d) => d.isDirectory());
     for (const reg of registries) {
       const regPath = path.join(manifestsDir, reg.name);
-      const namespaces = fs.readdirSync(regPath, { withFileTypes: true }).filter((d) => d.isDirectory());
+      let namespaces = [];
+      try { namespaces = (await fsp.readdir(regPath, { withFileTypes: true })).filter((d) => d.isDirectory()); } catch { continue; }
       for (const ns of namespaces) {
         const nsPath = path.join(regPath, ns.name);
-        const repos = fs.readdirSync(nsPath, { withFileTypes: true }).filter((d) => d.isDirectory());
+        let repos = [];
+        try { repos = (await fsp.readdir(nsPath, { withFileTypes: true })).filter((d) => d.isDirectory()); } catch { continue; }
         for (const repo of repos) {
           const repoPath = path.join(nsPath, repo.name);
-          const tags = fs.readdirSync(repoPath, { withFileTypes: true }).filter((f) => f.isFile());
+          let tags = [];
+          try { tags = (await fsp.readdir(repoPath, { withFileTypes: true })).filter((f) => f.isFile()); } catch { continue; }
           for (const tag of tags) {
             if (reg.name === 'registry.ollama.ai' && ns.name === 'library') {
               out.add(`${repo.name}:${tag.name}`);
@@ -1647,7 +1664,7 @@ async function inspectLocalOllama(baseUrl) {
       }
     } catch {}
   }
-  const diskModels = tagInfo.models.length ? [] : scanLocalOllamaManifests();
+  const diskModels = tagInfo.models.length ? [] : (await scanLocalOllamaManifestsAsync());
   const mergedModels = [...new Set([...(tagInfo.models || []), ...diskModels])];
   return {
     platform,
@@ -2396,7 +2413,11 @@ ipcMain.handle('mmt-agent:trim-export-video', async (_e, { path: rawPath, startS
   const hasFfmpeg = await new Promise((resolve) => {
     execFile('ffmpeg', ['-version'], { timeout: 3000, windowsHide: true }, (err) => resolve(!err));
   });
-  if (!hasFfmpeg || !srcPath || !fs.existsSync(srcPath)) {
+  let srcStat = null;
+  if (srcPath) {
+    try { srcStat = await fsp.stat(srcPath); } catch {}
+  }
+  if (!hasFfmpeg || !srcPath || !srcStat || !srcStat.isFile()) {
     return {
       ok: false,
       fallbackBrowserRecorder: true,
@@ -2405,6 +2426,13 @@ ipcMain.handle('mmt-agent:trim-export-video', async (_e, { path: rawPath, startS
   }
   const ext = path.extname(srcPath).toLowerCase();
   if (!['.mp4', '.mov', '.webm', '.mkv', '.m4v'].includes(ext)) {
+    return { ok: false, error: '不支持的视频扩展名' };
+  }
+  // 若通过 pick-video-file 注册过则直接放行；否则确认 realpath 为常规视频文件
+  let resolvedSrc = srcPath;
+  try { resolvedSrc = await fsp.realpath(srcPath); } catch {}
+  const resolvedExt = path.extname(resolvedSrc).toLowerCase();
+  if (!['.mp4', '.mov', '.webm', '.mkv', '.m4v'].includes(resolvedExt)) {
     return { ok: false, error: '不支持的视频扩展名' };
   }
   const safeOut = String(outputName || `clip_${Date.now()}.mp4`).replace(/[\\/:*?"<>|]/g, '_');
@@ -2423,14 +2451,14 @@ ipcMain.handle('mmt-agent:trim-export-video', async (_e, { path: rawPath, startS
     await new Promise((resolve, reject) => {
       execFile(
         'ffmpeg',
-        ['-y', '-ss', s.toFixed(3), '-i', srcPath, '-t', dur, '-c', 'copy', '-movflags', '+faststart', dlg.filePath],
+        ['-y', '-ss', s.toFixed(3), '-i', resolvedSrc, '-t', dur, '-c', 'copy', '-movflags', '+faststart', dlg.filePath],
         { timeout: 120000, windowsHide: true },
         (err) => (err ? reject(err) : resolve())
       );
     }).catch(() => new Promise((resolve, reject) => {
       execFile(
         'ffmpeg',
-        ['-y', '-ss', s.toFixed(3), '-i', srcPath, '-t', dur, '-c:v', 'libx264', '-preset', 'veryfast', '-c:a', 'aac', '-movflags', '+faststart', dlg.filePath],
+        ['-y', '-ss', s.toFixed(3), '-i', resolvedSrc, '-t', dur, '-c:v', 'libx264', '-preset', 'veryfast', '-c:a', 'aac', '-movflags', '+faststart', dlg.filePath],
         { timeout: 180000, windowsHide: true },
         (err2) => (err2 ? reject(err2) : resolve())
       );
@@ -2766,7 +2794,7 @@ async function healConsolelessWindowsOllama(bin, ollamaOrigin) {
 if (GOT_LOCK) {
   app.whenReady().then(async () => {
     SHELL_LOCALE = loadShellLocale();
-    if (app.dock) {
+    if (app.dock && !app.isPackaged) {
       const iconPng = path.join(__dirname, 'build', 'icon_1024.png');
       if (fs.existsSync(iconPng)) app.dock.setIcon(iconPng);
     }
@@ -2918,27 +2946,28 @@ if (GOT_LOCK) {
         }
       });
     } else {
-      // 语音服务兜底：仅在非自测模式、服务未运行且无实例时拉起
-      setTimeout(() => {
-        try {
-          net.fetch('http://127.0.0.1:8000/api/v1/health', { signal: AbortSignal.timeout(2500) })
-            .then((r) => { if (!r.ok) return tryFallback(); })
-            .catch(() => tryFallback());
-        } catch { tryFallback(); }
-        async function tryFallback() {
+      // 语音服务兜底：仅在显式配置 VOICE_STUDIO_DIR 且服务未运行且无实例时探测并拉起
+      if (VOICE_STUDIO_DIR) {
+        setTimeout(() => {
           try {
-            if (!VOICE_STUDIO_DIR) return;
-            const py = IS_WIN ? path.join(VOICE_STUDIO_DIR, '.venv', 'Scripts', 'python.exe')
-                              : path.join(VOICE_STUDIO_DIR, '.venv', 'bin', 'python');
-            if (!fs.existsSync(py)) return;
-            if (await isProcessRunning('voice-studio')) return;
-            spawnHiddenBackground(py, ['-m', 'services.main'], {
-              cwd: path.join(VOICE_STUDIO_DIR, 'src'),
-            });
-            console.log('[voice] voice-studio 服务已拉起');
-          } catch {}
-        }
-      }, 2500);
+            net.fetch('http://127.0.0.1:8000/api/v1/health', { signal: AbortSignal.timeout(2500) })
+              .then((r) => { if (!r.ok) return tryFallback(); })
+              .catch(() => tryFallback());
+          } catch { tryFallback(); }
+          async function tryFallback() {
+            try {
+              const py = IS_WIN ? path.join(VOICE_STUDIO_DIR, '.venv', 'Scripts', 'python.exe')
+                                : path.join(VOICE_STUDIO_DIR, '.venv', 'bin', 'python');
+              if (!fs.existsSync(py)) return;
+              if (await isProcessRunning('voice-studio')) return;
+              spawnHiddenBackground(py, ['-m', 'services.main'], {
+                cwd: path.join(VOICE_STUDIO_DIR, 'src'),
+              });
+              console.log('[voice] voice-studio 服务已拉起');
+            } catch {}
+          }
+        }, 2500);
+      }
 
       // Ollama 服务自检：先检查用户 AI 配置，仅在使用本地 Ollama 且服务未就绪时拉起 ollama serve
       setTimeout(async () => {
