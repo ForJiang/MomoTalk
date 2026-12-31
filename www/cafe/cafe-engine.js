@@ -337,12 +337,12 @@ const sunLight = new THREE.DirectionalLight('#fffaf2', 1.32);
 sunLight.position.set(5.6, 8.2, 5.0);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(1024, 1024);
-sunLight.shadow.camera.near = 1;
-sunLight.shadow.camera.far = 24;
-sunLight.shadow.camera.left = -5.5;
-sunLight.shadow.camera.right = 5.5;
-sunLight.shadow.camera.top = 5.5;
-sunLight.shadow.camera.bottom = -5.5;
+sunLight.shadow.camera.near = 4.5;
+sunLight.shadow.camera.far = 18;
+sunLight.shadow.camera.left = -5.2;
+sunLight.shadow.camera.right = 5.2;
+sunLight.shadow.camera.top = 4.4;
+sunLight.shadow.camera.bottom = -4.4;
 sunLight.shadow.bias = -0.0005;
 scene.add(sunLight);
 
@@ -515,13 +515,25 @@ scene.add(dragFootprintMesh);
 
 let viewportW = Math.max(1, window.innerWidth);
 let viewportH = Math.max(1, window.innerHeight);
+let canvasRect = { left: 0, top: 0, width: viewportW, height: viewportH };
+
+function updateCachedCanvasRect() {
+  const r = canvas.getBoundingClientRect();
+  if (r && r.width > 0 && r.height > 0) {
+    canvasRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+  } else {
+    canvasRect = { left: 0, top: 0, width: viewportW, height: viewportH };
+  }
+}
 
 function resizeViewport() {
   viewportW = Math.max(1, window.innerWidth);
   viewportH = Math.max(1, window.innerHeight);
   camera.aspect = viewportW / viewportH;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(viewportW, viewportH, false);
+  updateCachedCanvasRect();
 }
 window.addEventListener('resize', resizeViewport);
 resizeViewport();
@@ -602,6 +614,7 @@ async function placeFurnitureEntry(entry) {
   let gx = Math.max(0, Math.min(GRID_W - w, Number(entry.gx) || 0));
   let gz = Math.max(0, Math.min(GRID_D - d, Number(entry.gz) || 0));
   if (!canPlaceFurniture(fid, gx, gz, rotSteps)) {
+    if (entry && entry.strictPos) return null;
     // footprint may have grown to cover the mesh: relocate to nearest free spot instead of dropping it
     const alt = findNearestValidGridForFurniture(fid, rotSteps, gx, gz);
     if (!alt) return null;
@@ -645,13 +658,10 @@ async function placeFurnitureEntry(entry) {
   }));
 
   const anims = tpl.animations || [];
+  const clipsByName = new Map();
+  for (const clip of anims) clipsByName.set(clip.name, clip);
   const mixer = anims.length ? new THREE.AnimationMixer(group) : null;
   const actionsByName = new Map();
-  if (mixer) {
-    for (const clip of anims) {
-      actionsByName.set(clip.name, mixer.clipAction(clip));
-    }
-  }
 
   const placed = {
     uid,
@@ -666,25 +676,40 @@ async function placeFurnitureEntry(entry) {
     meta,
     slots,
     mixer,
+    clipsByName,
     actionsByName,
     idleClipName: tpl.idleClipName || null,
     activeFurnAction: null,
     restTransforms,
     exclusiveOccupiedBy: null,
   };
-  if (placed.mixer && placed.idleClipName && placed.actionsByName.has(placed.idleClipName)) {
-    const idleAct = placed.actionsByName.get(placed.idleClipName);
-    idleAct.reset();
-    idleAct.enabled = true;
-    idleAct.setEffectiveTimeScale(1);
-    idleAct.setEffectiveWeight(1);
-    idleAct.setLoop(THREE.LoopRepeat, Infinity);
-    idleAct.play();
-    placed.activeFurnAction = idleAct;
-    placed.mixer.update(0);
+  if (placed.mixer && placed.idleClipName && placed.clipsByName.has(placed.idleClipName)) {
+    const idleAct = getOrCreateFurnAction(placed, placed.idleClipName);
+    if (idleAct) {
+      idleAct.reset();
+      idleAct.enabled = true;
+      idleAct.setEffectiveTimeScale(1);
+      idleAct.setEffectiveWeight(1);
+      idleAct.setLoop(THREE.LoopRepeat, Infinity);
+      idleAct.play();
+      placed.activeFurnAction = idleAct;
+      placed.mixer.update(0);
+    }
   }
   state.placedFurniture.push(placed);
   return placed;
+}
+
+function getOrCreateFurnAction(furn, clipName) {
+  if (!furn || !furn.mixer || !clipName) return null;
+  let act = furn.actionsByName?.get(clipName);
+  if (!act) {
+    const clip = furn.clipsByName?.get(clipName);
+    if (!clip) return null;
+    act = furn.mixer.clipAction(clip);
+    furn.actionsByName.set(clipName, act);
+  }
+  return act;
 }
 
 function restoreFurnitureRest(furn) {
@@ -699,7 +724,7 @@ function restoreFurnitureRest(furn) {
 
 function playFurnitureClip(furn, clipName) {
   if (!furn || !furn.mixer || !clipName) return false;
-  const act = furn.actionsByName?.get(clipName);
+  const act = getOrCreateFurnAction(furn, clipName);
   if (!act) return false;
   furn.mixer.stopAllAction();
   restoreFurnitureRest(furn);
@@ -720,15 +745,17 @@ function resetFurnitureIdle(furn) {
   furn.mixer.stopAllAction();
   furn.activeFurnAction = null;
   restoreFurnitureRest(furn);
-  if (furn.idleClipName && furn.actionsByName?.has(furn.idleClipName)) {
-    const idleAct = furn.actionsByName.get(furn.idleClipName);
-    idleAct.reset();
-    idleAct.enabled = true;
-    idleAct.setEffectiveTimeScale(1);
-    idleAct.setEffectiveWeight(1);
-    idleAct.setLoop(THREE.LoopRepeat, Infinity);
-    idleAct.play();
-    furn.activeFurnAction = idleAct;
+  if (furn.idleClipName) {
+    const idleAct = getOrCreateFurnAction(furn, furn.idleClipName);
+    if (idleAct) {
+      idleAct.reset();
+      idleAct.enabled = true;
+      idleAct.setEffectiveTimeScale(1);
+      idleAct.setEffectiveWeight(1);
+      idleAct.setLoop(THREE.LoopRepeat, Infinity);
+      idleAct.play();
+      furn.activeFurnAction = idleAct;
+    }
   }
   furn.mixer.update(0);
 }
@@ -793,6 +820,48 @@ function clearPlacedFurniture() {
   }
   state.placedFurniture = [];
   state.selectedFurnUid = null;
+}
+
+function purgePlacedFurnitureWhere(pred) {
+  const victims = state.placedFurniture.filter(pred);
+  if (victims.length) {
+    if (dragState && pred(dragState.furn)) cancelFurnitureDrag(false);
+    const victimUids = new Set(victims.map((f) => f.uid));
+    for (const st of state.students.values()) {
+      if (victimUids.has(st.reservedFurnUid) || victimUids.has(st.exclusiveFurnUid)) {
+        st.releaseSlot();
+        st.stateName = 'idle';
+        if (st.clips.idle) st.playClip(st.clips.idle);
+      }
+    }
+    state.placedFurniture = state.placedFurniture.filter((f) => !victimUids.has(f.uid));
+    for (const f of victims) disposePlacedFurniture(f);
+    if (state.selectedFurnUid && victimUids.has(state.selectedFurnUid)) {
+      state.selectedFurnUid = null;
+      updateSelectionRing();
+    }
+  }
+}
+
+function purgePlacedExternalFurniture() {
+  purgePlacedFurnitureWhere((f) => f?.meta?.source === 'external');
+  if (state.ghostGroup && state.placingFurnId) {
+    const pm = assetMgr.getFurnitureMeta(state.placingFurnId);
+    if (!pm || pm.source === 'external') {
+      disposeGhostGroup(state.ghostGroup);
+      state.ghostGroup = null;
+      state.placingFurnId = null;
+    }
+  }
+}
+
+function purgePlacedFurnitureById(furnId) {
+  purgePlacedFurnitureWhere((f) => f.furnId === furnId);
+  if (state.ghostGroup && state.placingFurnId === furnId) {
+    disposeGhostGroup(state.ghostGroup);
+    state.ghostGroup = null;
+    state.placingFurnId = null;
+  }
 }
 
 let applyLayoutSeq = 0;
@@ -969,7 +1038,16 @@ async function setPlacingFurniture(furnId) {
     } catch {}
   }
   updatePlacementHint();
-  renderDecorDrawer();
+  if (state.rightDrawer === 'decor') {
+    const listWrap = document.getElementById('decor-list-container');
+    if (listWrap) {
+      listWrap.querySelectorAll('[data-fid]').forEach((card) => {
+        card.classList.toggle('active', card.dataset.fid === state.placingFurnId);
+      });
+    } else {
+      renderDecorDrawer();
+    }
+  }
 }
 
 function updatePlacementHint() {
@@ -1048,9 +1126,15 @@ async function spawnStudent(modelId, { suppressUI = false } = {}) {
   if (state.students.has(modelId) || studentLoadQueue.has(modelId)) return state.students.get(modelId) || null;
   const meta = assetMgr.getStudentMeta(modelId);
   if (!meta) return null;
+  const spawnPackGen = assetMgr._packGen || 0;
+  const isExtMeta = meta.source === 'external';
   studentLoadQueue.add(modelId);
   try {
     const { gltf } = await assetMgr.loadStudentGltf(modelId);
+    if (isExtMeta && (assetMgr._packGen || 0) !== spawnPackGen) {
+      if (gltf && gltf.scene) disposeObject3D(gltf.scene);
+      return null;
+    }
     let hasMouthMat = false;
     let hasEyeMouthMat = false;
     gltf.scene.traverse((obj) => {
@@ -1106,6 +1190,10 @@ async function spawnStudent(modelId, { suppressUI = false } = {}) {
           if (!meta.animationsCount) meta.animationsCount = gltf.animations.length;
         }
       }
+    }
+    if (isExtMeta && (assetMgr._packGen || 0) !== spawnPackGen) {
+      if (gltf && gltf.scene) disposeObject3D(gltf.scene);
+      return null;
     }
     const clips = pickCafeClips(gltf.animations);
     const agent = new CafeStudentAgent({
@@ -1282,7 +1370,7 @@ let pointerDownPos = null;
 let dragState = null;
 
 function setPointerFromEvent(e) {
-  const rect = canvas.getBoundingClientRect();
+  const rect = canvasRect;
   pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
   pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 }
@@ -1417,13 +1505,12 @@ function pickStudentFast(ray) {
       proxies.push(s.hitCylinder);
     }
   }
-  if (proxies.length) {
-    const fastHits = raycaster.intersectObjects(proxies, false);
-    if (fastHits.length) return fastHits;
-  }
-  return exclusiveTargets.length
-    ? raycaster.intersectObjects(exclusiveTargets, true).filter((h) => isPickableObject(h.object))
-    : [];
+  const fastHits = proxies.length ? raycaster.intersectObjects(proxies, false) : [];
+  if (!exclusiveTargets.length) return fastHits;
+  const exHits = raycaster.intersectObjects(exclusiveTargets, true).filter((h) => isPickableObject(h.object));
+  if (!fastHits.length) return exHits;
+  if (!exHits.length) return fastHits;
+  return fastHits.concat(exHits).sort((a, b) => a.distance - b.distance);
 }
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -1551,15 +1638,19 @@ canvas.addEventListener('pointerup', async (e) => {
   if (state.mode === 'edit') {
     if (state.placingFurnId) {
       if (state.hoverCell && state.ghostValid) {
-        await placeFurnitureEntry({
+        const placed = await placeFurnitureEntry({
           id: state.placingFurnId,
           gx: state.ghostGrid.gx,
           gz: state.ghostGrid.gz,
           rotSteps: state.placingRotSteps,
+          strictPos: true,
         });
-        ensureStudentsOutsideFurniture();
-        persistStateToParent();
-        renderAllUI();
+        if (placed) {
+          updateGhostPreview();
+          ensureStudentsOutsideFurniture();
+          persistStateToParent();
+          renderAllUI();
+        }
       }
       return;
     }
@@ -1847,7 +1938,11 @@ function ensureLocalGlbInput() {
     if (!files.length) return;
     const ids = [];
     for (const f of files) {
-      const entry = assetMgr.registerLocalBlobModel(pendingLocalGlbKind, f);
+      const entry = assetMgr.registerLocalBlobModel(
+        pendingLocalGlbKind,
+        f,
+        pendingLocalGlbKind === 'furniture' ? purgePlacedFurnitureById : null
+      );
       if (entry) ids.push(pendingLocalGlbKind === 'furniture' ? entry.id : entry.modelId);
     }
     if (ids.length) {
@@ -2350,6 +2445,7 @@ async function handleFocusStudentMessage(msg) {
 }
 
 async function handleParentInit(msg) {
+  const prevTheme = state.theme;
   state.locale = msg.locale || 'zh-CN';
   state.theme = msg.theme === 'dark' ? 'dark' : 'light';
   state.isDesktop = !!(msg.packStatus && msg.packStatus.isDesktop);
@@ -2365,13 +2461,22 @@ async function handleParentInit(msg) {
   if (saved.affectionByModel) state.affectionByModel = saved.affectionByModel;
 
   document.documentElement.classList.toggle('cafe-dark', state.theme === 'dark');
-  buildRoomGeometry();
+  if (!state.initialized || state.theme !== prevTheme) {
+    buildRoomGeometry();
+  }
 
+  if (assetMgr.willExternalPackChange(msg.packStatus)) {
+    purgePlacedExternalFurniture();
+  }
   if (!state.initialized) {
     document.getElementById('loading-text').textContent = t('loading');
-    await assetMgr.loadStarterPack();
+    await Promise.all([
+      assetMgr.loadStarterPack(),
+      assetMgr.syncPackStatus(msg.packStatus),
+    ]);
+  } else {
+    await assetMgr.syncPackStatus(msg.packStatus);
   }
-  await assetMgr.syncPackStatus(msg.packStatus);
 
   if (!state.initialized) {
     await applyLayout(saved.layout || assetMgr.defaultLayout, { suppressUI: true });
@@ -2433,6 +2538,9 @@ window.addEventListener('message', (e) => {
       if (msg.type === 'mmt-cafe:init') {
         await handleParentInit(msg);
       } else if (msg.type === 'mmt-cafe:pack-status') {
+        if (assetMgr.willExternalPackChange(msg.packStatus)) {
+          purgePlacedExternalFurniture();
+        }
         await assetMgr.syncPackStatus(msg.packStatus);
         renderAllUI();
         renderOnboardingModal(!!msg.keepModalOpen);
@@ -2515,7 +2623,10 @@ window.addEventListener('focus', () => {
   scheduleAnimate();
 });
 
+let cafePageCleanedUp = false;
 const cleanupCafePage = () => {
+  if (cafePageCleanedUp) return;
+  cafePageCleanedUp = true;
   cancelScheduledLoop();
   flushPersistStateToParent();
   try {
@@ -2532,6 +2643,10 @@ const cleanupCafePage = () => {
     disposeObject3D(gridHelperGroup);
     disposeObject3D(selectionRing);
     disposeObject3D(dragFootprintMesh);
+    try { SHARED_FURN_HIT_MAT.dispose(); } catch {}
+    if (typeof CafeStudentAgent.disposeSharedHitProxy === 'function') {
+      CafeStudentAgent.disposeSharedHitProxy();
+    }
     if (typeof assetMgr.disposeAll === 'function') assetMgr.disposeAll();
     else assetMgr.revokeAllLocalBlobs();
     controls.dispose();
@@ -2563,7 +2678,7 @@ function animate(now) {
   lastTime = now;
 
   for (const f of state.placedFurniture) {
-    if (f.mixer) f.mixer.update(dt);
+    if (f.mixer && f.activeFurnAction) f.mixer.update(dt);
   }
 
   for (const st of state.students.values()) {

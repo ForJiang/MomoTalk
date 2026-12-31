@@ -125,6 +125,12 @@ export class CafeAssetManager {
     this.defaultLayout = Array.isArray(data.defaultLayout) ? data.defaultLayout : [];
   }
 
+  willExternalPackChange(status) {
+    const st = status || { state: 'starter-only', packBaseUrl: '', counts: { students: 0, furniture: 0 } };
+    const nextKey = `${st.state}|${st.transport || ''}|${st.packBaseUrl || ''}|${st.packDir || ''}`;
+    return nextKey !== this._lastExternalKey;
+  }
+
   async syncPackStatus(status) {
     this.packStatus = status || { state: 'starter-only', packBaseUrl: '', counts: { students: 0, furniture: 0 } };
     const nextExternalKey = `${this.packStatus.state}|${this.packStatus.transport || ''}|${this.packStatus.packBaseUrl || ''}|${this.packStatus.packDir || ''}`;
@@ -374,7 +380,7 @@ export class CafeAssetManager {
     };
   }
 
-  registerLocalBlobModel(kind, file) {
+  registerLocalBlobModel(kind, file, onBeforeDisposeTemplate = null) {
     if (!file || !file.name) return null;
     const rawStem = file.name.replace(/\.glb$/i, '');
     const id = makeSlug(rawStem);
@@ -387,6 +393,9 @@ export class CafeAssetManager {
       }
       const prevTpl = this.furnitureTemplates.get(id);
       if (prevTpl && prevTpl.wrapper) {
+        if (typeof onBeforeDisposeTemplate === 'function') {
+          try { onBeforeDisposeTemplate(id); } catch {}
+        }
         disposeObject3D(prevTpl.wrapper);
       }
       this.furnitureTemplates.delete(id);
@@ -562,6 +571,7 @@ export class CafeAssetManager {
     if (this.pendingFurnitureLoads.has(furnId)) {
       return await this.pendingFurnitureLoads.get(furnId);
     }
+    const loadGen = this._packGen || 0;
     const promise = (async () => {
       const meta = this.getFurnitureMeta(furnId);
       if (!meta) throw new Error('Unknown furniture: ' + furnId);
@@ -572,6 +582,10 @@ export class CafeAssetManager {
       } else {
         gltf = await this.loadGlbFromRel(meta.source, meta.file);
         root = gltf.scene;
+      }
+      if (meta.source === 'external' && (this._packGen || 0) !== loadGen) {
+        if (root) disposeObject3D(root);
+        throw new Error('External pack changed during furniture load: ' + furnId);
       }
       root.updateMatrixWorld(true);
 
@@ -744,6 +758,7 @@ export function disposeObject3D(root) {
   const seenTex = new Set();
   const seenMat = new Set();
   root.traverse((obj) => {
+    if (obj.userData && obj.userData.isHitProxy) return;
     if (obj.geometry && !seenGeom.has(obj.geometry) && typeof obj.geometry.dispose === 'function') {
       seenGeom.add(obj.geometry);
       try { obj.geometry.dispose(); } catch {}

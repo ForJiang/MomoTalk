@@ -221,6 +221,7 @@
 
   let cafeMode = 'chat'; // 'chat' | 'cafe' | 'split'
   let cafeFrame = null;
+  let cafeFrameReady = false;
   let lastPackStatus = null;
   let pendingFocusStudent = null;
   let chatObserver = null;
@@ -389,6 +390,7 @@
       shell.prepend(winbar);
     }
     if (!cafeFrame) {
+      cafeFrameReady = false;
       cafeFrame = document.createElement('iframe');
       cafeFrame.id = 'mmt-cafe-frame';
       cafeFrame.className = 'mmt-cafe-frame-loading';
@@ -398,7 +400,7 @@
       cafeFrameRevealTimer = setTimeout(revealCafeFrame, 1500);
       cafeFrame.src = './cafe/index.html?locale=' + encodeURIComponent(locKey()) + '&theme=' + encodeURIComponent(currentTheme());
       shell.appendChild(cafeFrame);
-    } else {
+    } else if (cafeFrameReady) {
       revealCafeFrame();
       postToFrame({
         type: 'mmt-cafe:init',
@@ -428,6 +430,7 @@
   async function closeCafe() {
     cafeOpenSeq += 1;
     cafeMode = 'chat';
+    cafeFrameReady = false;
     pendingFocusStudent = null;
     stopChatBubbleWatcher();
     if (cafeFrameRevealTimer) {
@@ -490,6 +493,7 @@
     }
 
     if (msg.type === 'mmt-cafe:ready') {
+      cafeFrameReady = true;
       revealCafeFrame();
       const st = lastPackStatus || await refreshPackStatus();
       lastSentCafeTheme = currentTheme();
