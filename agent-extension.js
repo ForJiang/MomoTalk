@@ -426,7 +426,19 @@
   }
 
   // ── Overlay Helpers ──
-  function createModal(id, title) {
+  function createModal(id, title, page) {
+    if (page) {
+      const body = document.createElement('div');
+      body.className = 'mmt-agent-body';
+      page.appendChild(body);
+      const hooks = [];
+      page._onClose = fn => hooks.push(fn);
+      page.onMoreLeave = () => {
+        delete page._onClose;
+        for (const fn of hooks) fn();
+      };
+      return page;
+    }
     const prev = document.getElementById(id);
     if (prev) {
       if (typeof prev._close === 'function') prev._close();
@@ -1364,9 +1376,9 @@
   }
 
   // ── 6. Toolbox Drawer ──
-  function openToolbox() {
+  function openToolbox(page) {
     const tools = getTools();
-    const ov = createModal('mmt-toolbox-overlay', 'MomoTalk AI 工具箱');
+    const ov = createModal('mmt-toolbox-overlay', 'MomoTalk AI 工具箱', page);
     const body = ov.querySelector('.mmt-agent-body');
     const stu = getActiveStudentInfo();
 
@@ -1411,7 +1423,7 @@
     };
     body.querySelectorAll('.mmt-tool-tile').forEach((btn) => {
       btn.onclick = () => {
-        ov.remove();
+        if (!page) ov._close();
         openToolModal(btn.dataset.tid);
       };
     });
@@ -1757,7 +1769,10 @@
       const labels = {"zh-CN": "AI 工具箱与本地模型", "zh-TW": "AI 工具箱與本機模型", "en": "AI tools & local models", "ja": "AI ツールとローカルモデル"};
       row.innerHTML = `<span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/></svg></span>
         <span>${labels[window.__MMT_LOCALE] || labels['zh-CN']}</span><span class="more-arrow" aria-hidden="true">›</span>`;
-      row.onclick = () => openToolbox();
+      row.onclick = () => {
+        if (window.openMoreSubpage) window.openMoreSubpage('toolbox', labels[window.__MMT_LOCALE] || labels['zh-CN'], openToolbox);
+        else openToolbox();
+      };
       moreMain.appendChild(row);
       window.filterMoreSettings?.();
     }

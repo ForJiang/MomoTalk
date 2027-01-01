@@ -28,19 +28,20 @@
     #mmt-deploy-overlay .dg-close{border:none;background:rgba(255,255,255,.25);color:#fff;width:26px;height:26px;
       border-radius:8px;cursor:pointer;font-size:13px;}
     #mmt-deploy-overlay .dg-body{flex:1;overflow-y:auto;padding:14px 16px;background:#fff;}
-    #mmt-deploy-overlay .dg-h{font-weight:600;color:#e56d84;font-size:13.5px;margin:12px 0 5px;}
-    #mmt-deploy-overlay .dg-p{font-size:12.5px;line-height:1.75;color:#3a3040;margin:4px 0;}
-    #mmt-deploy-overlay .dg-row{display:grid;grid-template-columns:auto 1fr;border-left:3px solid #f0a4b4;
+    :is(#mmt-deploy-overlay,#more-deploy) .dg-h{font-weight:600;color:#e56d84;font-size:13.5px;margin:12px 0 5px;}
+    :is(#mmt-deploy-overlay,#more-deploy) .dg-p{font-size:12.5px;line-height:1.75;color:#3a3040;margin:4px 0;}
+    :is(#mmt-deploy-overlay,#more-deploy) .dg-row{display:grid;grid-template-columns:auto 1fr;border-left:3px solid #f0a4b4;
       background:#fdf4f6;border-radius:8px;padding:7px 10px;margin:6px 0;gap:2px 12px;}
-    #mmt-deploy-overlay .dg-row.alt{background:#fbf9fa;border-left-color:#d9c3cb;}
-    #mmt-deploy-overlay .dg-c1{font-weight:600;color:#c94f66;font-size:12px;grid-column:1;}
-    #mmt-deploy-overlay .dg-c2{font-size:12px;color:#3a3040;grid-column:2;grid-row:1;}
-    #mmt-deploy-overlay .dg-c3{font-size:11px;color:#8a7a83;grid-column:2;grid-row:2;}
-    #mmt-deploy-overlay .dg-tip{text-align:center;color:#8a7a83;font-size:11px;margin-top:14px;}
+    :is(#mmt-deploy-overlay,#more-deploy) .dg-row.alt{background:#fbf9fa;border-left-color:#d9c3cb;}
+    :is(#mmt-deploy-overlay,#more-deploy) .dg-c1{font-weight:600;color:#c94f66;font-size:12px;grid-column:1;}
+    :is(#mmt-deploy-overlay,#more-deploy) .dg-c2{font-size:12px;color:#3a3040;grid-column:2;grid-row:1;}
+    :is(#mmt-deploy-overlay,#more-deploy) .dg-c3{font-size:11px;color:#8a7a83;grid-column:2;grid-row:2;}
+    :is(#mmt-deploy-overlay,#more-deploy) .dg-tip{text-align:center;color:#8a7a83;font-size:11px;margin-top:14px;}
     #mmt-deploy-overlay .dg-foot{display:flex;gap:10px;padding:10px 16px;border-top:1px solid #f0e3e8;background:#fdf8fa;}
     #mmt-deploy-overlay .dg-foot button{flex:1;padding:9px 0;border-radius:10px;border:1px solid #f0c9d4;
       font-size:13px;cursor:pointer;background:#fdf0f3;color:#e56d84;font-weight:600;}
     #mmt-deploy-overlay .dg-foot button:hover{filter:brightness(.97);}
+    .mmt-donate-tip{flex:none;text-align:center;font-size:12px;color:#766d79;padding-top:2px;}
     .mmt-donate-folder{border:1px solid #eee0e5;border-radius:12px;overflow:hidden;background:#fff;flex:none;}
     .mmt-donate-folder-btn{width:100%;display:flex;align-items:center;gap:10px;padding:12px 14px;border:none;
       background:#fdf7f9;color:#2b2230;cursor:pointer;font-family:inherit;text-align:left;transition:background .15s;}
@@ -206,8 +207,8 @@
       tip: 'データはすべてローカル保存 · ForJiang © 2026', pdf: 'PDF をダウンロード', pdfName: 'MomoTalk-Setup-Guide.pdf', ok: '閉じる',
     },
   };
-  function showDeployGuide() {
-    let ov = document.getElementById('mmt-deploy-overlay');
+  function showDeployGuide(page) {
+    let ov = !page && document.getElementById('mmt-deploy-overlay');
     if (ov) { ov.style.display = 'flex'; return; }
     const G = GUIDE_LABELS[window.__MMT_LOCALE] || GUIDE_LABELS['zh-CN'];
     ov = document.createElement('div');
@@ -248,7 +249,7 @@
     ov.querySelector('#dg-tip').textContent = G.tip;
     ov.querySelector('.dg-pdf').textContent = G.pdf;
     ov.querySelector('.dg-ok').textContent = G.ok;
-    document.body.appendChild(ov);
+    if (!page) document.body.appendChild(ov);
     ov.querySelector('.dg-close').onclick = () => { ov.style.display = 'none'; };
     ov.querySelector('.dg-ok').onclick = () => { ov.style.display = 'none'; };
     ov.querySelector('.dg-pdf').onclick = () => {
@@ -257,6 +258,13 @@
       a.download = G.pdfName || 'MomoTalk-Deploy-Guide.pdf';
       document.body.appendChild(a); a.click(); a.remove();
     };
+    if (page) {
+      const content = ov.querySelector('.dg-body');
+      content.classList.add('about-card');
+      content.appendChild(ov.querySelector('.dg-pdf'));
+      page.appendChild(content);
+      return;
+    }
     ov.addEventListener('click', (e) => { if (e.target === ov) ov.style.display = 'none'; });
   }
 
@@ -566,9 +574,9 @@
       alipay: './__fj/shiroya-donate-alipay.jpg',
     },
   ];
-  function showDonateModal() {
+  function showDonateModal(page) {
     const L = DONATE_LABELS[window.__MMT_LOCALE] || DONATE_LABELS['zh-CN'];
-    let ov = document.getElementById('mmt-donate-overlay');
+    let ov = !page && document.getElementById('mmt-donate-overlay');
     if (ov) { ov.style.display = 'flex'; return ov; }
     ov = document.createElement('div');
     ov.id = 'mmt-donate-overlay';
@@ -600,13 +608,13 @@
               </div>
             </div>
           `).join('')}
-          <div style="flex:none;text-align:center;font-size:11.5px;color:#8a7a83;padding-top:2px;">${L.tip}</div>
+          <div class="mmt-donate-tip">${L.tip}</div>
         </div>
         <div style="flex:none;padding:10px 16px 14px;border-top:1px solid #f0e3e8;">
           <button type="button" class="mmt-donate-done" style="width:100%;padding:9px 0;border-radius:10px;border:none;background:#e56d84;color:#fff;font-weight:600;font-size:13px;cursor:pointer;">${L.done}</button>
         </div>
       </div>`;
-    document.body.appendChild(ov);
+    if (!page) document.body.appendChild(ov);
     const listEl = ov.querySelector('.mmt-donate-list');
     const folders = [...ov.querySelectorAll('.mmt-donate-folder')];
     const setOpen = (targetFolder, open) => {
@@ -628,6 +636,11 @@
         if (nextOpen && listEl) listEl.scrollTop = 0;
       };
     });
+    if (page) {
+      listEl.removeAttribute('style');
+      page.appendChild(listEl);
+      return;
+    }
     ov.querySelector('.mmt-donate-close').onclick = () => { ov.style.display = 'none'; };
     ov.querySelector('.mmt-donate-done').onclick = () => { ov.style.display = 'none'; };
     ov.addEventListener('click', (e) => { if (e.target === ov) ov.style.display = 'none'; });
@@ -769,7 +782,7 @@
       try { localStorage.setItem(DEMO_LS, '0'); } catch {}
     }
   }
-  window.mmtFeatures = { showDeployGuide: () => showDeployGuide(), setDemoMode: (on, opts) => setDemoMode(on, opts), demoStudentId: () => demoStudentId(), changeMyAvatar: () => openMyAvatarModal(), setMyAvatarShow: (v) => setMyAvatarShow(v), myAvatarShow: () => myAvatarShow(), showDonateModal: () => showDonateModal(), isDemoOn: () => { try { return localStorage.getItem(DEMO_LS) === '1'; } catch { return false; } } };
+  window.mmtFeatures = { donateTitle: (DONATE_LABELS[window.__MMT_LOCALE] || DONATE_LABELS['zh-CN']).title, showDeployGuide, setDemoMode: (on, opts) => setDemoMode(on, opts), demoStudentId: () => demoStudentId(), changeMyAvatar: () => openMyAvatarModal(), setMyAvatarShow: (v) => setMyAvatarShow(v), myAvatarShow: () => myAvatarShow(), showDonateModal, isDemoOn: () => { try { return localStorage.getItem(DEMO_LS) === '1'; } catch { return false; } } };
 
   const DESKTOP_RESTORE_KEYS = [
     'mmt_ai_persona_v1',

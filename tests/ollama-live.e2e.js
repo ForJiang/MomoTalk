@@ -246,8 +246,7 @@ app.whenReady().then(async () => {
               || document.querySelector('.picker-item:not(.added)');
             if (targetItem) targetItem.click();
             await wait(300);
-            document.querySelector('.modal-actions button, .modal-overlay .modal-actions button, .picker-done, [class*="done"]')?.click();
-            document.querySelector('.modal-overlay')?.click();
+            document.getElementById('more-back-btn').click();
             await wait(400);
             if (typeof switchToList === 'function') switchToList();
             await wait(300);

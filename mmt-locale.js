@@ -509,7 +509,7 @@
       list.innerHTML = `
         <button type="button" class="more-list-item" id="more-add-entry" onclick="openStudentPicker()">
           <span class="mmt-ico mmt-ico-box" style="color:#e56d84;background:#e56d84;"><svg viewBox="0 0 24 24" style="fill:#fff;"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></span>
-          <span style="color:#e56d84;font-weight:600;">${addLabel}</span>
+          <span id="more-add-label" style="color:#e56d84;font-weight:600;">${addLabel}</span>
           <span class="more-arrow">›</span>
         </button>
         <button type="button" class="more-list-item" id="more-custom-student-entry" onclick="openMoreSection('custom-students')">
@@ -726,9 +726,9 @@
       html.mmt-dark .segmented,html.mmt-dark #mmt-more-options .segmented{background:#222228 !important;border:1px solid #35353f !important;border-radius:14px !important;padding:3px !important;}
       html.mmt-dark .seg-btn,html.mmt-dark #mmt-more-options .seg-btn{background:transparent !important;border:none !important;border-radius:11px !important;color:#a8a8b6 !important;}
       html.mmt-dark .seg-btn.active,html.mmt-dark #mmt-more-options .seg-btn.active{background:#d46880 !important;border:none !important;color:#fff !important;}
-      html.mmt-dark :is(#mmt-more-options, #more-playback-options) input[type="checkbox"],html.mmt-dark .mmt-ai-card input[type="checkbox"],
+      html.mmt-dark :is(#mmt-more-options, #more-playback-options, #more-toolbox, #more-weixin) input[type="checkbox"],html.mmt-dark .mmt-ai-card input[type="checkbox"],
       html.mmt-dark .mmt-voice-card input[type="checkbox"]{background:#383842 !important;border-color:#4a4a56 !important;}
-      html.mmt-dark :is(#mmt-more-options, #more-playback-options) input[type="checkbox"]:checked,html.mmt-dark .mmt-ai-card input[type="checkbox"]:checked,
+      html.mmt-dark :is(#mmt-more-options, #more-playback-options, #more-toolbox, #more-weixin) input[type="checkbox"]:checked,html.mmt-dark .mmt-ai-card input[type="checkbox"]:checked,
       html.mmt-dark .mmt-voice-card input[type="checkbox"]:checked{background:#d46880 !important;border-color:#d46880 !important;}
       html.mmt-dark .switch-track{background:#383842 !important;}
       html.mmt-dark .switch-input:checked + .switch-track{background:#d46880 !important;}
@@ -813,11 +813,11 @@
       html.mmt-dark #mmt-myavatar-overlay .mmt-myav-preview{background:#28282e !important;}
       html.mmt-dark #mmt-myavatar-overlay .mmt-myav-none{color:#9a9aa6 !important;}
       html.mmt-dark #mmt-deploy-overlay .dg-body{background:#1f1f23 !important;color:#f2f2f5 !important;}
-      html.mmt-dark #mmt-deploy-overlay .dg-p,html.mmt-dark #mmt-deploy-overlay .dg-c2{color:#dcdce4 !important;}
-      html.mmt-dark #mmt-deploy-overlay .dg-c3,html.mmt-dark #mmt-deploy-overlay .dg-tip{color:#9a9aa6 !important;}
-      html.mmt-dark #mmt-deploy-overlay .dg-row{background:#2c2229 !important;border-left-color:#d46880 !important;}
-      html.mmt-dark #mmt-deploy-overlay .dg-row.alt{background:#26262c !important;border-left-color:#52525e !important;}
-      html.mmt-dark #mmt-deploy-overlay .dg-c1{color:#f399ab !important;}
+      html.mmt-dark :is(#mmt-deploy-overlay,#more-deploy) .dg-p,html.mmt-dark :is(#mmt-deploy-overlay,#more-deploy) .dg-c2{color:#dcdce4 !important;}
+      html.mmt-dark :is(#mmt-deploy-overlay,#more-deploy) .dg-c3,html.mmt-dark :is(#mmt-deploy-overlay,#more-deploy) .dg-tip{color:#9a9aa6 !important;}
+      html.mmt-dark :is(#mmt-deploy-overlay,#more-deploy) .dg-row{background:#2c2229 !important;border-left-color:#d46880 !important;}
+      html.mmt-dark :is(#mmt-deploy-overlay,#more-deploy) .dg-row.alt{background:#26262c !important;border-left-color:#52525e !important;}
+      html.mmt-dark :is(#mmt-deploy-overlay,#more-deploy) .dg-c1{color:#f399ab !important;}
       html.mmt-dark #mmt-deploy-overlay .dg-foot button{background:#32242b !important;border-color:#523441 !important;color:#f399ab !important;}
       html.mmt-dark .mmt-donate-folder{background:#1f1f23 !important;border-color:#32323a !important;}
       html.mmt-dark .mmt-donate-folder-btn{background:#26262c !important;color:#f2f2f5 !important;}
@@ -1030,7 +1030,12 @@
       demoT.dispatchEvent(new Event('change'));
     });
     const guideItemEl = list.querySelector('#opt-guide-item');
-    if (guideItemEl) guideItemEl.addEventListener('click', () => window.mmtFeatures && window.mmtFeatures.showDeployGuide && window.mmtFeatures.showDeployGuide());
+    if (guideItemEl) guideItemEl.addEventListener('click', () => {
+      const show = window.mmtFeatures?.showDeployGuide;
+      if (!show) return;
+      if (window.openMoreSubpage) window.openMoreSubpage('deploy', OL.guide, show);
+      else show();
+    });
     const myavEl = list.querySelector('#opt-myav-item');
     if (myavEl) myavEl.addEventListener('click', () => window.mmtFeatures && window.mmtFeatures.changeMyAvatar && window.mmtFeatures.changeMyAvatar());
     // 显示我的头像开关(默认开;关闭后老师消息不显示自定义头像)
@@ -1365,7 +1370,7 @@
     'zh-CN': `
       <div class="g-card">
         <div class="g-title">快速上手</div>
-        <div class="g-step"><span class="g-num">1</span><span>进入 <b>更多 → ＋ 添加学生</b> 打开学生库，搜索并选择学生形态，点"添加"后按"完成"；也可在 <b>更多 → 添加自定义学生</b> 创建自定义学生。</span></div>
+        <div class="g-step"><span class="g-num">1</span><span>进入 <b>更多 → ＋ 添加学生</b> 打开学生库，搜索并选择学生形态，点“添加”后返回；也可在 <b>更多 → 添加自定义学生</b> 创建自定义学生。</span></div>
         <div class="g-step"><span class="g-num">2</span><span>在"消息"列表点学生进入对话，输入后按回车或点"发送"。<b>发送图片</b>：点输入框右侧展开按钮打开瓷贴选<b>本地图片</b>，或直接<b>把图片拖进窗口</b>、<b>粘贴截图</b>。</span></div>
         <div class="g-step"><span class="g-num">3</span><span><b>长按/右键任意气泡</b>可编辑、拆分、合并或删除；<b>长按联系人</b>可设置未读数、清空记录、移出列表。</span></div>
         <div class="g-step"><span class="g-num">4</span><span>聊天展开栏里的<b>学生人设</b>与<b>清空聊天</b>可随时补充设定或清空对话；切换语言（简/繁/EN/日）时学生名字会自动变成对应官方译名。</span></div>
@@ -1412,7 +1417,7 @@
     'zh-TW': `
       <div class="g-card">
         <div class="g-title">快速上手</div>
-        <div class="g-step"><span class="g-num">1</span><span>進入 <b>更多 → ＋ 新增學生</b> 開啟學生庫，搜尋並選擇形態後按「完成」；也可在 <b>更多 → 新增自訂學生</b> 建立自訂學生。</span></div>
+        <div class="g-step"><span class="g-num">1</span><span>進入 <b>更多 → ＋ 新增學生</b> 開啟學生庫，搜尋並選擇形態，點「新增」後返回；也可在 <b>更多 → 新增自訂學生</b> 建立自訂學生。</span></div>
         <div class="g-step"><span class="g-num">2</span><span>輸入後按 Enter 或點「傳送」。<b>傳送圖片</b>：點輸入欄右側展開磁貼選<b>本地圖片</b>，或直接<b>拖曳圖片進視窗</b>、<b>貼上截圖</b>。</span></div>
         <div class="g-step"><span class="g-num">3</span><span><b>長按/右鍵氣泡</b>可編輯、拆分或合併訊息；<b>長按聯絡人</b>可管理未讀數與會話。</span></div>
       </div>
@@ -1588,19 +1593,19 @@
       ::-webkit-scrollbar-thumb:hover{background:rgba(229,109,132,.5);}
       ::-webkit-scrollbar-track{background:transparent;}
       /* iOS 风格开关：严格限定到桌面设置分组，避免误伤上游 .box-edit-check 与 .switch-input */
-      :is(#mmt-more-options, #more-playback-options) input[type="checkbox"],
+      :is(#mmt-more-options, #more-playback-options, #more-toolbox, #more-weixin) input[type="checkbox"],
       .mmt-ai-card input[type="checkbox"],
       .mmt-voice-card input[type="checkbox"]{appearance:none;-webkit-appearance:none;width:44px;height:26px;
         border-radius:13px;background:#e2d8de;border:1px solid #d0c3ca;position:relative;cursor:pointer;
         transition:background .2s;flex:none;margin:0;vertical-align:middle;}
-      :is(#mmt-more-options, #more-playback-options) input[type="checkbox"]::before,
+      :is(#mmt-more-options, #more-playback-options, #more-toolbox, #more-weixin) input[type="checkbox"]::before,
       .mmt-ai-card input[type="checkbox"]::before,
       .mmt-voice-card input[type="checkbox"]::before{content:'';position:absolute;left:2px;top:2px;width:20px;height:20px;
         border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .2s;}
-      :is(#mmt-more-options, #more-playback-options) input[type="checkbox"]:checked,
+      :is(#mmt-more-options, #more-playback-options, #more-toolbox, #more-weixin) input[type="checkbox"]:checked,
       .mmt-ai-card input[type="checkbox"]:checked,
       .mmt-voice-card input[type="checkbox"]:checked{background:#e56d84;}
-      :is(#mmt-more-options, #more-playback-options) input[type="checkbox"]:checked::before,
+      :is(#mmt-more-options, #more-playback-options, #more-toolbox, #more-weixin) input[type="checkbox"]:checked::before,
       .mmt-ai-card input[type="checkbox"]:checked::before,
       .mmt-voice-card input[type="checkbox"]:checked::before{transform:translateX(18px);}
       #more-main .more-list-item, #more-about .about-card .more-list-item{display:flex;align-items:center;gap:10px;}
@@ -2433,7 +2438,12 @@
       const row = donate.closest('.more-list-item');
       if (row) {
         row.style.setProperty('display', '');
-        row.onclick = () => window.mmtFeatures && window.mmtFeatures.showDonateModal && window.mmtFeatures.showDonateModal();
+        row.onclick = () => {
+          const show = window.mmtFeatures?.showDonateModal;
+          if (!show) return;
+          if (window.openMoreSubpage) window.openMoreSubpage('donate', window.mmtFeatures.donateTitle || donate.textContent, show);
+          else show();
+        };
       }
     }
 

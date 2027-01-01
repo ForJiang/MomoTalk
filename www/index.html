@@ -148,7 +148,7 @@
                     <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>
                 </svg>
             </button>
-            <div class="more-header-title" id="more-header-title"></div>
+            <div class="more-header-title" id="more-header-title" role="heading" aria-level="1" aria-live="polite"></div>
         </div>
         <div class="more-body">
             <div id="more-main" class="more-panel active">
@@ -252,6 +252,11 @@
                 </div>
                 <div class="privacy-note" id="privacy-note" style="display:none;"></div>
             </div>
+            <div id="more-picker" class="more-panel"></div>
+            <div id="more-toolbox" class="more-panel"></div>
+            <div id="more-weixin" class="more-panel"></div>
+            <div id="more-deploy" class="more-panel"></div>
+            <div id="more-donate" class="more-panel"></div>
             <div id="more-general" class="more-panel"></div>
             <div id="more-cafe" class="more-panel"></div>
             <div id="more-appearance" class="more-panel"></div>
@@ -326,7 +331,7 @@
                         </button>
                         <div class="custom-student-fields">
                             <input type="text" class="form-input" id="custom-student-name" maxlength="20" autocomplete="off">
-                            <textarea class="form-input" id="custom-student-persona" rows="3" maxlength="2000" autocomplete="off" placeholder="人设描述（性格、口癖、身份背景，留空则使用默认人设）" style="margin-top:8px;resize:vertical;min-height:64px;line-height:1.5;font-family:inherit;"></textarea>
+                            <textarea class="form-input" id="custom-student-persona" rows="3" maxlength="2000" autocomplete="off" placeholder="人设描述（性格、口癖、身份背景，留空则使用默认人设）" style="resize:vertical;min-height:64px;line-height:1.5;font-family:inherit;"></textarea>
                             <div class="custom-id-row">
                                 <span class="custom-id-label" id="custom-id-label"></span>
                                 <span class="custom-id-value" id="custom-student-id"></span>
@@ -1391,9 +1396,26 @@ function filterMoreSettings() {
 
 let moreHomeOffset = 0;
 let moreFocus = null;
-function openMoreSection(name) {
+// Extension pages share the same navigation as persistent settings forms.
+// Dispose transient content (including polling and input timers) on any exit.
+let releaseMorePage = null;
+function openMoreSubpage(name, title, render) {
+    const page = document.getElementById('more-' + name);
+    if (!page) return;
+    openMoreSection(name, title);
+    releaseMorePage = () => {
+        releaseMorePage = null;
+        page.onMoreLeave?.();
+        page.onMoreLeave = null;
+        page.textContent = '';
+    };
+    render(page);
+}
+
+function openMoreSection(name, title) {
     const sec = document.getElementById('more-' + name);
     if (!sec || !sec.classList.contains('more-panel')) return;
+    releaseMorePage?.();
     const body = document.querySelector('.more-body');
     const home = document.getElementById('more-main');
     if (home.classList.contains('active')) {
@@ -1416,8 +1438,10 @@ function openMoreSection(name) {
         tutorial: T('tutorialTitle', null, '教程'),
         students: T('studentsTitle', null, '学生设置')
     };
-    document.getElementById('more-header-title').textContent = titles[name] || T('moreTitle', null, '更多');
-    document.getElementById('more-back-btn').classList.add('show');
+    document.getElementById('more-header-title').textContent = title || titles[name] || T('moreTitle', null, '更多');
+    const back = document.getElementById('more-back-btn');
+    back.classList.add('show');
+    back.focus({ preventScroll: true });
 
     if (name === 'about') fillAboutInfo();
     else if (name === 'playback') { updateGeneralUI(); updateSettingsUI(); }
@@ -1428,6 +1452,7 @@ function openMoreSection(name) {
 }
 
 function backToMoreMain() {
+    releaseMorePage?.();
     document.querySelectorAll('.more-panel').forEach(el => el.classList.remove('active'));
     document.getElementById('more-main').classList.add('active');
     document.getElementById('more-header-title').textContent = T('moreTitle', null, '更多');
@@ -2062,57 +2087,65 @@ function showListContextMenu(chatId) {
 }
 
 function openStudentPicker() {
-    if (!libraryReady) {
-        showModal(T('notReadyTitle', null, '提示'),
-            `<div style="text-align:center;color:#888;font-size:14px;line-height:1.8;">${escapeHtml(T('notReadyBody', null, '学生资料尚未加载完成。'))}</div>`,
-            [{ text: T('notReadyOk', null, '知道了'), class: 'confirm', onClick: closeModal }]);
-        return;
-    }
+    const title = document.getElementById('more-add-label')?.textContent || T('pickerTitle', null, '选择学生形态');
+    openMoreSubpage('picker', title, renderStudentPicker);
+}
 
-    const html = `
+function renderStudentPicker(page) {
+    page.innerHTML = `
         <div class="picker-wrap">
-            <input type="text" class="modal-input" id="picker-search"
-                   placeholder="${escapeHtml(T('pickerPlaceholder', null, '搜索学生姓名或形态…'))}"
-                   autocomplete="off" style="margin-bottom:8px;">
+            <div class="picker-search-bar"><input type="search" id="picker-search" autocomplete="off"></div>
             <div class="picker-list" id="picker-list"></div>
-        </div>
-    `;
-
-    showModal(T('pickerTitle', null, '选择学生形态'), html, [
-        { text: T('pickerDone', null, '完成'), class: 'confirm', onClick: () => { closeModal(); renderContactList(); } }
-    ]);
-
-    renderPickerList('');
-
+        </div>`;
+    const pickerListEl = document.getElementById('picker-list');
+    pickerListEl.addEventListener('load', event => {
+        if (event.target.matches('.picker-avatar')) event.target.classList.add('loaded');
+    }, true);
     const input = document.getElementById('picker-search');
+    input.placeholder = T('pickerPlaceholder', null, '搜索学生姓名或形态…');
+    input.setAttribute('aria-label', input.placeholder);
+    const refresh = () => {
+        renderPickerList(input.value.trim());
+        page.parentElement.scrollTop = 0;
+    };
+    if (libraryReady) refresh();
+    else {
+        input.disabled = true;
+        const message = document.createElement('div');
+        message.className = 'picker-empty';
+        message.textContent = T('notReadyBody', null, '学生资料尚未加载完成。');
+        pickerListEl.appendChild(message);
+        window.addEventListener('mmt:library-ready', onReady, { once: true });
+    }
+    function onReady() {
+        input.disabled = false;
+        refresh();
+    }
     let pickerDebounce = null;
     let pickerComposing = false;
     input.addEventListener('compositionstart', () => { pickerComposing = true; });
-    input.addEventListener('compositionend', () => { pickerComposing = false; renderPickerList(input.value.trim()); });
+    input.addEventListener('compositionend', () => { pickerComposing = false; refresh(); });
     input.addEventListener('input', () => {
         if (pickerComposing) return;
         if (pickerDebounce) clearTimeout(pickerDebounce);
         pickerDebounce = setTimeout(() => {
             pickerDebounce = null;
-            renderPickerList(input.value.trim());
+            refresh();
         }, 100);
     });
-    const pickerListEl = document.getElementById('picker-list');
-    if (pickerListEl && !pickerListEl.dataset.clickBound) {
-        pickerListEl.dataset.clickBound = '1';
-        pickerListEl.addEventListener('click', (e) => {
-            const el = e.target.closest('.picker-item');
-            if (!el) return;
-            addStudentToMyList(Number(el.dataset.id));
-            el.classList.add('added');
-            const status = el.querySelector('.picker-status');
-            if (status) status.textContent = T('pickerReadd', null, '＋ 再添加一个');
-            renderContactList();
-        });
-    }
-    setTimeout(() => {
-        if (modalOverlay.classList.contains('active')) input.focus();
-    }, 100);
+    pickerListEl.addEventListener('click', (e) => {
+        const el = e.target.closest('.picker-item');
+        if (!el) return;
+        addStudentToMyList(Number(el.dataset.id));
+        el.classList.add('added');
+        const status = el.querySelector('.picker-status');
+        if (status) status.textContent = T('pickerReadd', null, '＋ 再添加一个');
+        renderContactList();
+    });
+    page.onMoreLeave = () => {
+        clearTimeout(pickerDebounce);
+        window.removeEventListener('mmt:library-ready', onReady);
+    };
 }
 
 function renderPickerList(query) {
@@ -2140,13 +2173,18 @@ function renderPickerList(query) {
     box.innerHTML = limited.map(s => {
         const added = addedSet.has(s.id);
         const avatar = s.avatar || fallbackAvatar(s.displayName);
-        return `<div class="picker-item ${added ? 'added' : ''}" data-id="${s.id}">
-            <img class="picker-avatar" src="${escapeHtml(avatar)}"
-                 data-fallback="${escapeHtml(fallbackAvatar(s.displayName))}"
-                 referrerpolicy="no-referrer" decoding="async" alt="" loading="lazy">
-            <div class="picker-name">${escapeHtml(s.displayName)}</div>
-            <div class="picker-status">${added ? escapeHtml(readdTxt) : escapeHtml(addTxt)}</div>
-        </div>`;
+        // Keep a short form name together when the student name wraps.
+        const label = escapeHtml(s.displayName).replace(/（[^（）]+）/g, '<span class="picker-form">$&</span>');
+        return `<button type="button" class="picker-item ${added ? 'added' : ''}" data-id="${s.id}">
+            <span class="picker-portrait" aria-hidden="true">
+                ${escapeHtml(Array.from(s.displayName || '?')[0])}
+                <img class="picker-avatar" src="${escapeHtml(avatar)}"
+                     data-fallback="${escapeHtml(fallbackAvatar(s.displayName))}"
+                     referrerpolicy="no-referrer" decoding="async" alt="" loading="lazy">
+            </span>
+            <span class="picker-name">${label}</span>
+            <span class="picker-status">${added ? escapeHtml(readdTxt) : escapeHtml(addTxt)}</span>
+        </button>`;
     }).join('') + (items.length > MAX
         ? `<div class="picker-empty">${escapeHtml(T('pickerMore', { n: items.length - MAX }, '还有 {n} 个形态未显示，请输入关键字搜索'))}</div>`
         : '');

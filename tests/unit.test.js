@@ -1805,6 +1805,18 @@ test('mmt-locale.js & mmt-features.js: contributor 星野白夜 card + WeChat QR
   assert.equal(fjFolder.classList.contains('open'), false);
   const syImgs = syFolder.querySelectorAll('img').map((im) => im.src);
   assert.deepEqual(syImgs, ['./__fj/shiroya-donate-wechat.png', './__fj/shiroya-donate-alipay.jpg']);
+
+  // A settings visit uses the page itself even when a separate chat dialog already exists.
+  donateOv.remove();
+  const page = doc.createElement('div');
+  windowObj.mmtFeatures.showDonateModal(page);
+  assert.equal(doc.getElementById('mmt-donate-overlay'), null);
+  assert.equal(page.querySelectorAll('.mmt-donate-folder').length, 2);
+  assert.equal(page.querySelector('.mmt-donate-close'), null);
+  windowObj.mmtFeatures.showDeployGuide(page);
+  assert.equal(doc.getElementById('mmt-deploy-overlay'), null);
+  assert.ok(page.querySelector('.dg-pdf'));
+  assert.equal(page.querySelector('.dg-head'), null);
 });
 
 test('mmt-locale.js: light/dark theme toggle persists to localStorage and updates root class & controls', async () => {
@@ -3760,6 +3772,38 @@ test('More keeps search and scroll position across panel changes and separates s
   assert.equal(get('more-search').value, '备份');
   assert.equal(container.scrollTop, 222);
   assert.ok(get('more-main').classList.contains('active'));
+});
+
+test('More subpages restore navigation and release transient content without closing the host', () => {
+  const { doc, ctx, windowObj } = createDomSandbox();
+  const html = fs.readFileSync(path.join(ROOT, 'www/index.html'), 'utf8');
+  doc.body.innerHTML = html.slice(html.indexOf('<div id="more-page"'), html.indexOf('<div class="modal-overlay"'));
+  windowObj.T = (key, vars, fallback) => fallback;
+  vm.runInContext(html.slice(html.indexOf('function filterMoreSettings()'), html.indexOf('function expandStudents(')), ctx);
+  const body = doc.querySelector('.more-body');
+  const nav = doc.querySelector('.bottom-nav');
+  const get = id => doc.getElementById(id);
+  body.scrollTop = 198;
+  get('more-search').value = 'AI';
+  for (const name of ['picker', 'toolbox', 'weixin', 'deploy', 'donate']) {
+    let releases = 0;
+    const page = get('more-' + name);
+    windowObj.openMoreSubpage(name, name, target => {
+      assert.equal(target, page);
+      target.textContent = 'Test';
+      target.onMoreLeave = () => releases++;
+    });
+    assert.ok(page.classList.contains('active'));
+    assert.equal(get('more-header-title').textContent, name);
+    assert.ok(nav.classList.contains('hidden'));
+    assert.equal(body.scrollTop, 0);
+    windowObj.backToMoreMain();
+    assert.equal(releases, 1);
+    assert.equal(page.textContent, '');
+    assert.ok(!nav.classList.contains('hidden'));
+    assert.equal(body.scrollTop, 198);
+    assert.equal(get('more-search').value, 'AI');
+  }
 });
 
 test('More mounts extension actions once, without a quick chat button in the list header', () => {

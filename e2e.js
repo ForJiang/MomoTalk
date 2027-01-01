@@ -265,8 +265,8 @@ app.whenReady().then(async () => {
           const name = first.querySelector('.picker-name').textContent;
           first.click();
           await wait(400);
-          document.querySelector('.modal-actions button, .modal-overlay .modal-actions button, .picker-done, [class*="done"]')?.click();
-          document.querySelector('.modal-overlay')?.click();
+          document.getElementById('more-back-btn').click();
+          switchToList();
           await wait(400);
           return { added: true, name };
         })()
