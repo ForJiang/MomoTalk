@@ -143,40 +143,75 @@
 
     <div id="more-page">
         <div class="more-header">
-            <div class="more-back-btn" id="more-back-btn" onclick="backToMoreMain()">
+            <button type="button" class="more-back-btn" id="more-back-btn" aria-label="返回" onclick="backToMoreMain()">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>
                 </svg>
-            </div>
+            </button>
             <div class="more-header-title" id="more-header-title"></div>
         </div>
         <div class="more-body">
             <div id="more-main" class="more-panel active">
-                <!-- 教程（首页列表首行） -->
-                <div class="more-list">
-                    <div class="more-list-item" onclick="openMoreSection('tutorial')">
-                        <span id="tutorial-entry"></span>
-                        <span class="more-arrow">›</span>
-                    </div>
+                <input type="search" id="more-search" placeholder="搜索设置" aria-label="搜索设置" autocomplete="off" oninput="filterMoreSettings()">
+                <div class="more-groups">
+                    <section>
+                        <h2 data-more-text="chatGroup">学生与聊天</h2>
+                        <div class="more-list" id="more-chat-list">
+                        <button type="button" class="more-list-item" onclick="openMoreSection('playback')">
+                            <span class="more-caption"><span id="playback-entry" data-more-text="playbackTitle">消息播放</span><small data-more-text="playbackHint">打字速度、动画预览与演示模式</small></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="more-list-item" onclick="openMoreSection('students')">
+                            <span class="more-caption"><span id="students-entry" data-more-text="studentsTitle">语音设置</span><small data-more-text="studentsHint">朗读、音色分配与语音引擎</small></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        </div>
+                    </section>
+                    <section>
+                        <h2 data-more-text="toolsGroup">AI 与扩展</h2>
+                        <div class="more-list" id="more-tools-list">
+                        <button type="button" class="more-list-item" onclick="openMoreSection('general')">
+                            <span class="more-caption"><span id="general-entry" data-more-text="generalTitle">AI 对话</span><small data-more-text="generalHint">连接、模型、角色人设与视觉识别</small></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="more-list-item" onclick="openMoreSection('cafe')" id="more-cafe-entry" hidden>
+                            <span class="more-caption"><span id="cafe-entry" data-more-text="cafeTitle">咖啡厅资源</span><small data-more-text="cafeHint">模型目录与资源导入</small></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        </div>
+                    </section>
+                    <section>
+                        <h2 data-more-text="preferencesGroup">偏好与数据</h2>
+                        <div class="more-list" id="more-preferences-list">
+                        <button type="button" class="more-list-item" onclick="openMoreSection('appearance')">
+                            <span class="more-caption"><span id="appearance-entry" data-more-text="appearanceTitle">外观与语言</span><small data-more-text="appearanceHint">主题、界面语言与我的头像</small></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="more-list-item" onclick="openMoreSection('data')">
+                            <span class="more-caption"><span id="data-entry" data-more-text="dataTitle">数据与备份</span><small data-more-text="dataHint">导入、导出、自动备份与清理</small></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        </div>
+                    </section>
+                    <section>
+                        <h2 data-more-text="helpGroup">帮助与支持</h2>
+                        <div class="more-list" id="more-help-list">
+                        <button type="button" class="more-list-item" onclick="openMoreSection('tutorial')">
+                            <span class="more-caption"><span id="tutorial-entry" data-more-text="tutorialTitle">使用教程</span></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="more-list-item" id="more-about-entry" onclick="openMoreSection('about')">
+                            <span class="more-caption"><span id="about-entry" data-more-text="aboutTitle">关于</span></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="more-list-item" onclick="openDonate()">
+                            <span class="more-caption"><span id="donate-entry" data-more-text="donateTitle">赞助开发者</span></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        </div>
+                    </section>
                 </div>
-                <div class="more-list">
-                    <div class="more-list-item" onclick="openDonate()">
-                        <span id="donate-entry"></span>
-                        <span class="more-arrow">›</span>
-                    </div>
-                    <div class="more-list-item" onclick="openMoreSection('about')">
-                        <span id="about-entry"></span>
-                        <span class="more-arrow">›</span>
-                    </div>
-                    <div class="more-list-item" onclick="openMoreSection('general')">
-                        <span id="general-entry"></span>
-                        <span class="more-arrow">›</span>
-                    </div>
-                    <div class="more-list-item" onclick="openMoreSection('students')">
-                        <span id="students-entry"></span>
-                        <span class="more-arrow">›</span>
-                    </div>
-                </div>
+                <p id="more-empty" role="status" data-more-text="emptySettings" hidden>没有找到相关设置</p>
             </div>
             <!-- 关于页 -->
             <div id="more-about" class="more-panel">
@@ -216,7 +251,11 @@
                 </div>
                 <div class="privacy-note" id="privacy-note" style="display:none;"></div>
             </div>
-            <div id="more-general" class="more-panel">
+            <div id="more-general" class="more-panel"></div>
+            <div id="more-cafe" class="more-panel"></div>
+            <div id="more-appearance" class="more-panel"></div>
+            <div id="more-playback" class="more-panel">
+                <div class="more-list" id="more-playback-options"></div>
                 <div class="about-card">
                     <div class="about-section-title" id="student-play-title"></div>
                     <div class="setting-row">
@@ -242,6 +281,9 @@
                     </div>
                     <div class="setting-hint" id="anim-preview-hint"></div>
                 </div>
+            </div>
+            <div id="more-data" class="more-panel">
+                <div class="more-list" id="more-data-actions"></div>
                 <div class="about-card">
                     <div class="about-section-title" id="general-backup-title"></div>
                     <div class="setting-row">
@@ -262,10 +304,11 @@
                         </div>
                     </div>
                 </div>
-                <div class="about-card">
+                <div class="about-card" id="more-cleanup">
                     <div class="about-section-title" id="general-data-title"></div>
-                    <button type="button" class="danger-text-btn" id="btn-clear-local-data" onclick="clearLocalData()"></button>
                     <div class="setting-hint" id="clear-local-data-hint"></div>
+                    <button type="button" class="danger-text-btn" id="btn-clear-local-data" onclick="clearLocalData()"></button>
+                    <div id="more-clear-all"></div>
                 </div>
             </div>
             <div id="more-tutorial" class="more-panel">
@@ -771,8 +814,14 @@ function fillStaticTexts() {
     set('dev-tag', T('developerTag', null, '开发者'));
     set('donate-entry', T('donateEntry', null, '赞赏 · Buy me a coffee'));
     set('about-entry', T('aboutTitle', null, '关于'));
-    set('general-entry', T('generalTitle', null, '通用设置'));
-    set('students-entry', T('studentsTitle', null, '学生设置'));
+    document.querySelectorAll('[data-more-text]').forEach(el => {
+        el.textContent = T(el.dataset.moreText, null, el.textContent);
+    });
+    const search = document.getElementById('more-search');
+    search.placeholder = T('searchSettings', null, '搜索设置');
+    search.setAttribute('aria-label', search.placeholder);
+    document.getElementById('more-back-btn').setAttribute('aria-label', T('settingsBack', null, '返回'));
+    set('students-entry', T('studentsTitle', null, '语音设置'));
     set('appinfo-title', T('appInfoTitle', null, '应用信息'));
     set('version-label', T('versionLabel', null, '版本'));
     set('contact-title', T('contactTitle', null, '联系我们'));
@@ -794,7 +843,7 @@ function fillStaticTexts() {
     set('btn-backup-reset-dir', T('autoBackupDirReset', null, '恢复默认'));
     set('general-data-title', T('generalDataTitle', null, '本地数据'));
     set('btn-clear-local-data', T('clearLocalData', null, '删除本地数据'));
-    set('clear-local-data-hint', T('clearLocalDataHint', null, '删除后无法恢复，建议先在右上角导出备份。'));
+    set('clear-local-data-hint', T('clearLocalDataHint', null, '清除聊天记录、学生和播放设置。此操作无法撤销，请先备份。'));
     set('student-play-title', T('studentPlayTitle', null, '播放设置'));
     set('anim-time-label', T('animTimeLabel', null, '打字动画时间'));
     set('anim-time-input-label', T('animTimeInputLabel', null, '键盘输入'));
@@ -1314,21 +1363,58 @@ function switchToMore() {
     setActiveNav('more');
     // 若上次停留在"关于/通用设置/学生设置"子页，回到"更多"主菜单，
     // 否则点底部"更多"看起来毫无反应
+    moreHomeOffset = 0;
+    moreFocus = null;
+    document.getElementById('more-search').value = '';
+    filterMoreSettings();
     backToMoreMain();
     fillDeveloperInfo();
 }
 
+// Only index menu labels and static keywords, never form values or stored credentials.
+function filterMoreSettings() {
+    const query = document.getElementById('more-search').value.trim().toLowerCase();
+    let results = 0;
+    for (const group of document.querySelectorAll('#more-main section')) {
+        const caption = group.querySelector('h2').textContent;
+        let visible = 0;
+        for (const row of group.querySelectorAll('.more-list-item')) {
+            const key = row.querySelector('[data-more-text]')?.dataset.moreText;
+            const keywords = key ? T(key + 'Search', null, ' ') : '';
+            const match = (caption + ' ' + row.textContent + ' ' + keywords).toLowerCase().includes(query);
+            row.classList.toggle('more-filtered', !match);
+            if (match && !row.hidden) visible++;
+        }
+        group.hidden = !visible;
+        results += visible;
+    }
+    document.getElementById('more-empty').hidden = results > 0;
+}
+
+let moreHomeOffset = 0;
+let moreFocus = null;
 function openMoreSection(name) {
-    document.querySelectorAll('.more-panel').forEach(el => el.classList.remove('active'));
     const sec = document.getElementById('more-' + name);
-    if (!sec) return;
+    if (!sec || !sec.classList.contains('more-panel')) return;
+    const body = document.querySelector('.more-body');
+    const home = document.getElementById('more-main');
+    if (home.classList.contains('active')) {
+        moreHomeOffset = body.scrollTop;
+        moreFocus = document.activeElement?.closest('#more-main .more-list-item') || null;
+    }
+    document.querySelectorAll('.more-panel').forEach(el => el.classList.remove('active'));
     sec.classList.add('active');
+    body.scrollTop = 0;
     // 需求：打开「更多」的栏目后隐藏下方导航栏
     document.querySelector('.bottom-nav').classList.add('hidden');
 
     const titles = {
         about: T('aboutTitle', null, '关于'),
-        general: T('generalTitle', null, '通用设置'),
+        general: T('generalTitle', null, 'AI 对话'),
+        playback: T('playbackTitle', null, '消息播放'),
+        appearance: T('appearanceTitle', null, '外观与语言'),
+        data: T('dataTitle', null, '数据与备份'),
+        cafe: T('cafeTitle', null, '咖啡厅资源'),
         tutorial: T('tutorialTitle', null, '教程'),
         students: T('studentsTitle', null, '学生设置')
     };
@@ -1336,7 +1422,9 @@ function openMoreSection(name) {
     document.getElementById('more-back-btn').classList.add('show');
 
     if (name === 'about') fillAboutInfo();
-    else if (name === 'general') { updateGeneralUI(); updateSettingsUI(); refreshAutoBackupDirUI(); }
+    else if (name === 'playback') { updateGeneralUI(); updateSettingsUI(); }
+    else if (name === 'data') { updateSettingsUI(); refreshAutoBackupDirUI(); }
+    else if (name === 'cafe') window.mmtCafeHost?.refreshPackStatus();
     else if (name === 'tutorial') loadVideos();
     else if (name === 'students') { updateSettingsUI(); renderCustomStudentsUI(); }
 }
@@ -1347,6 +1435,9 @@ function backToMoreMain() {
     document.getElementById('more-header-title').textContent = T('moreTitle', null, '更多');
     document.getElementById('more-back-btn').classList.remove('show');
     document.querySelector('.bottom-nav').classList.remove('hidden');
+    document.querySelector('.more-body').scrollTop = moreHomeOffset;
+    moreFocus?.focus({ preventScroll: true });
+    moreFocus = null;
 }
 
 function expandStudents(rawList) {

@@ -1133,6 +1133,86 @@ body {
     font-weight: 300;
 }
 
+
+/* Settings are arranged by available panel width, including cafe split view. */
+.more-body { container-type: inline-size; scrollbar-gutter: stable both-edges; }
+.more-back-btn { border: 0; background: transparent; min-width: 40px; min-height: 44px; }
+#more-page .more-list-item {
+    width: 100%; box-sizing: border-box; gap: 10px;
+    text-align: start; font-family: inherit; line-height: 1.4;
+}
+#more-page button.more-list-item {
+    border: 0; border-bottom: 1px solid #f2f2f2;
+    background: transparent; padding: 12px 16px; min-height: 52px;
+}
+#more-page button.more-list-item:last-child { border-bottom: 0; }
+#more-page button.more-list-item:hover { background: rgba(240,138,156,.09); }
+#more-page button.more-list-item:active { background: rgba(240,138,156,.17); }
+#more-page .more-list-item:focus-visible { outline: 2px solid #d95b76; outline-offset: -3px; }
+#more-page .more-list-item .more-arrow { display: grid; place-items: center; width: 14px; flex: none; margin-left: auto; font-size: 21px; line-height: 1; }
+#more-main [hidden], #more-main .more-filtered { display: none !important; }
+#more-main { padding: 14px 12px; }
+#more-search {
+    box-sizing: border-box; width: 100%; padding: 11px 14px;
+    background: #fff; color: #352f39; border-radius: 12px;
+    font: inherit; font-size: 16px; border: 1px solid #e8e3e7;
+}
+#more-search:focus { outline: 2px solid var(--momotalk-pink); outline-offset: -2px; }
+#more-search::placeholder { color: #807981; }
+.more-groups { display: grid; gap: 0 14px; align-items: start; }
+@container (min-width: 680px) {
+    .more-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #more-main .more-groups button.more-list-item { min-height: 66px; }
+    #more-main #more-help-list button.more-list-item { min-height: 48px; padding-block: 8px; }
+}
+.more-groups section { min-width: 0; }
+.more-groups h2 { color: #776674; margin: 18px 8px 7px; font-size: 13px; font-weight: 600; }
+.more-groups .more-list { margin: 0; }
+.more-caption { text-align: left; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.more-caption small, #more-empty { font-size: 12px; color: #766e78; }
+#more-empty { text-align: center; padding: 26px 8px; }
+#more-tools-list .mmt-ico-box { background: #eeebfc; color: #7761b8; }
+#more-preferences-list .mmt-ico-box { background: #e4f4f5; color: #327b85; }
+#more-help-list .mmt-ico-box { background: #eaf0fa; color: #4567a4; }
+#more-playback-options .more-list-item, #mmt-more-options .more-list-item { min-height: 54px; padding: 11px 16px; }
+#more-playback-options #opt-demo-label { flex: 1; min-width: 0; }
+#more-playback-options input, #mmt-more-options .segmented { flex: none; margin-left: auto; }
+#more-page .more-header-title { pointer-events: none; max-width: min(640px, calc(100% - 112px)); width: max-content; text-align: center; font-size: 18px; line-height: 1.2; }
+#more-page .about-section-title { color: #b74963; font-size: 14px; line-height: 20px; margin-bottom: 10px; }
+#more-page .setting-hint, #more-page .about-card .hint { font-size: 12px; line-height: 1.6; color: #766d79; }
+#more-page .about-card .mini, #more-page .backup-dir-btn, #more-page .mmt-cafe-btn {
+    min-height: 36px; white-space: normal; line-height: 1.35; overflow-wrap: anywhere;
+}
+#more-page .about-card :is(input[type=text],input[type=password],input[type=number],select) {
+    box-sizing: border-box; min-height: 36px; font-family: inherit; font-size: 13px;
+}
+#more-page .about-card :is(.vrow,.arow,.vmap-name,.gs-name,.setting-label) { font-size: 13px; }
+#more-page .about-card .mmt-switch-row { display: flex; align-items: center; gap: 12px; min-height: 32px; text-align: left; }
+#more-page .about-card .mmt-switch-row input[type=checkbox] { order: 1; margin-left: auto; }
+#more-page .about-card .mmt-switch-row input[type=checkbox]:focus-visible,
+#more-page .switch-input:focus-visible + .switch-track { outline: 2px solid #c2546d; outline-offset: 3px; }
+#more-page .about-card input[type=range] { margin-inline: 0; min-width: 0; }
+#more-page .mmt-cafe-card-row { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,148px),1fr)); gap: 8px; margin: 12px 0; }
+#more-cleanup #btn-clear-local-data, #more-cleanup #opt-clear-item {
+    display: flex; gap: 12px; align-items: center; min-height: 44px; width: 100%; padding: 10px 0;
+    color: #b63450; font-size: 14px; font-weight: 500; border: 0; text-align: left;
+}
+#more-cleanup #btn-clear-local-data::after, #more-cleanup #opt-clear-item::after {
+    content: ""; flex: none; width: 7px; height: 7px; margin: 0 4px 0 auto;
+    border-right: 1.5px solid currentColor; border-top: 1.5px solid currentColor; transform: rotate(45deg);
+}
+#more-cleanup #more-clear-all { border-top: 1px solid rgba(160,120,130,.2); }
+#more-cleanup #clear-local-data-hint { margin-bottom: 4px; }
+html.mmt-dark #more-cleanup #opt-clear-item, html.mmt-dark #more-cleanup #btn-clear-local-data { color: #ff9bac !important; }
+#more-appearance .more-list-item { flex-wrap: wrap; }
+html.mmt-dark #more-search { color: #fafafa; border-color: #43434b; background: #24242a; }
+html.mmt-dark #more-search::placeholder, html.mmt-dark .more-caption small,
+html.mmt-dark #more-empty, html.mmt-dark .more-groups h2 { color: #bbb5c2; }
+html.mmt-dark #more-main .mmt-ico-box { background: #3c2b35; color: #f6a4b4; }
+html.mmt-dark #more-tools-list .mmt-ico-box { background: #322b48; color: #c4b4ff; }
+html.mmt-dark #more-preferences-list .mmt-ico-box { background: #1c383b; color: #88d4d7; }
+html.mmt-dark #more-help-list .mmt-ico-box { background: #25354c; color: #a9c7f4; }
+
 /* 关于页 */
 .about-card {
     background: #fff;
@@ -1588,7 +1668,7 @@ textarea.modal-input {
     height: 0;
 }
 .switch-track {
-    width: 46px;
+    width: 44px;
     height: 26px;
     border-radius: 13px;
     background: #e2e6ec;
@@ -1609,7 +1689,7 @@ textarea.modal-input {
     transition: transform 0.2s;
 }
 .switch-input:checked + .switch-track { background: var(--momotalk-pink); }
-.switch-input:checked + .switch-track::after { transform: translateX(20px); }
+.switch-input:checked + .switch-track::after { transform: translateX(18px); }
 
 /* 自动备份目录选择器 */
 .backup-dir-box {
@@ -1674,7 +1754,7 @@ textarea.modal-input {
 }
 .typing-preview .typing-dot { width: 8px; height: 8px; }
 #more-page:not(.active) .typing-dot,
-#more-general:not(.active) .typing-dot,
+#more-playback:not(.active) .typing-dot,
 html.mmt-doc-hidden .typing-dot {
     animation-play-state: paused !important;
 }

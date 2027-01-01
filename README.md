@@ -23,18 +23,18 @@ English version at the bottom: [English](#english)
 ### 1. 完整桃信创作与对话体验
 - **全学生库 & 多形态会话**：支持搜索并添加全量学生与换装形态，同一学生支持创建多个独立会话，支持消息编辑、拆分、合并、上移/下移、表情差分、回复选项框、好感故事框、旁白 1/2。
 - **自定义学生专属入口**：在 **更多 → 添加自定义学生** 中上传头像、创建并管理自定义角色，自动分配唯一编号并同步到聊天列表。
-- **动画播放与聊天长图**：支持消息回放动画与一键导出高清聊天长图；可在 **更多 → 通用设置** 精细调节打字动画时长（700ms–2000ms）并实时预览。
+- **动画播放与聊天长图**：支持消息回放动画与一键导出高清聊天长图；可在 **更多 → 消息播放** 精细调节打字动画时长（700ms–2000ms）并实时预览。
 - **Demo 创作模式**：网页版首次访问默认启用 Demo 模式（自动准备示例学生与演示对话），支持手动切换老师/学生身份扮演双方进行创作与回放；随时可在 **更多** 中一键切换回 AI 模式。
 
 ### 2. AI 自动回复、拟真主动发信、原作人设与长期记忆
 - **本地模型与云端 API 双支持**：
-  - **本地 Ollama 一键检测与国内外双源安装（Windows / macOS）**：点击 **更多 → 通用设置 → 连接 → 拉取** 弹出引导窗口，自动检测本机是否已安装 Ollama 与现有本地模型：
+  - **本地 Ollama 一键检测与国内外双源安装（Windows / macOS）**：点击 **更多 → AI 对话 → 连接 → 拉取** 弹出引导窗口，自动检测本机是否已安装 Ollama 与现有本地模型：
     - 已有本地模型时：自动默认选用已有模型并一键切换；
     - 未安装 Ollama 或尚无模型时：支持填写自定义模型名（留空默认 `qwen2.5:7b`），内置**中国大陆镜像加速开关**（默认启用 `gh-proxy` 安装镜像与 27 项 ModelScope GGUF 模型映射，亦可自由切换 Ollama 官方源），校验模型存在后自动安装、拉取并配置本地聊天。
   - **云端 API 兼容**：支持 DeepSeek、OpenAI、Moonshot、OpenRouter 等任意 OpenAI `/v1/chat/completions` 兼容接口；API Key 经系统钥匙串 / Android Keystore / WebCrypto 非提取 AES-GCM 加密持久化，不以明文落盘。
-  - > **说明**：本地模型对话功能安卓版本暂时无法使用。Android 端请在 **通用设置 → 连接** 中填写云端 OpenAI 兼容 API。
+  - > **说明**：本地模型对话功能安卓版本暂时无法使用。Android 端请在 **AI 对话 → 连接** 中填写云端 OpenAI 兼容 API。
 - **31 套原作人设 & 对话内实时补充设定**：内置 31 条核心学生与形态（28 名基础角色 + 3 种换装/特殊形态）的原作性格与口癖自动匹配；在任意聊天展开栏点击 **「学生人设」** 可随时编辑基础人设与补充当前情境设定，即时注入对话上下文，避免角色出戏。
-- **拟真随机主动发信**：在 **通用设置 → 真实互动** 中（添加学生且模型就绪后可见）开启「像真人一样随机发消息」，开启前弹出额外 Token 消耗确认提示；支持 3 档频率（偶尔 / 适中 / 活跃）、7 时段生活感引导、单学生连续 2 条未回防刷屏与未读角标提醒。
+- **拟真随机主动发信**：在 **AI 对话 → 真实互动** 中（添加学生且模型就绪后可见）开启「像真人一样随机发消息」，开启前弹出额外 Token 消耗确认提示；支持 3 档频率（偶尔 / 适中 / 活跃）、7 时段生活感引导、单学生连续 2 条未回防刷屏与未读角标提醒。
 - **图片识别与长期记忆**：发送本地图片/粘贴/拖拽图片后，AI 可先看图再回复（支持本地 `qwen2.5vl:3b` 或独立云端视觉模型）；长对话保留最近 24 条并自动滚动总结更早内容（每次增量合并至多 1,200 字），可在「学生人设」弹窗随时查看或一键清除。
 
 ### 3. 轻量化 3D Schale 咖啡厅（Desktop / Web）
@@ -49,7 +49,7 @@ English version at the bottom: [English](#english)
   4. **RVC 变声后处理**（支持为每位学生绑定独立 `.pth` 音色模型与变调）
 
 ### 5. 跨平台外观、多语言与数据安全
-- **浅色 / 深色模式同步**：支持顶栏快捷按钮与 **更多 → 外观模式** 一键切换，采用中性深灰配色方案（优化 iPhone OLED / 原彩显示防偏绿），同步适配 Windows、macOS、Android 原生状态栏/导航栏与 Web 端。
+- **浅色 / 深色模式同步**：支持顶栏快捷按钮与 **更多 → 外观与语言 → 外观模式** 一键切换，采用中性深灰配色方案（优化 iPhone OLED / 原彩显示防偏绿），同步适配 Windows、macOS、Android 原生状态栏/导航栏与 Web 端。
 - **四语界面**：支持 **简体中文 / 繁體中文 / English / 日本語**，学生名称同步切换官方译名。
 - **隐私本地化与统一 v5 全量备份**：所有聊天记录、头像与配置均保存在本地设备，不收集不上传；桌面与 Web 端全量备份均输出统一 v5 JSON（含 `mmtWebStorage` 扩展人设、音色与咖啡厅状态），支持直接拖拽导入恢复。
 
@@ -76,7 +76,7 @@ English version at the bottom: [English](#english)
 
 ## 🤖 本地 Ollama 快速配置
 
-1. **推荐（桌面端应用内一键配置）**：打开 MomoTalk → **更多 → 通用设置 → 连接**，保持 `http://127.0.0.1:11434/v1`（API Key 留空），点击 **「拉取」** 按弹窗引导即可自动检测现有模型，或一键安装 Ollama 并拉取指定模型（留空默认 `qwen2.5:7b`；国内网络可保持勾选「国内镜像加速」）。
+1. **推荐（桌面端应用内一键配置）**：打开 MomoTalk → **更多 → AI 对话 → 连接**，保持 `http://127.0.0.1:11434/v1`（API Key 留空），点击 **「拉取」** 按弹窗引导即可自动检测现有模型，或一键安装 Ollama 并拉取指定模型（留空默认 `qwen2.5:7b`；国内网络可保持勾选「国内镜像加速」）。
 2. **应用内置的官方安装命令**：
    - **Windows (PowerShell)**：
      ```powershell
@@ -155,7 +155,7 @@ node web/build-pages.js _web_dist  # 构建纯网页静态产物
 - **Downloads**: Grab installers and packages for Windows (`x64 .exe`), macOS (`arm64 .dmg`), Android (`.apk`), and Web (`.zip`) from [Releases](https://github.com/ForJiang/MomoTalk/releases).
 
 ### Highlights
-- **One-Click Local Ollama Setup (Windows & macOS)**: Click **Fetch** under **More → General → Connection** to auto-detect Ollama and existing local models, verify a model name against ModelScope / Ollama's registry (defaults to `qwen2.5:7b`), install Ollama using official OS commands or optional China `gh-proxy` mirrors, pull the model, and auto-configure local chat.
+- **One-Click Local Ollama Setup (Windows & macOS)**: Click **Fetch** under **More → AI chat → Connection** to auto-detect Ollama and existing local models, verify a model name against ModelScope / Ollama's registry (defaults to `qwen2.5:7b`), install Ollama using official OS commands or optional China `gh-proxy` mirrors, pull the model, and auto-configure local chat.
   - *Note: Local model chat is currently unavailable on Android. Android users can connect any cloud OpenAI-compatible API (DeepSeek, OpenAI, Moonshot, etc.).*
 - **31 Canon Personas, Proactive Messaging, Vision & Long-Term Memory**: 31 built-in personas (28 students + 3 alternate forms), per-chat persona & supplemental context editor inside every chat's expanded tile bar, realistic random proactive messaging with token-usage confirmation, vision recognition (`qwen2.5vl:3b` or cloud multimodal API), and automatic rolling long-term memory summarization.
 - **Lightweight 3D Schale Cafe (Desktop & Web)**: Built-in procedural starter furniture, external `BA/models` / `BA/models-v2` Meshopt GLB pack loading (or Web `FileSystemDirectoryHandle`), split-screen chat integration, 8-direction A* student AI, and 8Hz voice lip-sync.

@@ -62,7 +62,7 @@
     prompt: DEFAULT_PROMPT,
     temperature: 0.8,
     visBaseUrl: '', // 留空时自动跟随 baseUrl
-    randomMsgEnabled: false, // 默认关闭：需用户在通用设置确认额外 token 消耗后开启
+    randomMsgEnabled: false, // 默认关闭：需用户在 AI 对话中确认额外 token 消耗后开启
     randomMsgPace: 'normal', // 'calm' | 'normal' | 'lively'
     allowCardEdit: false, // 默认关闭：维持默认学生原设角色卡；用户开启后可修改所有角色卡的任何参数与人设
   };
@@ -1934,7 +1934,7 @@
       title: 'Ollama 本地模型配置',
       checking: '正在检测本机是否已安装 Ollama 及本地模型…',
       androidUnsupported: '本地模型对话功能安卓版本暂时无法使用。',
-      androidHint: '安卓端请在「通用设置 → 连接」填写云端 OpenAI 兼容 API（如 DeepSeek、OpenAI、Moonshot 等）后点击「拉取」。',
+      androidHint: '安卓端请在「AI 对话 → 连接」填写云端 OpenAI 兼容 API（如 DeepSeek、OpenAI、Moonshot 等）后点击「拉取」。',
       foundReady: '已检测到本机 Ollama 及本地模型，已默认选用：',
       foundPickHint: '点击下方模型可直接切换使用；如需额外拉取其他模型，也可在下方输入模型名拉取。',
       askInstallTitle: '未检测到本机安装 Ollama，是否在本地安装 Ollama 并拉取模型？',
@@ -1977,7 +1977,7 @@
       title: 'Ollama 本地模型設定',
       checking: '正在偵測本機是否已安裝 Ollama 與本地模型…',
       androidUnsupported: '本地模型對話功能安卓版本暫時無法使用。',
-      androidHint: 'Android 端請於「一般設定 → 連線」填寫雲端 OpenAI 相容 API 後點擊「拉取」。',
+      androidHint: 'Android 端請於「AI 對話 → 連線」填寫雲端 OpenAI 相容 API 後點擊「拉取」。',
       foundReady: '已偵測到本機 Ollama 與本地模型，已預設選用：',
       foundPickHint: '點擊下方模型可直接切換；也可輸入名稱額外拉取新模型。',
       askInstallTitle: '未偵測到本機安裝 Ollama，是否於本地安裝 Ollama 並拉取模型？',
@@ -2020,7 +2020,7 @@
       title: 'Local Ollama Setup',
       checking: 'Checking local Ollama installation and installed models…',
       androidUnsupported: 'Local model chat is currently unavailable on Android.',
-      androidHint: 'On Android, please enter a cloud OpenAI-compatible API (DeepSeek, OpenAI, etc.) under General → Connection.',
+      androidHint: 'On Android, please enter a cloud OpenAI-compatible API (DeepSeek, OpenAI, etc.) under AI chat → Connection.',
       foundReady: 'Local Ollama and models detected. Auto-selected:',
       foundPickHint: 'Tap a model below to switch, or enter a model name to pull another one.',
       askInstallTitle: 'Ollama was not detected on this device. Install Ollama locally and pull a model?',
@@ -2063,7 +2063,7 @@
       title: 'ローカル Ollama セットアップ',
       checking: 'Ollama とローカルモデルの導入状況を確認中…',
       androidUnsupported: 'ローカルモデル対話機能は Android 版では現在ご利用いただけません。',
-      androidHint: 'Android 版では「一般設定 → 接続」にクラウド OpenAI 互換 API を入力してください。',
+      androidHint: 'Android 版では「AI チャット → 接続」にクラウド OpenAI 互換 API を入力してください。',
       foundReady: 'Ollama とローカルモデルを検出しました。既定モデルに設定：',
       foundPickHint: '下のモデルをクリックして切替、または新しいモデル名を入力して取得できます。',
       askInstallTitle: 'Ollama が検出されませんでした。ローカルに Ollama を導入してモデルを取得しますか？',
@@ -2571,7 +2571,7 @@
     return ov;
   }
 
-  // ── 设置分区：前插注入到「更多 → 通用设置」（#more-general），保留上游自动备份与清空卡片 ────
+  // ── 设置分区：前插注入到「更多 → AI 对话」（#more-general） ────
   function buildUI() {
     const css = document.createElement('style');
     css.textContent = `
@@ -2644,7 +2644,7 @@
       .mmta-src-tag{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;
         font-size:10px;font-weight:500;background:#fdf0f3;color:#e56d84;vertical-align:middle;}
       @media (min-width:768px){
-        #more-general .card-2col{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;}
+        #more-general .card-2col{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px;}
       }
       .mmt-typing:not(.typing-bubble){padding:13px 16px !important;display:flex;align-items:center;gap:5px;min-height:38px;}
       .mmt-typing .mmt-dot{display:inline-block;width:7px;height:7px;border-radius:50%;
@@ -2722,14 +2722,14 @@
     const hAv = document.getElementById('chat-header-avatar');
     if (hAv) hAv.title = a('genTitle', '点击生成回复');
 
-    // 大模型设置卡片前插进「通用设置」面板，保留上游「数据与备份（自动备份）」「本地数据」卡片
+    // 大模型设置卡片前插进「AI 对话」面板
     const gen = document.getElementById('more-general');
     if (gen && !document.getElementById('mmta-url')) {
       const wrap = document.createElement('div');
       wrap.innerHTML = `
         <div class="about-card mmt-ai-card">
           <div class="about-section-title">${a('connTitle', '连接')}</div>
-          <div class="arow" style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:2px;">
+          <div class="arow mmt-switch-row" style="cursor:pointer;margin-top:2px;">
             <input type="checkbox" id="mmta-enabled"> ${a('enabled', '启用 AI 自动回复')}</div>
           <div class="arow">${a('baseUrl', 'API 地址')}</div>
           <input type="text" id="mmta-url" placeholder="https://api.deepseek.com/v1">
@@ -2757,8 +2757,8 @@
             <div class="about-section-title" style="opacity:0;height:0;">.</div>
             <div class="arow">${a('temperature', '温度')} <span id="mmta-temp-v"></span></div>
             <input type="range" id="mmta-temp" min="0" max="1.5" step="0.1">
-            <div class="arow" id="mmta-allow-card-edit-row" style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:10px;">
-              <input type="checkbox" id="mmta-allow-card-edit"><span>${a('allowCardEditLabel', '允许修改默认角色卡（人设与参数）')}</span></div>
+            <div class="arow mmt-switch-row" id="mmta-allow-card-edit-row" style="cursor:pointer;margin-top:10px;">
+            <input type="checkbox" id="mmta-allow-card-edit"><span>${a('allowCardEditLabel', '允许修改默认角色卡（人设与参数）')}</span></div>
             <div class="hint" style="margin-top:2px;">${a('allowCardEditHint', '默认关闭以维持学生原作人设；开启后可自由修改任意默认角色卡的称谓、学院、语气风格、独立温度与人设。')}</div>
             <div class="row2" style="margin-top:12px;">
               <button class="mini" id="mmta-test" style="flex:1;">${a('test', '测试连接')}</button>
@@ -2767,7 +2767,7 @@
         </div>
         <div class="about-card mmt-ai-card mmt-hide" id="mmta-random-card">
           <div class="about-section-title">${a('randomCardTitle', '真实互动')}</div>
-          <div class="arow" id="mmta-random-row" style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:2px;">
+          <div class="arow mmt-switch-row" id="mmta-random-row" style="cursor:pointer;margin-top:2px;">
             <input type="checkbox" id="mmta-random-msg"><span>${a('randomMsgLabel', '像真人一样随机发消息')}</span></div>
           <div id="mmta-random-pace-wrap" class="mmt-hide" style="margin-top:8px;">
             <div class="arow">${a('randomPaceLabel', '主动发信频率')}</div>
@@ -2781,7 +2781,7 @@
         </div>
         <div class="about-card mmt-ai-card">
           <div class="about-section-title">${a('visCard', '视觉识别')}</div>
-          <div class="arow" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <div class="arow mmt-switch-row" style="cursor:pointer;">
             <input type="checkbox" id="mmta-vis-on"> ${a('visOnLabel', '自动识别图片内容（支持本地 Ollama 与多模态 API）')}</div>
           <div class="arow">${a('visBaseUrlLabel', '视觉 API 地址（可选）')}</div>
           <input type="text" id="mmta-vis-url" placeholder="http://127.0.0.1:11434/v1">
@@ -3070,7 +3070,7 @@
       } catch (e) { status.textContent = a('fail', 'AI 回复失败：') + String(e.message || e).slice(0, 120); }
     };
 
-    // 接入页面的分区导航：打开通用设置时刷新本地模型列表
+    // 接入页面的分区导航：打开 AI 对话时刷新本地模型列表
     let navTries = 0;
     const patchNav = () => {
       if (typeof window.openMoreSection !== 'function' || window.openMoreSection.__mmtAiNav) return;

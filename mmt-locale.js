@@ -10,14 +10,72 @@
 // DOMContentLoaded 后接管 window.T 并重跑 fillStaticTexts()，原网页文件不做任何修改。
 (() => {
   const LOCALES = {
-    'zh-CN': { studentsTitle: '语音设置', studentsPlaceholder: '语音设置', emptyHint: '点击下方的“更多”从学生库中选择', thinkingLabel: '思考过程' },
+    'zh-CN': {
+      chatGroup: '学生与聊天',
+      toolsGroup: 'AI 与扩展',
+      preferencesGroup: '偏好与数据',
+      helpGroup: '帮助与支持',
+      searchSettings: '搜索设置',
+      emptySettings: '没有找到相关设置',
+      settingsBack: '返回',
+      generalTitle: 'AI 对话',
+      generalHint: '连接、模型、人设与视觉识别',
+      generalTitleSearch: '通用设置 API Key Ollama DeepSeek 提示词 温度 随机消息 自动回复 图片识别 角色卡',
+      studentsHint: '朗读、音色分配与语音引擎',
+      studentsTitleSearch: 'TTS GPT-SoVITS RVC VoiceStudio 克隆 语速',
+      playbackTitle: '消息播放',
+      playbackHint: '打字速度、动画预览与演示模式',
+      playbackTitleSearch: 'Demo 回放 时长',
+      cafeTitle: '咖啡厅资源',
+      cafeHint: '模型目录与资源导入',
+      appearanceTitle: '外观与语言',
+      appearanceHint: '主题、界面语言与我的头像',
+      appearanceTitleSearch: '窗口置顶 深色 浅色 暗色 夜间 黑暗',
+      dataTitle: '数据与备份',
+      dataHint: '导入、导出、自动备份与清理',
+      dataTitleSearch: '清空 删除 本地数据 备份目录',
+      generalDataTitle: '清理数据',
+      clearLocalData: '清除聊天、学生与播放设置',
+      clearLocalDataHint: '此操作无法撤销，请先备份。',
+      clearLocalDataTitle: '清除聊天、学生与播放设置',
+      clearLocalDataConfirm: '将删除聊天记录、已添加的学生、自定义学生与播放设置。此操作无法撤销，确定继续吗？',
+      studentsTitle: '语音设置', studentsPlaceholder: '语音设置', emptyHint: '点击下方的“更多”从学生库中选择', thinkingLabel: '思考过程' },
     'zh-TW': {
+      chatGroup: '學生與聊天',
+      toolsGroup: 'AI 與擴充功能',
+      preferencesGroup: '偏好與資料',
+      helpGroup: '說明與支援',
+      searchSettings: '搜尋設定',
+      emptySettings: '找不到相關設定',
+      settingsBack: '返回',
+      generalTitle: 'AI 對話',
+      generalHint: '連線、模型、角色設定與影像辨識',
+      generalTitleSearch: '一般設定 API Key Ollama DeepSeek 提示詞 溫度 隨機訊息 自動回覆 圖片辨識 角色卡',
+      studentsHint: '朗讀、音色分配與語音引擎',
+      studentsTitleSearch: 'TTS GPT-SoVITS RVC VoiceStudio 複製 語速',
+      playbackTitle: '訊息播放',
+      playbackHint: '打字速度、動畫預覽與示範模式',
+      playbackTitleSearch: 'Demo 重播 時長',
+      cafeTitle: '咖啡廳資源',
+      cafeHint: '模型目錄與資源匯入',
+      appearanceTitle: '外觀與語言',
+      appearanceHint: '主題、介面語言與我的頭像',
+      appearanceTitleSearch: '視窗置頂 深色 淺色 夜間',
+      dataTitle: '資料與備份',
+      dataHint: '匯入、匯出、自動備份與清理',
+      dataTitleSearch: '清空 刪除 本機資料 備份目錄',
+      generalDataTitle: '清理資料',
+      clearLocalData: '清除聊天、學生與播放設定',
+      clearLocalDataHint: '此操作無法復原，請先備份。',
+      clearLocalDataTitle: '清除聊天、學生與播放設定',
+      clearLocalDataConfirm: '將刪除聊天記錄、已新增的學生、自訂學生與播放設定。無法復原，確定繼續嗎？',
+
       imageLoadFail: '圖片載入失敗', imgErrorTitle: '圖片載入失敗', imgErrorRes: '錯誤資源：',
       imgErrorReasons: '可能的原因：伺服器檔案不存在、路徑設定錯誤、跨域限制或圖片損壞。',
       imgErrorOk: '知道了', docTitleSuffix: '自訂聊天', importBtn: '匯入', exportBtn: '匯出',
       navMessages: '訊息', navMore: '更多', moreTitle: '更多', loadingLibrary: '正在讀取學生資料…',
       developerTag: '開發者', donateEntry: '贊助 · Buy me a coffee', aboutTitle: '關於',
-      generalTitle: '一般設定', studentsTitle: '語音設置', appInfoTitle: '應用資訊', versionLabel: '版本',
+      studentsTitle: '語音設置', appInfoTitle: '應用資訊', versionLabel: '版本',
       contactTitle: '聯絡我們', qqLabel: 'QQ 交流群', wechatLabel: '企業微信', emailLabel: '信箱',
       wechatTap: '點擊訪問 ›', studentsPlaceholder: '語音設置', tutorialEntry: '教學',
       tutorialSubtitle: '點擊文字介紹跳轉影片', generalVideoTitle: '影片設定',
@@ -108,19 +166,48 @@
       pickerReadd: '＋ 再新增一個', boxSplit: '獨立為一個訊息盒子',
       boxSplitSelect: '勾選後可獨立為新的訊息盒子',
       boxSplitHint: '勾選訊息後，可把它們獨立為另一個訊息盒子；未勾選的訊息保留在原盒子',
-      boxSplitDone: '已獨立為一個訊息盒子', generalDataTitle: '本地資料',
-      clearLocalData: '刪除本地資料', clearLocalDataHint: '刪除後無法恢復，建議先在右上角匯出備份。',
-      clearLocalDataTitle: '刪除本地資料',
-      clearLocalDataConfirm: '將刪除全部本地資料：聊天紀錄、我的學生、自訂學生與一般設定。刪除後無法恢復，確定繼續嗎？',
+      boxSplitDone: '已獨立為一個訊息盒子',
+
+
+
       thinkingLabel: '思考過程',
     },
     en: {
+      chatGroup: 'Students & chat',
+      toolsGroup: 'AI & extensions',
+      preferencesGroup: 'Preferences & data',
+      helpGroup: 'Help & support',
+      searchSettings: 'Search settings',
+      emptySettings: 'No matching settings',
+      settingsBack: 'Back',
+      generalTitle: 'AI chat',
+      generalHint: 'Connection, models, personas and vision',
+      generalTitleSearch: 'General settings API key Ollama DeepSeek prompt temperature random messages auto reply image recognition',
+      studentsHint: 'Read aloud, voices and engines',
+      studentsTitleSearch: 'TTS GPT-SoVITS RVC VoiceStudio cloning speed',
+      playbackTitle: 'Message playback',
+      playbackHint: 'Typing speed, preview and demo mode',
+      playbackTitleSearch: 'Demo animation duration',
+      cafeTitle: 'Cafe resources',
+      cafeHint: 'Model folders and imports',
+      appearanceTitle: 'Appearance & language',
+      appearanceHint: 'Theme, language and avatar',
+      appearanceTitleSearch: 'always on top dark light',
+      dataTitle: 'Data & backup',
+      dataHint: 'Import, export, auto-backup and reset',
+      dataTitleSearch: 'delete clear local storage folder',
+      generalDataTitle: 'Clear data',
+      clearLocalData: 'Clear chats, students and playback settings',
+      clearLocalDataHint: 'Back up first. This cannot be undone.',
+      clearLocalDataTitle: 'Clear chats, students and playback settings',
+      clearLocalDataConfirm: 'Delete chats, added students, custom students and playback settings? This cannot be undone.',
+
       imageLoadFail: 'Failed to load image', imgErrorTitle: 'Image failed to load', imgErrorRes: 'Problem resource:',
       imgErrorReasons: 'Possible causes: file missing on the server, wrong path, cross-origin restrictions, or a corrupted image.',
       imgErrorOk: 'OK', docTitleSuffix: 'Custom Chat', importBtn: 'Import', exportBtn: 'Export',
       navMessages: 'Chats', navMore: 'More', moreTitle: 'More', loadingLibrary: 'Loading student data…',
       developerTag: 'Developer', donateEntry: 'Support · Buy me a coffee', aboutTitle: 'About',
-      generalTitle: 'General', studentsTitle: 'Voice', appInfoTitle: 'App Info', versionLabel: 'Version',
+      studentsTitle: 'Voice', appInfoTitle: 'App Info', versionLabel: 'Version',
       contactTitle: 'Contact Us', qqLabel: 'QQ Group', wechatLabel: 'WeChat Work', emailLabel: 'Email',
       wechatTap: 'Open ›', studentsPlaceholder: 'Voice', tutorialEntry: 'Tutorials',
       tutorialSubtitle: 'Tap a title to open the video', generalVideoTitle: 'Video Settings',
@@ -213,20 +300,49 @@
       pickerReadd: '＋ Add Another', boxSplit: 'Split into New Box',
       boxSplitSelect: 'Select items to split into a new box',
       boxSplitHint: 'Checked items move into a new box; unchecked items stay in the original box',
-      boxSplitDone: 'Split into a new message box', generalDataTitle: 'Local Data',
-      clearLocalData: 'Delete Local Data', clearLocalDataHint: 'Cannot be undone — back up via Export first.',
-      clearLocalDataTitle: 'Delete Local Data',
-      clearLocalDataConfirm: 'This deletes all chats, added students, custom students, and general settings permanently. Continue?',
+      boxSplitDone: 'Split into a new message box',
+
+
+
       thinkingLabel: 'Thinking Process',
     },
     ja: {
+      chatGroup: '生徒とチャット',
+      toolsGroup: 'AI と拡張機能',
+      preferencesGroup: '環境設定とデータ',
+      helpGroup: 'ヘルプとサポート',
+      searchSettings: '設定を検索',
+      emptySettings: '該当する設定がありません',
+      settingsBack: '戻る',
+      generalTitle: 'AI チャット',
+      generalHint: '接続・モデル・キャラ設定・画像認識',
+      generalTitleSearch: '一般設定 API キー Ollama DeepSeek プロンプト 温度 自動返信',
+      studentsHint: '読み上げ・音声割り当て・エンジン',
+      studentsTitleSearch: 'TTS GPT-SoVITS RVC VoiceStudio クローン 速度',
+      playbackTitle: 'メッセージ再生',
+      playbackHint: '入力速度・プレビュー・デモモード',
+      playbackTitleSearch: 'Demo アニメーション',
+      cafeTitle: 'カフェ素材',
+      cafeHint: 'モデルフォルダとインポート',
+      appearanceTitle: '外観と言語',
+      appearanceHint: 'テーマ・表示言語・アイコン',
+      appearanceTitleSearch: '最前面 ライト ダーク',
+      dataTitle: 'データとバックアップ',
+      dataHint: 'インポート・エクスポート・自動保存・削除',
+      dataTitleSearch: '消去 保存先',
+      generalDataTitle: 'データの消去',
+      clearLocalData: 'チャット・生徒・再生設定を消去',
+      clearLocalDataHint: '元に戻せません。先にバックアップしてください。',
+      clearLocalDataTitle: 'チャット・生徒・再生設定を消去',
+      clearLocalDataConfirm: 'チャット履歴・追加した生徒・カスタム生徒・再生設定を削除します。元に戻せません。続けますか？',
+
       imageLoadFail: '画像の読み込みに失敗しました', imgErrorTitle: '画像の読み込みに失敗しました',
       imgErrorRes: '問題のリソース:',
       imgErrorReasons: '考えられる原因：サーバーにファイルが存在しない、パスの設定ミス、クロスオリジン制限、画像の破損など。',
       imgErrorOk: 'OK', docTitleSuffix: 'カスタムチャット', importBtn: 'インポート', exportBtn: 'エクスポート',
       navMessages: 'チャット', navMore: 'その他', moreTitle: 'その他', loadingLibrary: '生徒データを読み込み中…',
       developerTag: '開発者', donateEntry: '支援 · Buy me a coffee', aboutTitle: 'このアプリについて',
-      generalTitle: '一般設定', studentsTitle: '音声設定', appInfoTitle: 'アプリ情報', versionLabel: 'バージョン',
+      studentsTitle: '音声設定', appInfoTitle: 'アプリ情報', versionLabel: 'バージョン',
       contactTitle: 'お問い合わせ', qqLabel: 'QQグループ', wechatLabel: 'WeChat Work', emailLabel: 'メール',
       wechatTap: '開く ›', studentsPlaceholder: '音声設定', tutorialEntry: 'チュートリアル',
       tutorialSubtitle: 'タイトルをタップして動画へ', generalVideoTitle: '動画設定',
@@ -323,10 +439,10 @@
       pickerReadd: '＋ もう 1 件追加', boxSplit: '新しい枠として分離',
       boxSplitSelect: '分離する項目にチェック',
       boxSplitHint: 'チェックした項目を新しい枠に分離し、残りは元の枠に保持します',
-      boxSplitDone: '新しいメッセージ枠として分離しました', generalDataTitle: 'ローカルデータ',
-      clearLocalData: 'ローカルデータを消去', clearLocalDataHint: '復元できません。事前にエクスポートでバックアップしてください。',
-      clearLocalDataTitle: 'ローカルデータを消去',
-      clearLocalDataConfirm: 'チャット履歴・追加した生徒・カスタム生徒・一般設定をすべて削除します。よろしいですか？',
+      boxSplitDone: '新しいメッセージ枠として分離しました',
+
+
+
       thinkingLabel: '思考プロセス',
     },
   };
@@ -387,32 +503,37 @@
       const list = document.createElement('div');
       list.className = 'more-list';
       list.innerHTML = `
-        <div class="more-list-item" id="more-add-entry" onclick="openStudentPicker()">
+        <button type="button" class="more-list-item" id="more-add-entry" onclick="openStudentPicker()">
           <span class="mmt-ico mmt-ico-box" style="color:#e56d84;background:#e56d84;"><svg viewBox="0 0 24 24" style="fill:#fff;"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></span>
           <span style="color:#e56d84;font-weight:600;">${addLabel}</span>
           <span class="more-arrow">›</span>
-        </div>
-        <div class="more-list-item" id="more-custom-student-entry" onclick="openMoreSection('custom-students')">
+        </button>
+        <button type="button" class="more-list-item" id="more-custom-student-entry" onclick="openMoreSection('custom-students')">
           <span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24"><path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg></span>
           <span id="more-custom-student-label">${customAddLabel}</span>
           <span class="more-arrow">›</span>
-        </div>
-        <div class="more-list-item" id="more-import-entry" onclick="document.getElementById('file-import').click()">
+        </button>
+        <button type="button" class="more-list-item" id="more-import-entry" onclick="document.getElementById('file-import').click()">
           <span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg></span>
           <span>${impLabel}</span><span class="more-arrow">›</span>
-        </div>
-        <div class="more-list-item" id="more-export-entry" onclick="typeof exportData === 'function' && exportData()">
+        </button>
+        <button type="button" class="more-list-item" id="more-export-entry" onclick="typeof exportData === 'function' && exportData()">
           <span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/></svg></span>
           <span>${expLabel}</span><span class="more-arrow">›</span>
-        </div>`;
-      main.insertBefore(list, main.firstChild);
+        </button>`;
+      const chat = document.getElementById('more-chat-list');
+      const data = document.getElementById('more-data-actions');
+      if (chat && data) {
+        chat.prepend(list.querySelector('#more-add-entry'), list.querySelector('#more-custom-student-entry'));
+        data.prepend(list.querySelector('#more-import-entry'), list.querySelector('#more-export-entry'));
+      } else main.insertBefore(list, main.firstChild);
     }
   }
 
-  // ── 迁移「添加自定义学生」至独立子页，「播放设置」与「动画预览」移入「通用设置」 ──
+  // ── 迁移「添加自定义学生」至独立子页，播放设置与预览放在一起，旧版页面回退到通用设置 ──
   function relocateStudentSettingCards() {
     const moreBody = document.querySelector('.more-body');
-    const generalPanel = document.getElementById('more-general');
+    const generalPanel = document.getElementById('more-playback') || document.getElementById('more-general');
     if (moreBody) {
       let customPanel = document.getElementById('more-custom-students');
       if (!customPanel) {
@@ -597,13 +718,13 @@
       html.mmt-dark #mmt-tutorial-guide .g-num{background:rgba(212,104,128,.22) !important;color:#f499ac !important;}
       html.mmt-dark #mmt-tutorial-guide .g-tip{background:#28282e !important;color:#a8a8b4 !important;}
       html.mmt-dark #mmt-tutorial-guide kbd,html.mmt-dark #mmt-tutorial-guide code{background:#2a2a31 !important;border-color:#3c3c46 !important;color:#f6a4b5 !important;}
-      html.mmt-dark .mmt-ico-box{background:rgba(212,104,128,.2) !important;color:#f399ab !important;}
+      html.mmt-dark .mmt-ico-box{background:rgba(212,104,128,.2);color:#f399ab;}
       html.mmt-dark .segmented,html.mmt-dark #mmt-more-options .segmented{background:#222228 !important;border:1px solid #35353f !important;border-radius:14px !important;padding:3px !important;}
       html.mmt-dark .seg-btn,html.mmt-dark #mmt-more-options .seg-btn{background:transparent !important;border:none !important;border-radius:11px !important;color:#a8a8b6 !important;}
       html.mmt-dark .seg-btn.active,html.mmt-dark #mmt-more-options .seg-btn.active{background:#d46880 !important;border:none !important;color:#fff !important;}
-      html.mmt-dark #mmt-more-options input[type="checkbox"],html.mmt-dark .mmt-ai-card input[type="checkbox"],
+      html.mmt-dark :is(#mmt-more-options, #more-playback-options) input[type="checkbox"],html.mmt-dark .mmt-ai-card input[type="checkbox"],
       html.mmt-dark .mmt-voice-card input[type="checkbox"]{background:#383842 !important;border-color:#4a4a56 !important;}
-      html.mmt-dark #mmt-more-options input[type="checkbox"]:checked,html.mmt-dark .mmt-ai-card input[type="checkbox"]:checked,
+      html.mmt-dark :is(#mmt-more-options, #more-playback-options) input[type="checkbox"]:checked,html.mmt-dark .mmt-ai-card input[type="checkbox"]:checked,
       html.mmt-dark .mmt-voice-card input[type="checkbox"]:checked{background:#d46880 !important;border-color:#d46880 !important;}
       html.mmt-dark .switch-track{background:#383842 !important;}
       html.mmt-dark .setting-range{background:#32323a !important;}
@@ -768,10 +889,10 @@
 
   // ── 「其它选项」分组：语言切换 / 主题外观 / 窗口置顶 / 备份 / 清空本地数据 ──
   const OPT_LABELS = {
-    'zh-CN': { group: '其它选项', lang: '语言', theme: '外观模式', themeLight: '浅色', themeDark: '深色', themeToggleTip: '切换浅色 / 深色模式', aot: '窗口置顶', backup: '备份全部数据（选择位置）', clear: '清空本地数据', guide: '新电脑部署指南', demo: 'Demo 模式（手动编辑与播放）', myav: '更换我的头像', myavhide: '显示我的头像' },
-    'zh-TW': { group: '其它選項', lang: '語言', theme: '外觀模式', themeLight: '淺色', themeDark: '深色', themeToggleTip: '切換淺色／深色模式', aot: '視窗置頂', backup: '備份全部資料（選擇位置）', clear: '清空本機資料', guide: '新電腦部署指南', demo: 'Demo 模式（手動編輯與播放）', myav: '更換我的頭像', myavhide: '顯示我的頭像' },
-    en: { group: 'Other Options', lang: 'Language', theme: 'Appearance', themeLight: 'Light', themeDark: 'Dark', themeToggleTip: 'Toggle Light / Dark Mode', aot: 'Always on Top', backup: 'Back Up All Data (Choose Location)', clear: 'Clear Local Data', guide: 'Deployment Guide', demo: 'Demo Mode (Manual Edit & Playback)', myav: 'Change My Avatar', myavhide: 'Show My Avatar' },
-    ja: { group: 'その他の設定', lang: '言語', theme: '外観モード', themeLight: 'ライト', themeDark: 'ダーク', themeToggleTip: 'ライト／ダークモード切替', aot: '常に手前に表示', backup: '全データをバックアップ（保存先を選択）', clear: 'ローカルデータを消去', guide: '新PCセットアップガイド', demo: 'デモモード（編集・再生）', myav: '自分のアイコン変更', myavhide: '自分のアイコンを表示' },
+    'zh-CN': { group: '其它选项', lang: '语言', theme: '外观模式', themeLight: '浅色', themeDark: '深色', themeToggleTip: '切换浅色 / 深色模式', aot: '窗口置顶', backup: '备份全部数据（选择位置）', clear: '清空全部本地数据（包括偏好设置）', guide: '新电脑部署指南', demo: 'Demo 模式（手动编辑与播放）', myav: '更换我的头像', myavhide: '显示我的头像' },
+    'zh-TW': { group: '其它選項', lang: '語言', theme: '外觀模式', themeLight: '淺色', themeDark: '深色', themeToggleTip: '切換淺色／深色模式', aot: '視窗置頂', backup: '備份全部資料（選擇位置）', clear: '清空全部本機資料（含偏好設定）', guide: '新電腦部署指南', demo: 'Demo 模式（手動編輯與播放）', myav: '更換我的頭像', myavhide: '顯示我的頭像' },
+    en: { group: 'Other Options', lang: 'Language', theme: 'Appearance', themeLight: 'Light', themeDark: 'Dark', themeToggleTip: 'Toggle Light / Dark Mode', aot: 'Always on Top', backup: 'Back Up All Data (Choose Location)', clear: 'Clear all local data and preferences', guide: 'Deployment Guide', demo: 'Demo Mode (Manual Edit & Playback)', myav: 'Change My Avatar', myavhide: 'Show My Avatar' },
+    ja: { group: 'その他の設定', lang: '言語', theme: '外観モード', themeLight: 'ライト', themeDark: 'ダーク', themeToggleTip: 'ライト／ダークモード切替', aot: '常に手前に表示', backup: '全データをバックアップ（保存先を選択）', clear: 'ローカルデータと環境設定をすべて消去', guide: '新PCセットアップガイド', demo: 'デモモード（編集・再生）', myav: '自分のアイコン変更', myavhide: '自分のアイコンを表示' },
   };
   const OL = OPT_LABELS[window.__MMT_LOCALE] || OPT_LABELS['zh-CN'];
   applyTheme(currentTheme, false);
@@ -825,37 +946,36 @@
       <div class="more-list-item" id="opt-aot-item">
         <span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H18v-2c-1.66 0-3-1.34-3-3z"/></svg></span>
         <span>${OL.aot}</span>
-        <input type="checkbox" id="opt-aot-toggle">
+        <input type="checkbox" id="opt-aot-toggle" aria-label="${OL.aot}">
       </div>
-      <div class="more-list-item" id="opt-myav-item" style="cursor:pointer;">
+      <button type="button" class="more-list-item" id="opt-myav-item" style="cursor:pointer;">
         <span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg></span>
         <span>${OL.myav}</span>
         <span class="more-arrow">›</span>
-      </div>
+      </button>
       <div class="more-list-item" id="opt-myavhide-item">
         <span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></span>
         <span>${OL.myavhide}</span>
-        <input type="checkbox" id="opt-myavhide-toggle">
+        <input type="checkbox" id="opt-myavhide-toggle" aria-label="${OL.myavhide}">
       </div>
-      <div class="more-list-item" id="opt-guide-item" style="cursor:pointer;">
+      <button type="button" class="more-list-item" id="opt-guide-item" style="cursor:pointer;">
         <span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24"><path d="M19 2H6c-1.2 0-2 .9-2 2v16c0 1.1.9 2 2 2h13c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V8h10v2z"/></svg></span>
         <span id="opt-guide-label">${OL.guide}</span>
         <span class="more-arrow">›</span>
-      </div>
+      </button>
       <div class="more-list-item" id="opt-demo-item" style="cursor:pointer;">
         <span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
         <span id="opt-demo-label">${OL.demo}</span>
-        <input type="checkbox" id="opt-demo-toggle">
+        <input type="checkbox" id="opt-demo-toggle" aria-labelledby="opt-demo-label">
       </div>
-      <div class="more-list-item" id="opt-backup-item" style="cursor:pointer;">
+      <button type="button" class="more-list-item" id="opt-backup-item" style="cursor:pointer;">
         <span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24"><path d="M17 1H7c-1.1 0-2 .9-2 2v18l7-3 7 3V3c0-1.1-.9-2-2-2z"/></svg></span>
         <span>${OL.backup}</span><span class="more-arrow">›</span>
-      </div>
-      <div class="more-list-item" id="opt-clear-item" style="cursor:pointer;">
-        <span class="mmt-ico mmt-ico-box" style="background:rgba(217,83,79,.12);color:#d9534f;"><svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></span>
-        <span style="color:#d9534f;">${OL.clear}</span><span class="more-arrow" style="color:#d9534f;">›</span>
-      </div>`;
-    main.appendChild(list);
+      </button>
+      <button type="button" class="more-list-item" id="opt-clear-item" style="cursor:pointer;">
+        <span>${OL.clear}</span>
+      </button>`;
+    (document.getElementById('more-appearance') || main).appendChild(list);
 
     // 语言高亮 + 点击切换（主进程会重载窗口以应用新语言）
     const markLang = () => {
@@ -923,10 +1043,27 @@
     }
 
     list.querySelector('#opt-clear-item').addEventListener('click', () => window.mmtShell.clearAll());
+
+    // Move existing controls with their listeners, keeping the original host for older layouts.
+    const transfer = (id, target, before) => {
+      const host = document.getElementById(target);
+      const item = list.querySelector('#' + id);
+      if (!host || !item) return;
+      host.insertBefore(item, before ? host.querySelector(before) : null);
+    };
+    transfer('opt-demo-item', 'more-playback-options');
+    transfer('opt-backup-item', 'more-data-actions');
+    transfer('opt-clear-item', 'more-clear-all');
+    transfer('opt-guide-item', 'more-help-list', '#more-about-entry');
+
   }
 
   // ── 更多页入口图标（Apple 列表风格）──
   const ICO = {
+    'playback-entry': '<svg viewBox="0 0 24 24"><path d="M4 5h2v14H4zm5 0 11 7-11 7z"/></svg>',
+    'appearance-entry': '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 0 1 0 16z"/></svg>',
+    'data-entry': '<svg viewBox="0 0 24 24"><path d="M3 6a9 4 0 1 0 18 0A9 4 0 1 0 3 6zm0 4v3c0 5 18 5 18 0v-3c-4 3-14 3-18 0zm0 7v2c0 5 18 5 18 0v-2c-4 3-14 3-18 0z"/></svg>',
+    'cafe-entry': '<svg viewBox="0 0 24 24"><path d="M2 4h17a4 4 0 0 1 0 8h-2a6 6 0 0 1-6 5H8a6 6 0 0 1-6-6zm15 2v4h2a2 2 0 0 0 0-4zM2 19h17v2H2z"/></svg>',
     'tutorial-entry': '<svg viewBox="0 0 24 24"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>',
     'donate-entry': '<svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6.8v10.4"/><path d="M14.9 9.4c0-1.2-1.3-2-2.9-2s-2.9.8-2.9 2 1.1 1.9 2.9 2.3 2.9 1.1 2.9 2.4-1.3 2.1-2.9 2.1-2.9-.9-2.9-2.1"/></svg>',
     'about-entry': '<svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>',
@@ -1228,7 +1365,7 @@
       </div>
       <div class="g-card">
         <div class="g-title">AI 自动回复</div>
-        <div class="g-step"><span class="g-num">1</span><span>进入 <b>更多 → 通用设置 → 连接</b>。<b>本地模型目前暂仅支持 Ollama</b>（默认地址 <code>http://127.0.0.1:11434/v1</code>，API Key 留空）；也支持 DeepSeek / OpenAI 等云端 API。<b>本地模型对话功能安卓版本暂时无法使用。</b></span></div>
+        <div class="g-step"><span class="g-num">1</span><span>进入 <b>更多 → AI 对话 → 连接</b>。<b>本地模型目前暂仅支持 Ollama</b>（默认地址 <code>http://127.0.0.1:11434/v1</code>，API Key 留空）；也支持 DeepSeek / OpenAI 等云端 API。<b>本地模型对话功能安卓版本暂时无法使用。</b></span></div>
         <div class="g-step"><span class="g-num">2</span><span>勾选 <b>启用 AI 自动回复</b> 后每发一条消息学生自动回信；点击聊天中<b>学生头像或顶栏头像</b>可重新生成一条回复。</span></div>
         <div class="g-step"><span class="g-num">3</span><span><b>原作人设</b>：30 余位核心学生内置了贴合原作的性格与口癖（星野的大叔腔、白子的沉默、未花的"诶嘿嘿☆"……），自动匹配无需配置；点击聊天框下方展开栏的「学生人设」按钮可随时编辑人设与补充当前情境设定。</span></div>
         <div class="g-step"><span class="g-num">4</span><span><b>图片识别</b>：发送图片后 AI 会先"看图"再回复；发过的图片也会出现在学生的回复选项里（提示词可用 [图:编号] 引导）。</span></div>
@@ -1237,15 +1374,15 @@
       </div>
       <div class="g-card">
         <div class="g-title">本地模型配置（目前暂仅支持 Ollama · 已内置中国镜像加速）</div>
-        <div class="g-step"><span class="g-num">1</span><span><b>一键检测与国内镜像安装</b>：进入 <b>更多 → 通用设置 → 连接</b> 点击<b>「拉取」</b>，默认勾选<b>中国大陆镜像加速</b>：未安装 Ollama 时自动走国内代理镜像（<code>gh-proxy.org</code>）下载安装包；拉取模型自动映射阿里云魔搭社区 <b>ModelScope</b> 高速单文件源（支持 <code>qwen2.5:7b</code>、<code>qwen2.5:1.5b</code>、<code>qwen3:4b</code>、<code>qwen2.5vl:3b</code> 等），失败时自动回退官方源。</span></div>
+        <div class="g-step"><span class="g-num">1</span><span><b>一键检测与国内镜像安装</b>：进入 <b>更多 → AI 对话 → 连接</b> 点击<b>「拉取」</b>，默认勾选<b>中国大陆镜像加速</b>：未安装 Ollama 时自动走国内代理镜像（<code>gh-proxy.org</code>）下载安装包；拉取模型自动映射阿里云魔搭社区 <b>ModelScope</b> 高速单文件源（支持 <code>qwen2.5:7b</code>、<code>qwen2.5:1.5b</code>、<code>qwen3:4b</code>、<code>qwen2.5vl:3b</code> 等），失败时自动回退官方源。</span></div>
         <div class="g-step"><span class="g-num">2</span><span><b>国内加速 / 官方安装命令参考</b>：<br>• Windows（国内镜像 PowerShell）：<code>$env:OLLAMA_DOWNLOAD_URL='https://gh-proxy.org/https://github.com/ollama/ollama/releases/latest/download'; irm 'https://gh-proxy.org/https://github.com/ollama/ollama/releases/latest/download/install.ps1' | iex</code><br>• 官方备用（Win / Mac）：<code>irm https://ollama.com/install.ps1 | iex</code> / <code>curl -fsSL https://ollama.com/install.sh | sh</code></span></div>
         <div class="g-step"><span class="g-num">3</span><span><b>常用 ModelScope 国内拉取示例</b>：<br>• 推荐聊天：<code>ollama pull modelscope.cn/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M</code><br>• 轻量聊天：<code>ollama pull modelscope.cn/Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M</code><br>• 图片识别：<code>ollama pull modelscope.cn/unsloth/Qwen2.5-VL-3B-Instruct-GGUF:Q4_K_M</code></span></div>
-        <div class="g-tip"><b>提示：</b>本地模型对话功能安卓版本暂时无法使用。安卓用户请在「通用设置 → 连接」填写 DeepSeek / OpenAI 等云端 API。</div>
+        <div class="g-tip"><b>提示：</b>本地模型对话功能安卓版本暂时无法使用。安卓用户请在「AI 对话 → 连接」填写 DeepSeek / OpenAI 等云端 API。</div>
       </div>
       <div class="g-card">
         <div class="g-title">微信 × OpenClaw 自主代理（微信 ClawBot 插件接入教程）</div>
         <div class="g-step"><span class="g-num">1</span><span><b>准备工作</b>：先在 MomoTalk 添加至少一名学生，并配置好可用的本地 Ollama / 端侧模型或云端 AI API。</span></div>
-        <div class="g-step"><span class="g-num">2</span><span><b>触发二维码生成</b>：进入 <b>更多 → 微信 × OpenClaw 自主代理</b>（或聊天输入框 <code>✦</code> → 微信 / OpenClaw 自主代理）。选择<b>「极速直连微信」</b>点击<b>生成官方微信登录二维码</b>；或切换到<b>「完整 OpenClaw 托管」</b>一键运行内置命令 <code>npx -y @tencent-weixin/openclaw-weixin-cli@latest install</code>。</span></div>
+        <div class="g-step"><span class="g-num">2</span><span><b>触发二维码生成</b>：进入 <b>更多 → 微信与 OpenClaw</b>（或聊天输入框 <code>✦</code> → 微信 / OpenClaw 自主代理）。选择<b>「极速直连微信」</b>点击<b>生成官方微信登录二维码</b>；或切换到<b>「完整 OpenClaw 托管」</b>一键运行内置命令 <code>npx -y @tencent-weixin/openclaw-weixin-cli@latest install</code>。</span></div>
         <div class="g-step"><span class="g-num">3</span><span><b>合适时机进行微信扫码（关键步骤）</b>：<b>请等待 MomoTalk 弹窗或命令行成功展示出登录二维码后</b>，再打开手机微信进入「微信 ClawBot」页面（如下图），点击底部<b>「开始扫一扫」</b>扫描屏幕上展示的二维码。<b>使用微信扫描展示的二维码，启用微信 ClawBot 插件后即可使用</b> OpenClaw 化的 MomoTalk。</span></div>
         <div class="g-step"><span class="g-num">4</span><span><b>中英双语 Agent 与微信指令菜单（聊天页与微信通用）</b>：连接微信时默认由<b>阿洛娜</b>值班；无论在桃信聊天页还是微信中发送以下中/英文指令，均直接由 MomoTalk Agent 接管执行：<br>• <code>/菜单</code> | <code>/menu</code> — 查看全部可用快捷指令<br>• <code>/学生：“学生名字”</code> | <code>/student:"Name"</code> — 切换对话学生（未添加时自动从学生库添加；找不到时提示可自定义添加）<br>• <code>/自定义学生：“学生名”+“人设描述”</code> | <code>/custom:"Name"+"Persona"</code> — 直接创建带人设的自定义学生并自动切换对话<br>• <code>/角色</code> | <code>/students</code> — 查看已添加学生；<code>/画图</code>|<code>/draw</code>、<code>/音乐</code>|<code>/music</code>、<code>/视频</code>|<code>/video</code>、<code>/翻译</code>|<code>/translate</code>、<code>/写作</code>|<code>/write</code>、<code>/防诈</code>|<code>/scam</code>、<code>/代码</code>|<code>/code</code>；<code>/状态</code>|<code>/status</code>；高危操作回复 <code>确认 #XXXX</code> | <code>confirm #XXXX</code> 放行。</span></div>
         <div class="g-img-box">
@@ -1274,13 +1411,13 @@
       </div>
       <div class="g-card">
         <div class="g-title">本地模型設定（目前暫僅支援 Ollama · 內建中國鏡像加速）</div>
-        <div class="g-step"><span class="g-num">1</span><span><b>一鍵偵測與鏡像安裝</b>：於 <b>更多 → 一般設定 → 連線</b> 點擊<b>「拉取」</b>，預設啟用中國大陸鏡像（安裝包走 <code>gh-proxy.org</code>，模型走魔搭 <b>ModelScope</b> 單檔 GGUF 加速源，支援 <code>qwen2.5:7b</code>、<code>qwen2.5:1.5b</code>、<code>qwen3:4b</code> 等，失敗自動回退官方源）。</span></div>
+        <div class="g-step"><span class="g-num">1</span><span><b>一鍵偵測與鏡像安裝</b>：於 <b>更多 → AI 對話 → 連線</b> 點擊<b>「拉取」</b>，預設啟用中國大陸鏡像（安裝包走 <code>gh-proxy.org</code>，模型走魔搭 <b>ModelScope</b> 單檔 GGUF 加速源，支援 <code>qwen2.5:7b</code>、<code>qwen2.5:1.5b</code>、<code>qwen3:4b</code> 等，失敗自動回退官方源）。</span></div>
         <div class="g-step"><span class="g-num">2</span><span><b>ModelScope 常用拉取指令</b>：<code>ollama pull modelscope.cn/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M</code>；官方備用：Win <code>irm https://ollama.com/install.ps1 | iex</code> / Mac <code>curl -fsSL https://ollama.com/install.sh | sh</code>。</span></div>
-        <div class="g-tip"><b>提示：</b>本地模型對話功能安卓版本暫時無法使用。Android 請於一般設定填寫雲端 OpenAI 相容 API。</div>
+        <div class="g-tip"><b>提示：</b>本地模型對話功能安卓版本暫時無法使用。Android 請於 AI 對話填寫雲端 OpenAI 相容 API。</div>
       </div>
       <div class="g-card">
         <div class="g-title">微信 × OpenClaw 自主代理（微信 ClawBot 插件教學）</div>
-        <div class="g-step"><span class="g-num">1</span><span>進入 <b>更多 → 微信 × OpenClaw 自主代理</b>，點選「生成官方微信登入二維碼」，或在「完整 OpenClaw 託管」執行內建指令 <code>npx -y @tencent-weixin/openclaw-weixin-cli@latest install</code>。</span></div>
+        <div class="g-step"><span class="g-num">1</span><span>進入 <b>更多 → 微信與 OpenClaw</b>，點選「生成官方微信登入二維碼」，或在「完整 OpenClaw 託管」執行內建指令 <code>npx -y @tencent-weixin/openclaw-weixin-cli@latest install</code>。</span></div>
         <div class="g-step"><span class="g-num">2</span><span><b>掃碼時機</b>：請<b>等待 MomoTalk 畫面或命令列展示出二維碼後</b>，再於手機微信「微信 ClawBot」點擊<b>「開始掃一掃」</b>掃描展示的二維碼，啟用微信 ClawBot 插件後即可使用 OpenClaw 化的 MomoTalk。</span></div>
         <div class="g-step"><span class="g-num">3</span><span><b>中英雙語 Agent 指令選單（預設由阿洛娜值班）</b>：<code>/菜单</code>|<code>/menu</code> 查看指令；<code>/学生：“學生名字”</code>|<code>/student:"Name"</code> 切換或自動新增學生；<code>/自定义学生：“學生名”+“人設描述”</code>|<code>/custom:"Name"+"Persona"</code> 建立帶人設的自訂學生並自動進入對話。</span></div>
         <div class="g-img-box">
@@ -1301,13 +1438,13 @@
       </div>
       <div class="g-card">
         <div class="g-title">Local Models (Ollama · China Mirror Acceleration Supported)</div>
-        <div class="g-step"><span class="g-num">1</span><span><b>One-Click Detect & Mirror Install</b>: Open <b>More → General → Connection</b> and click <b>Fetch</b>. China mirror acceleration (<code>gh-proxy.org</code> installer mirror + <b>ModelScope</b> GGUF pulls with automatic official fallback) is enabled by default for fast downloads in mainland China.</span></div>
+        <div class="g-step"><span class="g-num">1</span><span><b>One-Click Detect & Mirror Install</b>: Open <b>More → AI chat → Connection</b> and click <b>Fetch</b>. China mirror acceleration (<code>gh-proxy.org</code> installer mirror + <b>ModelScope</b> GGUF pulls with automatic official fallback) is enabled by default for fast downloads in mainland China.</span></div>
         <div class="g-step"><span class="g-num">2</span><span><b>Mirrored & Official Pull Commands</b>: Pulling <code>qwen2.5:7b</code> maps to ModelScope <code>ollama pull modelscope.cn/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M</code>; Official Windows <code>irm https://ollama.com/install.ps1 | iex</code>; macOS <code>curl -fsSL https://ollama.com/install.sh | sh</code>.</span></div>
         <div class="g-tip"><b>Note:</b> Local model chat is currently unavailable on Android. Android users can configure any cloud OpenAI-compatible API (DeepSeek, OpenAI, etc.).</div>
       </div>
       <div class="g-card">
         <div class="g-title">WeChat × OpenClaw Autonomous Agent (WeChat ClawBot Setup)</div>
-        <div class="g-step"><span class="g-num">1</span><span>Open <b>More → WeChat × OpenClaw Agent</b> and generate an official iLink login QR code, or run the built-in command <code>npx -y @tencent-weixin/openclaw-weixin-cli@latest install</code> under Managed OpenClaw.</span></div>
+        <div class="g-step"><span class="g-num">1</span><span>Open <b>More → WeChat &amp; OpenClaw</b> and generate an official iLink login QR code, or run the built-in command <code>npx -y @tencent-weixin/openclaw-weixin-cli@latest install</code> under Managed OpenClaw.</span></div>
         <div class="g-step"><span class="g-num">2</span><span><b>When to Scan</b>: Wait until the QR code is displayed on screen, then open <b>WeChat ClawBot</b> on your phone (see illustration below), tap <b>Scan</b> to scan the displayed QR code, and enable the WeChat ClawBot plugin to start using OpenClaw-powered MomoTalk.</span></div>
         <div class="g-step"><span class="g-num">3</span><span><b>Bilingual Agent Command Menu (Chat &amp; WeChat, defaults to Arona)</b>: <code>/menu</code> | <code>/菜单</code> shows all commands; <code>/student:"Name"</code> | <code>/学生：“名字”</code> switches or auto-adds a student; <code>/custom:"Name"+"Persona"</code> | <code>/自定义学生：“名”+“人设”</code> creates a custom student with persona &amp; switches chat; <code>/students</code>|<code>/角色</code>, <code>/draw</code>|<code>/画图</code>, <code>/music</code>|<code>/音乐</code>, <code>/video</code>|<code>/视频</code>, <code>/translate</code>|<code>/翻译</code>, <code>/write</code>|<code>/写作</code>, <code>/scam</code>|<code>/防诈</code>, <code>/code</code>|<code>/代码</code>, <code>/status</code>|<code>/状态</code>.</span></div>
         <div class="g-img-box">
@@ -1328,7 +1465,7 @@
       </div>
       <div class="g-card">
         <div class="g-title">ローカルモデル設定（Ollama · 中国ミラー高速化対応）</div>
-        <div class="g-step"><span class="g-num">1</span><span><b>ワンクリック検出・ミラー導入</b>：<b>その他 → 一般設定 → 接続</b> で「取得」を押すと、中国本土向けミラー（<code>gh-proxy.org</code> + <b>ModelScope</b> GGUF、失敗時は公式へ自動フォールバック）を使って高速導入できます。</span></div>
+        <div class="g-step"><span class="g-num">1</span><span><b>ワンクリック検出・ミラー導入</b>：<b>その他 → AI チャット → 接続</b> で「取得」を押すと、中国本土向けミラー（<code>gh-proxy.org</code> + <b>ModelScope</b> GGUF、失敗時は公式へ自動フォールバック）を使って高速導入できます。</span></div>
         <div class="g-step"><span class="g-num">2</span><span><b>ミラー／公式コマンド</b>：既定 <code>qwen2.5:7b</code> は <code>ollama pull modelscope.cn/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M</code> にマップ／公式 Win <code>irm https://ollama.com/install.ps1 | iex</code>／Mac <code>curl -fsSL https://ollama.com/install.sh | sh</code>。</span></div>
         <div class="g-tip"><b>ご注意：</b>ローカルモデル対話機能は Android 版では現在ご利用いただけません。Android ではクラウド OpenAI 互換 API をご利用ください。</div>
       </div>
@@ -1418,8 +1555,9 @@
       @media (min-width: 1080px) {
         #more-general.active, #more-students.active {
           display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 0 14px;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 0 12px;
+          padding: 12px;
           align-items: start;
           padding-bottom: 8px;
         }
@@ -1430,7 +1568,7 @@
         }
         #more-general.active > .about-card,
         #more-students.active > .about-card {
-          margin-bottom: 12px;
+          min-width: 0; margin: 0 0 12px;
         }
       }
       .mini:active,.send-btn:active{transform:scale(.97);}
@@ -1443,19 +1581,19 @@
       ::-webkit-scrollbar-thumb:hover{background:rgba(229,109,132,.5);}
       ::-webkit-scrollbar-track{background:transparent;}
       /* iOS 风格开关：严格限定到桌面设置分组，避免误伤上游 .box-edit-check 与 .switch-input */
-      #mmt-more-options input[type="checkbox"],
+      :is(#mmt-more-options, #more-playback-options) input[type="checkbox"],
       .mmt-ai-card input[type="checkbox"],
       .mmt-voice-card input[type="checkbox"]{appearance:none;-webkit-appearance:none;width:44px;height:26px;
         border-radius:13px;background:#e2d8de;border:1px solid #d0c3ca;position:relative;cursor:pointer;
         transition:background .2s;flex:none;margin:0;vertical-align:middle;}
-      #mmt-more-options input[type="checkbox"]::before,
+      :is(#mmt-more-options, #more-playback-options) input[type="checkbox"]::before,
       .mmt-ai-card input[type="checkbox"]::before,
       .mmt-voice-card input[type="checkbox"]::before{content:'';position:absolute;left:2px;top:2px;width:20px;height:20px;
         border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .2s;}
-      #mmt-more-options input[type="checkbox"]:checked,
+      :is(#mmt-more-options, #more-playback-options) input[type="checkbox"]:checked,
       .mmt-ai-card input[type="checkbox"]:checked,
       .mmt-voice-card input[type="checkbox"]:checked{background:#e56d84;}
-      #mmt-more-options input[type="checkbox"]:checked::before,
+      :is(#mmt-more-options, #more-playback-options) input[type="checkbox"]:checked::before,
       .mmt-ai-card input[type="checkbox"]:checked::before,
       .mmt-voice-card input[type="checkbox"]:checked::before{transform:translateX(18px);}
       #more-main .more-list-item, #more-about .about-card .more-list-item{display:flex;align-items:center;gap:10px;}

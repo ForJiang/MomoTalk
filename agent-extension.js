@@ -314,10 +314,6 @@
         background:#fff5f7;color:#d65571;font-size:13px;font-weight:700;cursor:pointer;flex:none;
         display:inline-flex;align-items:center;justify-content:center;gap:4px;transition:transform .12s,background .15s;}
       #mmt-agent-pill:active{transform:scale(.94);}
-      #mmt-quickchat-btn{height:30px;padding:0 10px;border-radius:999px;border:1px solid rgba(255,255,255,.45);
-        background:rgba(255,255,255,.22);color:#fff;font-size:12px;font-weight:600;cursor:pointer;
-        display:inline-flex;align-items:center;gap:4px;white-space:nowrap;-webkit-app-region:no-drag;}
-      #mmt-quickchat-btn:hover{background:rgba(255,255,255,.32);}
       .more-tile[data-action="agent_tools"] .more-tile-icon{background:#fdf0f6;}
       .more-tile[data-action="agent_tools"] .more-tile-icon svg{fill:#e56d84;}
       .mmt-agent-overlay{position:fixed;inset:0;background:rgba(26,20,28,.58);z-index:10050;
@@ -1751,29 +1747,19 @@
       tiles.appendChild(tile);
     }
 
-    // B. Top Header Quick Chat button (`⚡立即聊天`)
-    const listHeader = document.querySelector('#list-page .header');
-    if (listHeader && !document.getElementById('mmt-quickchat-btn')) {
-      const qcBtn = document.createElement('button');
-      qcBtn.type = 'button';
-      qcBtn.id = 'mmt-quickchat-btn';
-      qcBtn.textContent = '⚡ 立即聊天';
-      qcBtn.style.position = 'absolute';
-      qcBtn.style.right = '12px';
-      qcBtn.onclick = () => openQuickChat();
-      listHeader.style.position = listHeader.style.position || 'relative';
-      listHeader.appendChild(qcBtn);
-    }
-
-    // C. "More" Page Settings Row (`AI 工具与端侧模型`)
-    const moreMain = document.querySelector('#more-main .more-list:last-of-type') || document.querySelector('#more-main .more-list');
+    // B. "More" Page Settings Row (`AI 工具与端侧模型`)
+    const moreMain = document.getElementById('more-tools-list') || document.querySelector('#more-main .more-list:last-of-type') || document.querySelector('#more-main .more-list');
     if (moreMain && !document.getElementById('mmt-more-agent-entry')) {
-      const row = document.createElement('div');
+      const row = document.createElement('button');
+      row.type = 'button';
       row.id = 'mmt-more-agent-entry';
       row.className = 'more-list-item';
-      row.innerHTML = `<span>AI 工具箱与端侧本地模型</span><span class="more-arrow">›</span>`;
+      const labels = {"zh-CN": "AI 工具箱与本地模型", "zh-TW": "AI 工具箱與本機模型", "en": "AI tools & local models", "ja": "AI ツールとローカルモデル"};
+      row.innerHTML = `<span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/></svg></span>
+        <span>${labels[window.__MMT_LOCALE] || labels['zh-CN']}</span><span class="more-arrow" aria-hidden="true">›</span>`;
       row.onclick = () => openToolbox();
       moreMain.appendChild(row);
+      window.filterMoreSettings?.();
     }
   }
 

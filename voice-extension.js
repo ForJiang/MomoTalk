@@ -979,7 +979,8 @@
       @keyframes mmtFade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
       #more-students .mmt-voice-card{padding:16px 16px 14px;}
       #more-students .about-section-title{margin-bottom:4px;}
-      #more-students .vrow{display:grid;grid-template-columns:70px 1fr;gap:12px;align-items:center;
+      #more-students{--voice-label:clamp(76px,21cqi,116px);}
+      #more-students .vrow{display:grid;grid-template-columns:var(--voice-label) minmax(0,1fr);gap:10px;align-items:center;
         margin:12px 0;color:#5a5060;font-size:12.5px;}
       #more-students .vrow.vfull{grid-template-columns:1fr;display:flex;align-items:center;gap:8px;cursor:pointer;}
       #more-students .vval{justify-self:end;font-size:11px;color:#8d8394;font-variant-numeric:tabular-nums;}
@@ -1002,12 +1003,12 @@
       #more-students .dot.off{background:#d9534f;}
       #more-students .hint{color:#a99fae;font-size:11px;line-height:1.6;margin-top:12px;
         padding-top:10px;border-top:1px dashed #f0e4e8;}
-      #more-students .vmap-row{display:flex;gap:8px;align-items:center;margin:7px 0;}
-      #more-students .vmap-name{flex:none;width:96px;overflow:hidden;text-overflow:ellipsis;
+      #more-students .vmap-row{display:flex;gap:10px;align-items:center;margin:7px 0;}
+      #more-students .vmap-name{flex:none;width:var(--voice-label);overflow:hidden;text-overflow:ellipsis;
         white-space:nowrap;font-size:12px;color:#2b2230;}
       #more-students .vmap-row select{flex:1;}
       #more-students .vmap-empty{font-size:11.5px;color:#a99fae;line-height:1.6;}
-      #more-students .gs-row{display:grid;grid-template-columns:96px 1fr 1fr;gap:6px;
+      #more-students .gs-row{display:grid;grid-template-columns:var(--voice-label) minmax(0,1fr) minmax(0,1fr);gap:10px;
         align-items:center;margin:7px 0;}
       #more-students .gs-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
         font-size:12px;color:#2b2230;}
@@ -1015,8 +1016,9 @@
       .mmt-voice-toast{position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:10000;
         color:#fff;font-size:12px;padding:8px 14px;border-radius:10px;max-width:80%;
         box-shadow:0 6px 18px rgba(0,0,0,.25);overflow-wrap:anywhere;}
-      @media (min-width:768px){
-        #more-students .vrow{grid-template-columns:118px 1fr;}
+      @container (max-width: 480px) {
+        #more-students .gs-row{grid-template-columns:var(--voice-label) minmax(0,1fr);}
+        #more-students .gs-row input{grid-column:2;}
       }
     `;
     document.head.appendChild(css);
@@ -1030,7 +1032,7 @@
       box.innerHTML = `
         <div class="about-card mmt-voice-card" id="mmtv-main-card">
           <div class="about-section-title">${v('heading', '语音朗读')}</div>
-          <div class="vrow vfull">
+          <div class="vrow vfull mmt-switch-row">
             <input type="checkbox" id="mmtv-auto"> ${v('auto', '自动朗读新消息（仅学生）')}</div>
           <div class="vrow"><span>${v('engine', '引擎')}</span><select id="mmtv-engine">
             <option value="system">${v('sysTts', '系统 TTS')}</option>
@@ -1089,7 +1091,7 @@
             <input type="number" id="mmtv-rvc-key" min="-24" max="24" step="1"></div>
           <div class="vrow"><span>${v('rvcIndex', '特征比例')}</span>
             <input type="number" id="mmtv-rvc-index" min="0" max="1" step="0.05"></div>
-          <div class="vrow vfull"><input type="checkbox" id="mmtv-rvc-on"> ${v('rvcOn', '启用 RVC 变声后处理')}</div>
+          <div class="vrow vfull mmt-switch-row"><input type="checkbox" id="mmtv-rvc-on"> ${v('rvcOn', '启用 RVC 变声后处理')}</div>
           <div class="hint">${v('rvcHint', '支持 rvc-sound-clone 桥或官方 RVC WebUI api.py（端口 7865）。未配置 GPT-SoVITS 时自动用系统 TTS 作底座。')}</div>
         </div>`;
       const frag = document.createDocumentFragment();

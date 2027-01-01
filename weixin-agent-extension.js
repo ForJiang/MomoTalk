@@ -1361,14 +1361,18 @@
   }
 
   function mountMoreEntry() {
-    const moreMain = document.querySelector('#more-main .more-list:last-of-type') || document.querySelector('#more-main .more-list');
+    const moreMain = document.getElementById('more-tools-list') || document.querySelector('#more-main .more-list:last-of-type') || document.querySelector('#more-main .more-list');
     if (moreMain && !document.getElementById('mmt-more-weixin-entry')) {
-      const row = document.createElement('div');
+      const row = document.createElement('button');
+      row.type = 'button';
       row.id = 'mmt-more-weixin-entry';
       row.className = 'more-list-item';
-      row.innerHTML = '<span>微信 × OpenClaw 自主代理</span><span class="more-arrow">›</span>';
+      const labels = {"zh-CN": "微信与 OpenClaw", "zh-TW": "微信與 OpenClaw", "en": "WeChat & OpenClaw", "ja": "WeChat と OpenClaw"};
+      row.innerHTML = `<span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h20v14H9l-6 5v-5H2zm4 6v2h2V9zm5 0v2h2V9zm5 0v2h2V9z"/></svg></span>
+        <span>${labels[window.__MMT_LOCALE] || labels['zh-CN']}</span><span class="more-arrow" aria-hidden="true">›</span>`;
       row.onclick = () => openWeixinModal();
       moreMain.appendChild(row);
+      window.filterMoreSettings?.();
     }
   }
 

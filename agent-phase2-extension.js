@@ -649,7 +649,7 @@
       if (!check.analyze) return;
 
       if (!window.mmtAi || typeof window.mmtAi.describeImage !== 'function') {
-        toast('视觉模块未就绪，请检查通用设置里的视觉模型配置', false);
+        toast('视觉模块未就绪，请检查 AI 对话里的视觉模型配置', false);
         return;
       }
 
