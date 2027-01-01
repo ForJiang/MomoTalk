@@ -1045,13 +1045,17 @@
       if (!res || res.error || res.status < 200 || res.status >= 400) {
         return { ok: false, error: (res && res.error) || `HTTP ${(res && res.status) || 0}` };
       }
-      const snippet = String(res.text || '')
-        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 1500);
+      let snippet = '';
+      try {
+        const doc = new DOMParser().parseFromString(String(res.text || ''), 'text/html');
+        doc.querySelectorAll('script,style,noscript,template,iframe,object,embed').forEach((node) => node.remove());
+        snippet = (doc.body ? doc.body.textContent : '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 1500);
+      } catch {
+        snippet = '';
+      }
       return { ok: true, url: rawUrl, status: res.status, snippet };
     },
     mcpRequest: async (opts = {}) => {
