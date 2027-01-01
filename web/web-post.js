@@ -55,7 +55,7 @@
     ];
     for (const id of removeIds) {
       const el = document.getElementById(id);
-      if (el && el.style.display !== 'none') {
+      if (el && !el.classList.contains('settings-tool') && el.style.display !== 'none') {
         if (typeof el._close === 'function') {
           el._close();
         } else {

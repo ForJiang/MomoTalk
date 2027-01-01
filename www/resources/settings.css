@@ -1,0 +1,76 @@
+/* Shared spacing and controls for the More hierarchy. */
+#more-page { --inset: 16px; --radius: 14px; }
+#more-page .more-body { scrollbar-gutter: auto; }
+#more-page .more-header { height: 60px; min-height: 60px; }
+#more-page #more-header-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#more-page #more-main { padding: 14px var(--inset); }
+#more-page .more-panel :is(.more-list,.about-card,.picker-list,.g-card,.mmt-donate-folder,.mmt-model-card,.mmt-card-inline,.mmt-tool-tile) {
+  border-radius: var(--radius); box-shadow: none;
+}
+#more-page .more-panel > :is(.about-card,.more-list,#mmt-tutorial-guide,.mmt-donate-list) { margin: 12px var(--inset); }
+#more-page #more-picker .picker-wrap { margin-inline: var(--inset); }
+#more-page .more-panel .mmt-agent-body { padding: 12px var(--inset); }
+#more-page .more-panel .more-list-item { min-height: 56px; font-size: 15px; gap: 12px; padding: 11px 16px; }
+#more-page .more-panel .mmt-ico-box { flex: none; width: 32px; height: 32px; border-radius: 9px; }
+#more-page #more-interaction-list .mmt-ico-box { color: #b44762; background: #fbe9ee; }
+html.mmt-dark #more-page #more-interaction-list .mmt-ico-box { color: #ffa5b9; background: #412d36; }
+#more-page .more-panel :is(.mini,.backup-dir-btn,.mmt-cafe-btn,.mmt-btn,.mmt-input,.mmt-select,
+  input[type=text],input[type=password],input[type=number],select,textarea) {
+  min-height: 40px; max-width: 100%; min-width: 0; border-radius: 10px; box-sizing: border-box;
+  font-family: inherit; font-size: 14px; line-height: 1.4;
+}
+#more-page .more-panel :is(.mmt-btn,.mini) { white-space: normal; overflow-wrap: anywhere; }
+#more-page .about-card :is(.setting-label,.mmt-switch-row,.arow,.vrow), #more-page .mmt-field > label { font-size: 15px; line-height: 1.5; }
+#more-page .about-card .mmt-switch-row { min-height: 36px; }
+#more-page .more-panel .about-section-title { font-size: 14px; font-weight: 600; color: var(--section-title); }
+#more-page .more-panel :is(.hint,.setting-hint,.more-caption small) { font-size: 12px; line-height: 1.5; }
+#more-page :is(#more-general,#more-students).active { display: block; padding: 0; }
+#more-page :is(#more-general,#more-students) .settings-toggle { padding-block: 10px; }
+#more-page .settings-toggle .mmt-switch-row { margin: 0 !important; }
+#more-page .settings-index { margin: 0; }
+#more-page .settings-index .more-list-item { color: inherit; }
+#more-page .settings-index .more-list-item:not(:has(~ button:not([hidden]))) { border-bottom: none; }
+#more-page .settings-detail:not(.settings-current),
+#more-page .settings-inside > :not(.settings-current),
+#more-page .settings-index > [hidden],
+#more-page .settings-detail > .about-section-title:first-child,
+#more-page .settings-tool .mmt-agent-head,
+#more-page #settings-avatar .mmt-myav-title { display: none !important; }
+#more-page .settings-tool .mmt-agent-win {
+  width: 100%; max-height: none; background: transparent; box-shadow: none; border: none; overflow: visible;
+}
+#more-page #settings-avatar > div {
+  margin: 12px var(--inset); max-width: none !important; width: auto !important;
+  background: var(--section-bg) !important; box-shadow: none !important;
+}
+#more-page #settings-avatar .mmt-myav-none { color: var(--section-muted) !important; }
+#more-page #more-deploy .dg-body > .settings-index { margin-block: 16px; }
+#more-page #more-deploy .settings-detail > .dg-h:first-child { margin-top: 0; }
+#more-page #more-toolbox .mmt-agent-grid { gap: 0; border-radius: var(--radius); overflow: hidden; grid-template-columns: 1fr; }
+#more-page #more-toolbox .mmt-tool-tile {
+  position: relative; padding: 13px 40px 13px 16px; border: 0; border-radius: 0;
+  border-bottom: 1px solid var(--section-border); transform: none;
+}
+#more-page #more-toolbox .mmt-tool-tile:hover { background: color-mix(in srgb,var(--section-bg),#ef819a 9%); }
+#more-page #more-toolbox .mmt-tool-tile::after { content: '›'; position: absolute; top: 50%; right: 18px; transform: translateY(-50%); font-size: 21px; color: var(--section-muted); }
+#more-page #more-toolbox .tt-name { font-size: 15px; }
+#more-page #more-toolbox .tt-badge { display: none; }
+@container (min-width: 680px) {
+  #more-main .more-groups section:first-child { grid-column: 1 / -1; }
+  #more-chat-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #more-page #more-chat-list button:first-child { border-bottom: none; }
+}
+@container (max-width: 420px) {
+  #more-page .more-panel .vrow { flex-wrap: wrap; }
+  #more-page .more-panel .vrow > * { min-width: 0; max-width: 100%; }
+}
+#more-page #more-students .vval { white-space: nowrap; flex: none; font-size: 12px; }
+#more-page #more-general .settings-detail.card-2col .about-section-title,
+#more-page .settings-detail > :is(.g-title,.dg-h):first-child,
+#more-page #general-data-title { display: none; }
+#more-page #mmta-prompt { min-height: 132px; }
+#more-page #mmta-status:empty { display: none; }
+#more-page #more-general .settings-detail > .arow:first-of-type { margin-top: 0; }
+html.mmt-dark #more-page #settings-avatar :is(.mmt-myav-clear,.mmt-myav-pick) {
+  background: #33242b !important; color: #ffadbb !important; border-color: #58333e !important;
+}

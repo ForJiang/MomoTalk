@@ -470,7 +470,7 @@
     };
     ov.querySelector('.mmt-agent-close').onclick = () => ov._close();
     ov.addEventListener('click', (e) => { if (e.target === ov) ov._close(); });
-    document.body.appendChild(ov);
+    if (!window.mmtSettings?.mountTool(ov, title)) document.body.appendChild(ov);
     return ov;
   }
 
@@ -1390,7 +1390,7 @@
       ...(tools?.PHASE4_TOOLS || []),
       { id: 'quick_chat', name: '立即聊天', badge: '快捷抽屉', description: '随时打开任意学生或临时对话，免跳转立即提问。' },
       { id: 'model_hub', name: '端侧模型与路由', badge: 'ModelScope / GGUF', description: '下载/导入本地 GGUF 模型、一键卸载防 OOM、配置 3 级算力路由。' },
-    ];
+    ].filter(t => !page || !['weixin_openclaw', 'model_hub'].includes(t.id));
     const roadmap = tools?.ROADMAP_TOOLS || [];
 
     body.innerHTML = `
@@ -1766,7 +1766,7 @@
       row.type = 'button';
       row.id = 'mmt-more-agent-entry';
       row.className = 'more-list-item';
-      const labels = {"zh-CN": "AI 工具箱与本地模型", "zh-TW": "AI 工具箱與本機模型", "en": "AI tools & local models", "ja": "AI ツールとローカルモデル"};
+      const labels = {"zh-CN": "AI 工具箱", "zh-TW": "AI 工具箱", "en": "AI tools", "ja": "AI ツール"};
       row.innerHTML = `<span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/></svg></span>
         <span>${labels[window.__MMT_LOCALE] || labels['zh-CN']}</span><span class="more-arrow" aria-hidden="true">›</span>`;
       row.onclick = () => {

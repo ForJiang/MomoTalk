@@ -483,8 +483,9 @@
       noneEl.style.display = '';
       clearEl.style.display = 'none';
     }
-    document.body.appendChild(ov);
-    const close = () => ov.remove();
+    const embedded = window.mmtSettings?.mountTool(ov, L.title);
+    if (!embedded) document.body.appendChild(ov);
+    const close = () => embedded ? window.mmtSettings.back() : ov.remove();
     ov.querySelector('.mmt-myav-done').onclick = close;
     ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
     ov.querySelector('.mmt-myav-pick').onclick = () => {

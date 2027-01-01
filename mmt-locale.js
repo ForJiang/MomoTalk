@@ -11,9 +11,14 @@
 (() => {
   const LOCALES = {
     'zh-CN': {
-      chatGroup: '学生与聊天',
-      toolsGroup: 'AI 与扩展',
-      preferencesGroup: '偏好与数据',
+      chatGroup: '学生管理',
+      toolsGroup: '扩展功能',
+      preferencesGroup: '通用设置',
+      interactionGroup: '聊天与互动',
+      modelsTitle: '本地模型',
+      modelsTitleHint: '模型管理与算力路由',
+      generalDataTitleHint: '清除本地记录与设置',
+      generalDataTitleSearch: '清空 删除 重置',
       helpGroup: '帮助与支持',
       searchSettings: '搜索设置',
       emptySettings: '没有找到相关设置',
@@ -33,8 +38,8 @@
       appearanceHint: '主题、界面语言与我的头像',
       appearanceTitleSearch: '深色 浅色 暗色 夜间 黑暗',
       dataTitle: '数据与备份',
-      dataHint: '导入、导出、自动备份与清理',
-      dataTitleSearch: '清空 删除 本地数据 备份目录',
+      dataHint: '导入、导出与自动备份',
+      dataTitleSearch: '备份目录',
       generalDataTitle: '清理数据',
       clearLocalData: '清除聊天、学生与播放设置',
       clearLocalDataHint: '此操作无法撤销，请先备份。',
@@ -42,9 +47,14 @@
       clearLocalDataConfirm: '将删除聊天记录、已添加的学生、自定义学生与播放设置。此操作无法撤销，确定继续吗？',
       studentsTitle: '语音设置', studentsPlaceholder: '语音设置', emptyHint: '点击下方的“更多”从学生库中选择', thinkingLabel: '思考过程' },
     'zh-TW': {
-      chatGroup: '學生與聊天',
-      toolsGroup: 'AI 與擴充功能',
-      preferencesGroup: '偏好與資料',
+      chatGroup: '學生管理',
+      toolsGroup: '擴充功能',
+      preferencesGroup: '一般設定',
+      interactionGroup: '聊天與互動',
+      modelsTitle: '本機模型',
+      modelsTitleHint: '模型管理與算力路由',
+      generalDataTitleHint: '清除本機紀錄與設定',
+      generalDataTitleSearch: '清空 刪除 重設',
       helpGroup: '說明與支援',
       searchSettings: '搜尋設定',
       emptySettings: '找不到相關設定',
@@ -64,8 +74,8 @@
       appearanceHint: '主題、介面語言與我的頭像',
       appearanceTitleSearch: '深色 淺色 夜間',
       dataTitle: '資料與備份',
-      dataHint: '匯入、匯出、自動備份與清理',
-      dataTitleSearch: '清空 刪除 本機資料 備份目錄',
+      dataHint: '匯入、匯出與自動備份',
+      dataTitleSearch: '備份目錄',
       generalDataTitle: '清理資料',
       clearLocalData: '清除聊天、學生與播放設定',
       clearLocalDataHint: '此操作無法復原，請先備份。',
@@ -175,9 +185,14 @@
       thinkingLabel: '思考過程',
     },
     en: {
-      chatGroup: 'Students & chat',
-      toolsGroup: 'AI & extensions',
-      preferencesGroup: 'Preferences & data',
+      chatGroup: 'Students',
+      toolsGroup: 'Extensions',
+      preferencesGroup: 'General',
+      interactionGroup: 'Chat & interactions',
+      modelsTitle: 'Local models',
+      modelsTitleHint: 'Models and compute routing',
+      generalDataTitleHint: 'Remove local data and settings',
+      generalDataTitleSearch: 'reset delete clear storage',
       helpGroup: 'Help & support',
       searchSettings: 'Search settings',
       emptySettings: 'No matching settings',
@@ -197,8 +212,8 @@
       appearanceHint: 'Theme, language and avatar',
       appearanceTitleSearch: 'dark light',
       dataTitle: 'Data & backup',
-      dataHint: 'Import, export, auto-backup and reset',
-      dataTitleSearch: 'delete clear local storage folder',
+      dataHint: 'Import, export and auto-backup',
+      dataTitleSearch: 'folder',
       generalDataTitle: 'Clear data',
       clearLocalData: 'Clear chats, students and playback settings',
       clearLocalDataHint: 'Back up first. This cannot be undone.',
@@ -310,9 +325,14 @@
       thinkingLabel: 'Thinking Process',
     },
     ja: {
-      chatGroup: '生徒とチャット',
-      toolsGroup: 'AI と拡張機能',
-      preferencesGroup: '環境設定とデータ',
+      chatGroup: '生徒管理',
+      toolsGroup: '拡張機能',
+      preferencesGroup: '一般設定',
+      interactionGroup: 'チャットと交流',
+      modelsTitle: 'ローカルモデル',
+      modelsTitleHint: 'モデル管理とルーティング',
+      generalDataTitleHint: '端末の履歴と設定を削除',
+      generalDataTitleSearch: '消去 リセット',
       helpGroup: 'ヘルプとサポート',
       searchSettings: '設定を検索',
       emptySettings: '該当する設定がありません',
@@ -332,8 +352,8 @@
       appearanceHint: 'テーマ・表示言語・アイコン',
       appearanceTitleSearch: 'ライト ダーク',
       dataTitle: 'データとバックアップ',
-      dataHint: 'インポート・エクスポート・自動保存・削除',
-      dataTitleSearch: '消去 保存先',
+      dataHint: 'インポート・エクスポート・自動保存',
+      dataTitleSearch: '保存先',
       generalDataTitle: 'データの消去',
       clearLocalData: 'チャット・生徒・再生設定を消去',
       clearLocalDataHint: '元に戻せません。先にバックアップしてください。',
@@ -1564,25 +1584,6 @@
       .more-list-item:active{background:rgba(240,138,156,.13);}
       .about-card{transition:box-shadow .2s ease;}
       .about-card:hover{box-shadow:0 4px 16px rgba(90,40,60,.08);}
-      @media (min-width: 1080px) {
-        #more-general.active, #more-students.active {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 0 12px;
-          padding: 12px;
-          align-items: start;
-          padding-bottom: 8px;
-        }
-        #more-general.active > .about-card:first-child,
-        #more-students.active > .about-card:first-child,
-        #more-general.active > .about-card.card-2col {
-          grid-column: 1 / -1;
-        }
-        #more-general.active > .about-card,
-        #more-students.active > .about-card {
-          min-width: 0; margin: 0 0 12px;
-        }
-      }
       .mini:active,.send-btn:active{transform:scale(.97);}
       .mini,.send-btn{transition:transform .12s ease,filter .15s ease;}
       .more-back-btn,#more-back-btn{border-radius:50%;transition:background .15s ease;}

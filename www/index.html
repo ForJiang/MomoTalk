@@ -20,6 +20,7 @@
   #chat-page:not(.slide-in){transform:translateX(100%);}
 </style>
 <link rel="stylesheet" href="./resources/momotalk.css">
+<link rel="stylesheet" href="./resources/settings.css">
 </head>
 <body>
 
@@ -143,7 +144,7 @@
 
     <div id="more-page">
         <div class="more-header">
-            <button type="button" class="more-back-btn" id="more-back-btn" aria-label="返回" onclick="backToMoreMain()">
+            <button type="button" class="more-back-btn" id="more-back-btn" aria-label="返回" onclick="goBackMore()">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>
                 </svg>
@@ -155,23 +156,23 @@
                 <input type="search" id="more-search" placeholder="搜索设置" aria-label="搜索设置" autocomplete="off" oninput="filterMoreSettings()">
                 <div class="more-groups">
                     <section>
-                        <h2 data-more-text="chatGroup">学生与聊天</h2>
+                        <h2 data-more-text="chatGroup">学生管理</h2>
                         <div class="more-list" id="more-chat-list">
+                        </div>
+                    </section>
+                    <section>
+                        <h2 data-more-text="interactionGroup">聊天与互动</h2>
+                        <div class="more-list" id="more-interaction-list">
+                        <button type="button" class="more-list-item" onclick="openMoreSection('general')">
+                            <span class="more-caption"><span id="general-entry" data-more-text="generalTitle">AI 对话</span><small data-more-text="generalHint">连接、模型、角色人设与视觉识别</small></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
                         <button type="button" class="more-list-item" onclick="openMoreSection('playback')">
                             <span class="more-caption"><span id="playback-entry" data-more-text="playbackTitle">消息播放</span><small data-more-text="playbackHint">打字速度、动画预览与演示模式</small></span>
                             <span class="more-arrow" aria-hidden="true">›</span>
                         </button>
                         <button type="button" class="more-list-item" onclick="openMoreSection('students')">
                             <span class="more-caption"><span id="students-entry" data-more-text="studentsTitle">语音设置</span><small data-more-text="studentsHint">朗读、音色分配与语音引擎</small></span>
-                            <span class="more-arrow" aria-hidden="true">›</span>
-                        </button>
-                        </div>
-                    </section>
-                    <section>
-                        <h2 data-more-text="toolsGroup">AI 与扩展</h2>
-                        <div class="more-list" id="more-tools-list">
-                        <button type="button" class="more-list-item" onclick="openMoreSection('general')">
-                            <span class="more-caption"><span id="general-entry" data-more-text="generalTitle">AI 对话</span><small data-more-text="generalHint">连接、模型、角色人设与视觉识别</small></span>
                             <span class="more-arrow" aria-hidden="true">›</span>
                         </button>
                         <button type="button" class="more-list-item" onclick="openMoreSection('cafe')" id="more-cafe-entry" hidden>
@@ -181,14 +182,29 @@
                         </div>
                     </section>
                     <section>
-                        <h2 data-more-text="preferencesGroup">偏好与数据</h2>
+                        <h2 data-more-text="toolsGroup">扩展功能</h2>
+                        <div class="more-list" id="more-tools-list">
+                        <button type="button" class="more-list-item" onclick="openMoreSubpage('models', T('modelsTitle', null, '本地模型'), () => window.mmtAgentUI.openModelHub())">
+                            <span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 8h8v8H8zM9 1v3m6-3v3M9 20v3m6-3v3M1 9h3m-3 6h3m16-6h3m-3 6h3" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round"/></svg></span>
+                            <span class="more-caption"><span data-more-text="modelsTitle">本地模型</span><small data-more-text="modelsTitleHint">模型管理与算力路由</small></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        </div>
+                    </section>
+                    <section>
+                        <h2 data-more-text="preferencesGroup">通用设置</h2>
                         <div class="more-list" id="more-preferences-list">
                         <button type="button" class="more-list-item" onclick="openMoreSection('appearance')">
                             <span class="more-caption"><span id="appearance-entry" data-more-text="appearanceTitle">外观与语言</span><small data-more-text="appearanceHint">主题、界面语言与我的头像</small></span>
                             <span class="more-arrow" aria-hidden="true">›</span>
                         </button>
                         <button type="button" class="more-list-item" onclick="openMoreSection('data')">
-                            <span class="more-caption"><span id="data-entry" data-more-text="dataTitle">数据与备份</span><small data-more-text="dataHint">导入、导出、自动备份与清理</small></span>
+                            <span class="more-caption"><span id="data-entry" data-more-text="dataTitle">数据与备份</span><small data-more-text="dataHint">导入、导出、自动备份</small></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="more-list-item" onclick="openMoreSection('storage', T('generalDataTitle', null, '清理数据'))">
+                            <span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round"/></svg></span>
+                            <span class="more-caption"><span data-more-text="generalDataTitle">清理数据</span><small data-more-text="generalDataTitleHint">清除本地记录与设置</small></span>
                             <span class="more-arrow" aria-hidden="true">›</span>
                         </button>
                         </div>
@@ -310,6 +326,9 @@
                         </div>
                     </div>
                 </div>
+            </div>
+            <div id="more-models" class="more-panel"></div>
+            <div id="more-storage" class="more-panel">
                 <div class="about-card" id="more-cleanup">
                     <div class="about-section-title" id="general-data-title"></div>
                     <div class="setting-hint" id="clear-local-data-hint"></div>
@@ -372,6 +391,7 @@
 
 </div>
 
+<script defer src="./resources/settings.js"></script>
 <script defer src="./resources/chat_screenshot.js"></script>
 <script>
 const DATAS_URL = './resources/running_datas.json';
@@ -1427,11 +1447,13 @@ function openMoreSubpage(name, title, render) {
         page.textContent = '';
     };
     render(page);
+    window.mmtSettings?.prepare(name, page);
 }
 
 function openMoreSection(name, title) {
     const sec = document.getElementById('more-' + name);
     if (!sec || !sec.classList.contains('more-panel')) return;
+    window.mmtSettings?.reset();
     releaseMorePage?.();
     const body = document.querySelector('.more-body');
     const home = document.getElementById('more-main');
@@ -1464,11 +1486,18 @@ function openMoreSection(name, title) {
     else if (name === 'playback') { updateGeneralUI(); updateSettingsUI(); }
     else if (name === 'data') { updateSettingsUI(); refreshAutoBackupDirUI(); }
     else if (name === 'cafe') window.mmtCafeHost?.refreshPackStatus();
+    else if (name === 'storage') updateSettingsUI();
     else if (name === 'tutorial') loadVideos();
     else if (name === 'students') { updateSettingsUI(); renderCustomStudentsUI(); }
+    window.mmtSettings?.prepare(name, sec);
+}
+
+function goBackMore() {
+    if (!window.mmtSettings?.back()) backToMoreMain();
 }
 
 function backToMoreMain() {
+    window.mmtSettings?.reset();
     releaseMorePage?.();
     document.querySelectorAll('.more-panel').forEach(el => el.classList.remove('active'));
     document.getElementById('more-main').classList.add('active');
@@ -4534,7 +4563,7 @@ function initSwipeGestures() {
     bindSwipeBack(morePage, () => {
         if (modalOverlay.classList.contains('active')) return;
         const backBtn = document.getElementById('more-back-btn');
-        if (backBtn && backBtn.classList.contains('show')) backToMoreMain();
+        if (backBtn && backBtn.classList.contains('show')) goBackMore();
         else switchToList();
     });
 }
@@ -4916,7 +4945,7 @@ document.addEventListener('keydown', e => {
         else if (playback) stopPlayback(false);
         else if (currentStudentId) closeChat();
         else if (document.getElementById('more-page').classList.contains('active')) {
-            if (document.getElementById('more-back-btn').classList.contains('show')) backToMoreMain();
+            if (document.getElementById('more-back-btn').classList.contains('show')) goBackMore();
             else switchToList();
         }
     }

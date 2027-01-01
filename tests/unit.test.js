@@ -3767,7 +3767,7 @@ test('More keeps search and scroll position across panel changes and separates s
   windowObj.updateGeneralUI = windowObj.updateSettingsUI = windowObj.refreshAutoBackupDirUI = () => {};
   vm.runInContext(html.slice(html.indexOf('function filterMoreSettings()'), html.indexOf('function expandStudents(')), ctx);
   for (const locale of ['zh-CN', 'zh-TW', 'en', 'ja']) {
-    for (const key of ['generalTitle', 'appearanceTitle', 'playbackTitle', 'cafeTitle', 'dataTitle', 'searchSettings']) {
+    for (const key of ['generalTitle', 'appearanceTitle', 'playbackTitle', 'cafeTitle', 'dataTitle', 'searchSettings', 'modelsTitle', 'interactionGroup', 'generalDataTitleHint']) {
       assert.ok(labels[locale][key], locale + ' ' + key);
     }
   }
@@ -3789,7 +3789,7 @@ test('More keeps search and scroll position across panel changes and separates s
   assert.equal(container.scrollTop, 0);
   assert.ok(get('more-data').classList.contains('active'));
   assert.equal(get('auto-backup-switch').closest('.more-panel').id, 'more-data');
-  assert.equal(get('btn-clear-local-data').closest('.more-panel').id, 'more-data');
+  assert.equal(get('btn-clear-local-data').closest('.more-panel').id, 'more-storage');
   assert.equal(get('anim-time-input').closest('.more-panel').id, 'more-playback');
   windowObj.openMoreSection('missing');
   assert.ok(get('more-data').classList.contains('active'));
@@ -3854,4 +3854,38 @@ test('More mounts extension actions once, without a quick chat button in the lis
   const agent = fs.readFileSync(path.join(ROOT, 'agent-extension.js'), 'utf8');
   assert.doesNotMatch(agent, /mmt-quickchat-btn/);
   assert.match(agent, /toolId === 'quick_chat'/);
+});
+
+test('Settings tools restore the calling page and release event handlers on nested back and reset', () => {
+  const { doc, ctx, windowObj } = createDomSandbox();
+  doc.body.innerHTML = `<div id="more-page" class="active">
+    <button id="more-back-btn"></button><div id="more-header-title">Tools</div>
+    <div class="more-body"><div id="more-toolbox" class="more-panel active"></div></div>
+  </div>`;
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'www/resources/settings.js'), 'utf8'), ctx);
+  const settings = windowObj.mmtSettings;
+  const body = doc.querySelector('.more-body');
+  const title = doc.getElementById('more-header-title');
+  const released = [];
+  function open(name) {
+    const tool = doc.createElement('div');
+    tool._close = () => { released.push(name); tool.remove(); };
+    assert.equal(settings.mountTool(tool, name), true);
+    assert.equal(title.textContent, name);
+    assert.equal(body.scrollTop, 0);
+    return tool;
+  }
+  body.scrollTop = 230;
+  const first = open('First');
+  body.scrollTop = 52;
+  open('Second');
+  assert.equal(settings.back(), true);
+  assert.equal(body.scrollTop, 52);
+  assert.ok(first.classList.contains('settings-current'));
+  assert.equal(title.textContent, 'First');
+  settings.reset();
+  assert.equal(body.scrollTop, 230);
+  assert.equal(title.textContent, 'Tools');
+  assert.deepEqual(released, ['Second', 'First']);
+  assert.equal(settings.back(), false);
 });
