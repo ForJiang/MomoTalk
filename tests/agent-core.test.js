@@ -39,6 +39,17 @@ test('Agent Catalog: mirrors, RAM recommendations, SHA-256 validator & open lice
   assert.equal(catalog.isValidSha256Hex('xyz'), false);
 });
 
+test('Agent Tools: HTML snippets remove scripts and tags safely', () => {
+  assert.equal(
+    tools.stripHtmlToText('<p>Hello</p><script>alert(1)</script > <b>world</b>'),
+    'Hello world'
+  );
+  assert.equal(
+    tools.stripHtmlToText('<style>.secret { display: none }</style><div>Visible</div><!-- hidden -->'),
+    'Visible'
+  );
+});
+
 test('Agent Tools: SSRF public URL guard, intent detection, code extraction & scam heuristics', () => {
   assert.equal(tools.validatePublicFetchUrl('https://example.com/article').ok, true);
   assert.equal(tools.validatePublicFetchUrl('https://modelscope.cn/models/Qwen').ok, true);

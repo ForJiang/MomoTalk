@@ -2248,13 +2248,7 @@ ipcMain.handle('mmt-agent:fetch-public-url', async (_e, { url } = {}) => {
   if (out.error || out.status < 200 || out.status >= 400) {
     return { ok: false, error: out.error || `HTTP ${out.status}` };
   }
-  const stripped = String(out.text || '')
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 1500);
+  const stripped = agentTools.stripHtmlToText(out.text || '').slice(0, 1500);
   return { ok: true, url: v.url, status: out.status, snippet: stripped };
 });
 
