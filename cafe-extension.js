@@ -7,11 +7,16 @@
   window.__mmtCafeLoaded = true;
 
   const LS_STATE_KEY = 'mmt_cafe_state_v1';
+  const LS_ENABLED_KEY = 'mmt_cafe_enabled_v1';
+  let cafeEnabled = false;
+  try { cafeEnabled = localStorage.getItem(LS_ENABLED_KEY) === '1'; } catch {}
   const LS_BIND_KEY = 'mmt_cafe_model_bind_v1';
 
   const CLOCALES = {
     'zh-CN': {
       navCafe: '咖啡厅',
+      enableCafe: '启用咖啡厅',
+      enableHint: '开启后，底部导航和聊天菜单会显示咖啡厅入口。关闭不会删除模型或布置。',
       tileMeetCafe: '去咖啡厅见TA',
       cardTitle: '3D 咖啡厅与外置资源包',
       statusStarter: '当前模式：内置基础版（3件家具，无内置学生模型）',
@@ -32,6 +37,8 @@
     },
     'zh-TW': {
       navCafe: '咖啡廳',
+      enableCafe: '啟用咖啡廳',
+      enableHint: '開啟後，底部導覽列和聊天選單會顯示咖啡廳入口。關閉不會刪除模型或佈置。',
       tileMeetCafe: '去咖啡廳見TA',
       cardTitle: '3D 咖啡廳與外置資源包',
       statusStarter: '目前模式：內建基礎版（3件家具，無內建學生模型）',
@@ -52,6 +59,8 @@
     },
     en: {
       navCafe: 'Cafe',
+      enableCafe: 'Enable Cafe',
+      enableHint: 'Show Cafe in the navigation bar and chat menu. Turning it off keeps your models and layout.',
       tileMeetCafe: 'Meet in Cafe',
       cardTitle: '3D Cafe & Resource Pack',
       statusStarter: 'Mode: Built-in Base (3 furniture, no bundled students)',
@@ -72,6 +81,8 @@
     },
     ja: {
       navCafe: 'カフェ',
+      enableCafe: 'カフェを有効にする',
+      enableHint: '下部のナビとチャットメニューにカフェを表示します。オフにしてもモデルや配置は残ります。',
       tileMeetCafe: 'カフェで会う',
       cardTitle: '3D カフェ & リソースパック',
       statusStarter: '現在：内蔵ベース版（家具3点・生徒モデル未内蔵）',
@@ -234,6 +245,7 @@
   }
 
   async function refreshPackStatus() {
+    if (!cafeEnabled) return null;
     if (window.mmtCafe && typeof window.mmtCafe.getStatus === 'function') {
       lastPackStatus = await window.mmtCafe.getStatus();
     } else {
@@ -360,6 +372,7 @@
   let cafeOpenSeq = 0;
 
   async function openCafe(targetMode = 'cafe', focusStudent = null) {
+    if (!cafeEnabled) return;
     const seq = ++cafeOpenSeq;
     ensureStyles();
     cafeMode = (targetMode === 'split') ? 'split' : 'cafe';
@@ -448,8 +461,8 @@
     }
     const navCafe = document.getElementById('nav-cafe-btn');
     if (navCafe) navCafe.classList.remove('active');
-    const msgBtn = document.getElementById('nav-messages-btn');
-    if (msgBtn) msgBtn.classList.add('active');
+    const moreActive = document.getElementById('more-page')?.classList.contains('active');
+    document.getElementById(moreActive ? 'nav-more-btn' : 'nav-messages-btn')?.classList.add('active');
   }
 
   // Forward voice playback start/end events -> 3D Cafe 8Hz lip-sync
@@ -677,9 +690,45 @@
     }
   }
 
+  function syncCafeEntries() {
+    const card = document.getElementById('mmt-cafe-pack-card');
+    if (card) card.hidden = !cafeEnabled;
+    if (cafeEnabled) {
+      injectBottomNavTab();
+      injectChatMoreTile();
+    } else {
+      if (cafeMode !== 'chat') closeCafe();
+      document.getElementById('nav-cafe-btn')?.remove();
+      document.getElementById('mmt-tile-cafe')?.remove();
+    }
+  }
+
   function injectGeneralSettingsCard() {
     const mg = document.getElementById('more-cafe') || document.getElementById('more-general');
     if (!mg || document.getElementById('mmt-cafe-pack-card')) return false;
+    const options = document.createElement('div');
+    options.className = 'about-card';
+    options.innerHTML = `
+      <label class="setting-row" for="mmtc-enabled">
+        <span class="setting-label">${ct('enableCafe')}</span>
+        <span class="switch">
+          <input type="checkbox" role="switch" class="switch-input" id="mmtc-enabled"
+            aria-describedby="mmtc-enable-hint" aria-controls="mmt-cafe-pack-card">
+          <span class="switch-track"></span>
+        </span>
+      </label>
+      <div class="setting-hint" id="mmtc-enable-hint">${ct('enableHint')}</div>
+    `;
+    const toggle = options.querySelector('#mmtc-enabled');
+    toggle.checked = cafeEnabled;
+    toggle.addEventListener('change', () => {
+      cafeEnabled = toggle.checked;
+      try { localStorage.setItem(LS_ENABLED_KEY, cafeEnabled ? '1' : '0'); } catch {}
+      syncCafeEntries();
+      if (cafeEnabled) refreshPackStatus();
+    });
+    mg.appendChild(options);
+
     const card = document.createElement('div');
     card.className = 'about-card';
     card.id = 'mmt-cafe-pack-card';
@@ -733,7 +782,6 @@
     const entry = document.getElementById('more-cafe-entry');
     if (entry) entry.hidden = false;
     window.filterMoreSettings?.();
-    refreshPackStatus();
     return true;
   }
 
@@ -742,14 +790,12 @@
   function bootstrap() {
     ensureStyles();
     const isAllMounted = () => Boolean(
-      document.getElementById('nav-cafe-btn') &&
-      document.getElementById('mmt-tile-cafe') &&
+      (!cafeEnabled || (document.getElementById('nav-cafe-btn') && document.getElementById('mmt-tile-cafe'))) &&
       document.getElementById('mmt-cafe-pack-card')
     );
     const tick = () => {
-      injectBottomNavTab();
-      injectChatMoreTile();
       injectGeneralSettingsCard();
+      syncCafeEntries();
       return isAllMounted();
     };
     if (tick()) return;

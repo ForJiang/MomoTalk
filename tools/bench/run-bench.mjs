@@ -262,6 +262,7 @@ async function measureCafe3D(browser, origin, hasExternalPack) {
       })()`);
     }
 
+    await page.cdp.evalJson(`document.querySelector('#mmtc-enabled:not(:checked)')?.click()`);
     const tOpen0 = performance.now();
     await page.cdp.evalJson(`window.mmtCafeHost.openCafe('cafe')`);
 

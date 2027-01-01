@@ -2639,6 +2639,7 @@
       #more-general .mmta-model-stack{display:flex;flex-direction:column;gap:8px;margin-top:4px;}
       #more-general .mmta-model-stack input[type=text],#more-general .mmta-model-stack select.mmta-sel{flex:none;width:100%;margin:0;}
       #more-general .row2.mmta-model-row{flex-wrap:wrap;}
+      #more-general .row2 .mini:is(#mmta-preset-local,#mmta-preset-modelhub){flex:1;min-width:0;align-self:stretch;}
       #more-general .row2.mmta-model-row input[type=text],#more-general .row2.mmta-model-row select.mmta-sel{min-width:120px;}
       .mmt-hide{display:none !important;}
       .mmta-src-tag{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;

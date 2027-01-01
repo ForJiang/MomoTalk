@@ -2845,35 +2845,42 @@ if (GOT_LOCK) {
           `);
           const cafeCheck = await win.webContents.executeJavaScript(`
             (async () => {
-              const btn = document.getElementById('nav-cafe-btn');
-              if (!btn) return { cafeReady: false, cafeReason: 'no nav-cafe-btn' };
-              btn.click();
-              const deadline = Date.now() + 12000;
-              while (Date.now() < deadline) {
-                const fr = document.getElementById('mmt-cafe-frame');
-                if (fr && fr.contentDocument && fr.contentWindow) {
-                  const titleEl = fr.contentDocument.getElementById('cafe-title');
-                  const txt = (fr.contentDocument.body && fr.contentDocument.body.innerText) || '';
-                  if (txt.includes('无法读取配置文件')) {
-                    return { cafeReady: false, cafeReason: 'wrong index.html loaded into cafe iframe', bodyPreview: txt.slice(0, 160) };
+              const toggle = document.getElementById('mmtc-enabled');
+              const restoreDisabled = toggle && !toggle.checked;
+              if (restoreDisabled) toggle.click();
+              try {
+                const btn = document.getElementById('nav-cafe-btn');
+                if (!btn) return { cafeReady: false, cafeReason: 'no nav-cafe-btn' };
+                btn.click();
+                const deadline = Date.now() + 12000;
+                while (Date.now() < deadline) {
+                  const fr = document.getElementById('mmt-cafe-frame');
+                  if (fr && fr.contentDocument && fr.contentWindow) {
+                    const titleEl = fr.contentDocument.getElementById('cafe-title');
+                    const txt = (fr.contentDocument.body && fr.contentDocument.body.innerText) || '';
+                    if (txt.includes('无法读取配置文件')) {
+                      return { cafeReady: false, cafeReason: 'wrong index.html loaded into cafe iframe', bodyPreview: txt.slice(0, 160) };
+                    }
+                    const dbg = fr.contentWindow.__mmtCafeDebug;
+                    if (titleEl && dbg && dbg.getState && dbg.getState().initialized) {
+                      const snap = dbg.getSnapshot ? dbg.getSnapshot() : {};
+                      const backBtn = fr.contentDocument.getElementById('btn-close-cafe');
+                      if (backBtn) backBtn.click();
+                      return {
+                        cafeReady: true,
+                        cafeTitle: titleEl.textContent || '',
+                        cafePackState: snap.packState || '',
+                      };
+                    }
                   }
-                  const dbg = fr.contentWindow.__mmtCafeDebug;
-                  if (titleEl && dbg && dbg.getState && dbg.getState().initialized) {
-                    const snap = dbg.getSnapshot ? dbg.getSnapshot() : {};
-                    const backBtn = fr.contentDocument.getElementById('btn-close-cafe');
-                    if (backBtn) backBtn.click();
-                    return {
-                      cafeReady: true,
-                      cafeTitle: titleEl.textContent || '',
-                      cafePackState: snap.packState || '',
-                    };
-                  }
+                  await new Promise((r) => setTimeout(r, 200));
                 }
-                await new Promise((r) => setTimeout(r, 200));
+                const fr = document.getElementById('mmt-cafe-frame');
+                const txt = fr && fr.contentDocument && fr.contentDocument.body ? fr.contentDocument.body.innerText.slice(0, 160) : '';
+                return { cafeReady: false, cafeReason: 'timeout', bodyPreview: txt };
+              } finally {
+                if (restoreDisabled && toggle.checked) toggle.click();
               }
-              const fr = document.getElementById('mmt-cafe-frame');
-              const txt = fr && fr.contentDocument && fr.contentDocument.body ? fr.contentDocument.body.innerText.slice(0, 160) : '';
-              return { cafeReady: false, cafeReason: 'timeout', bodyPreview: txt };
             })()
           `);
           const img = await win.webContents.capturePage();

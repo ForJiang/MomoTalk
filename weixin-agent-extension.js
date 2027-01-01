@@ -1366,6 +1366,7 @@
       const row = document.createElement('button');
       row.type = 'button';
       row.id = 'mmt-more-weixin-entry';
+      row.dataset.search = 'WeChat 微信 Weixin OpenClaw';
       row.className = 'more-list-item';
       const labels = {"zh-CN": "微信与 OpenClaw", "zh-TW": "微信與 OpenClaw", "en": "WeChat & OpenClaw", "ja": "WeChat と OpenClaw"};
       row.innerHTML = `<span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h20v14H9l-6 5v-5H2zm4 6v2h2V9zm5 0v2h2V9zm5 0v2h2V9z"/></svg></span>

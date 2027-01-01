@@ -26,11 +26,12 @@
       playbackTitle: '消息播放',
       playbackHint: '打字速度、动画预览与演示模式',
       playbackTitleSearch: 'Demo 回放 时长',
-      cafeTitle: '咖啡厅资源',
-      cafeHint: '模型目录与资源导入',
+      cafeTitle: '咖啡厅',
+      cafeHint: '入口开关、模型目录与资源导入',
+      cafeTitleSearch: '3D Cafe 咖啡厅资源',
       appearanceTitle: '外观与语言',
       appearanceHint: '主题、界面语言与我的头像',
-      appearanceTitleSearch: '窗口置顶 深色 浅色 暗色 夜间 黑暗',
+      appearanceTitleSearch: '深色 浅色 暗色 夜间 黑暗',
       dataTitle: '数据与备份',
       dataHint: '导入、导出、自动备份与清理',
       dataTitleSearch: '清空 删除 本地数据 备份目录',
@@ -56,11 +57,12 @@
       playbackTitle: '訊息播放',
       playbackHint: '打字速度、動畫預覽與示範模式',
       playbackTitleSearch: 'Demo 重播 時長',
-      cafeTitle: '咖啡廳資源',
-      cafeHint: '模型目錄與資源匯入',
+      cafeTitle: '咖啡廳',
+      cafeHint: '入口開關、模型目錄與資源匯入',
+      cafeTitleSearch: '3D Cafe 咖啡廳資源',
       appearanceTitle: '外觀與語言',
       appearanceHint: '主題、介面語言與我的頭像',
-      appearanceTitleSearch: '視窗置頂 深色 淺色 夜間',
+      appearanceTitleSearch: '深色 淺色 夜間',
       dataTitle: '資料與備份',
       dataHint: '匯入、匯出、自動備份與清理',
       dataTitleSearch: '清空 刪除 本機資料 備份目錄',
@@ -188,11 +190,12 @@
       playbackTitle: 'Message playback',
       playbackHint: 'Typing speed, preview and demo mode',
       playbackTitleSearch: 'Demo animation duration',
-      cafeTitle: 'Cafe resources',
-      cafeHint: 'Model folders and imports',
+      cafeTitle: 'Cafe',
+      cafeHint: 'Enable Cafe and manage models',
+      cafeTitleSearch: '3D Cafe resources folders import',
       appearanceTitle: 'Appearance & language',
       appearanceHint: 'Theme, language and avatar',
-      appearanceTitleSearch: 'always on top dark light',
+      appearanceTitleSearch: 'dark light',
       dataTitle: 'Data & backup',
       dataHint: 'Import, export, auto-backup and reset',
       dataTitleSearch: 'delete clear local storage folder',
@@ -322,11 +325,12 @@
       playbackTitle: 'メッセージ再生',
       playbackHint: '入力速度・プレビュー・デモモード',
       playbackTitleSearch: 'Demo アニメーション',
-      cafeTitle: 'カフェ素材',
-      cafeHint: 'モデルフォルダとインポート',
+      cafeTitle: 'カフェ',
+      cafeHint: '表示設定とモデルのインポート',
+      cafeTitleSearch: '3D Cafe カフェ素材 フォルダ',
       appearanceTitle: '外観と言語',
       appearanceHint: 'テーマ・表示言語・アイコン',
-      appearanceTitleSearch: '最前面 ライト ダーク',
+      appearanceTitleSearch: 'ライト ダーク',
       dataTitle: 'データとバックアップ',
       dataHint: 'インポート・エクスポート・自動保存・削除',
       dataTitleSearch: '消去 保存先',
@@ -727,6 +731,7 @@
       html.mmt-dark :is(#mmt-more-options, #more-playback-options) input[type="checkbox"]:checked,html.mmt-dark .mmt-ai-card input[type="checkbox"]:checked,
       html.mmt-dark .mmt-voice-card input[type="checkbox"]:checked{background:#d46880 !important;border-color:#d46880 !important;}
       html.mmt-dark .switch-track{background:#383842 !important;}
+      html.mmt-dark .switch-input:checked + .switch-track{background:#d46880 !important;}
       html.mmt-dark .setting-range{background:#32323a !important;}
       html.mmt-dark .setting-range::-webkit-slider-thumb{border-color:#1f1f23 !important;}
       html.mmt-dark .spinner{border-color:#32323a !important;border-top-color:var(--momotalk-pink) !important;}
@@ -822,7 +827,6 @@
       html.mmt-dark .mmt-donate-folder-body{background:#1a1a1d !important;border-top-color:#2e2e35 !important;}
       html.mmt-dark .mmt-donate-qr-card{background:#1f1f23 !important;border-color:#32323a !important;color:#f2f2f5 !important;}
       html.mmt-dark .mmt-donate-qr-card img,html.mmt-dark #mmt-wechat-qr-overlay img,html.mmt-dark .donate-img{background:#fff;padding:8px;border-radius:10px;box-sizing:border-box;margin:0 auto;}
-      html.mmt-dark .mmt-contrib-card > div:first-child{border-bottom-color:#2e2e35 !important;}
       html.mmt-dark .backup-dir-box{background:#25252b !important;border-color:#35353f !important;}
       html.mmt-dark .backup-dir-label{color:#dcdce4 !important;}
       html.mmt-dark .backup-dir-path{color:#9a9aa6 !important;}
@@ -1004,6 +1008,8 @@
     const aot = list.querySelector('#opt-aot-toggle');
     window.mmtShell.isAlwaysOnTop().then((v) => { aot.checked = !!v; }).catch(() => {});
     aot.addEventListener('change', () => { window.mmtShell.setAlwaysOnTop(aot.checked); });
+    const appearance = document.getElementById('appearance-entry')?.closest('.more-list-item');
+    if (appearance && !window.__mmtWebBridgeReady) appearance.dataset.search = OL.aot;
     const aotRow = list.querySelector('#opt-aot-item');
     if (aotRow) {
       aotRow.style.cursor = 'pointer';
@@ -1080,8 +1086,9 @@
     }
   }
 
-  // ── 开发者卡片移入「关于」面板顶部；「应用信息」卡片移至界面下方（避免割裂开发者介绍）──
+  // 兼容旧版独立的开发者卡片。新版在 HTML 中固定应用信息和联系人顺序。
   function moveDevCard() {
+    if (document.getElementById('about-people')) return;
     const av = document.getElementById('developer-avatar');
     const card = av ? av.closest('.more-dev-card') : null;
     const about = document.getElementById('more-about');
@@ -2201,10 +2208,10 @@
   const FJ = window.__MMT_FJ || {};
   // 上游署名(GPL-3.0 义务):关于页开发者卡片标注网页版原作 zako老师
   const UPSTREAM_LABELS = {
-    'zh-CN': '网页版原作:zako老师',
-    'zh-TW': '網頁版原作:zako老師',
+    'zh-CN': '网页版原作 · zako老师',
+    'zh-TW': '網頁版原作 · zako老師',
     en: 'Original web version by zako-sensei',
-    ja: 'Web版原作:zako先生',
+    ja: 'Web版原作 · zako先生',
   };
   const CONTRIBUTOR_LABELS = {
     'zh-CN': { tag: '贡献者', site: '个人网站', github: 'GitHub 主页', wechatQr: '微信二维码', viewQr: '点击查看 ›', qrTitle: '{name} · 微信二维码', qrTip: '打开微信扫一扫添加好友', close: '关闭' },
@@ -2245,6 +2252,7 @@
     const closeIcon = document.createElement('button');
     closeIcon.type = 'button';
     closeIcon.className = 'mmt-wxqr-close';
+    closeIcon.setAttribute('aria-label', CL.close);
     closeIcon.textContent = '✕';
     closeIcon.style.cssText = 'border:none;background:rgba(255,255,255,.25);color:#fff;width:26px;height:26px;border-radius:8px;cursor:pointer;font-size:13px;';
     head.append(titleSpan, closeIcon);
@@ -2302,29 +2310,28 @@
 
     for (const c of list) {
       if (!c || !c.name) continue;
-      const card = document.createElement('div');
-      card.className = 'about-card mmt-contrib-card';
+      const card = document.createElement('details');
+      card.className = 'about-person mmt-contrib-card';
       if (c.id) card.setAttribute('data-contributor-id', String(c.id));
 
-      const head = document.createElement('div');
-      head.style.cssText = 'display:flex;align-items:center;gap:14px;padding-bottom:12px;border-bottom:1px solid #f4f4f4;margin-bottom:2px;';
+      const head = document.createElement('summary');
       if (isSafeBrandUrl(c.avatar)) {
         const img = document.createElement('img');
         img.className = 'dev-avatar mmt-contrib-avatar';
         img.src = c.avatar;
-        img.alt = c.name;
+        img.alt = '';
         img.setAttribute('referrerpolicy', 'no-referrer');
         head.appendChild(img);
       }
-      const info = document.createElement('div');
+      const info = document.createElement('span');
       info.className = 'dev-info';
-      const tag = document.createElement('div');
+      const tag = document.createElement('span');
       tag.className = 'dev-tag';
       tag.textContent = CL.tag;
-      const nm = document.createElement('div');
+      const nm = document.createElement('span');
       nm.className = 'dev-name mmt-contrib-name';
       nm.textContent = c.name;
-      info.append(tag, nm);
+      info.append(nm, tag);
       head.appendChild(info);
       card.appendChild(head);
 
@@ -2355,16 +2362,15 @@
         l.textContent = CL.github;
         const v = document.createElement('span');
         v.className = 'about-value';
-        v.textContent = cc.github.replace(/^https?:\/\//, '');
+        const handle = cc.github.match(/^https?:\/\/github\.com\/([a-z0-9-]+)\/?$/i);
+        v.textContent = handle ? '@' + handle[1] : cc.github.replace(/^https?:\/\//, '');
         a.append(l, v);
         card.appendChild(a);
       }
       if (cc.wechatQr && isSafeBrandUrl(cc.wechatQr)) {
-        const row = document.createElement('div');
+        const row = document.createElement('button');
+        row.type = 'button';
         row.className = 'about-row about-link mmt-contrib-wx';
-        row.setAttribute('role', 'button');
-        row.setAttribute('tabindex', '0');
-        row.style.cursor = 'pointer';
         const l = document.createElement('span');
         l.className = 'about-label';
         l.textContent = CL.wechatQr;
@@ -2386,15 +2392,13 @@
     if (!up) {
       up = document.createElement('div');
       up.id = 'mmt-upstream-credit';
-      up.style.cssText = 'font-size:11.5px;color:#8a7a83;margin-top:3px;line-height:1.5;';
       const a = document.createElement('a');
       a.href = 'https://github.com/zakosensei/MomoTalk';
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
       a.textContent = UPSTREAM_LABELS[window.__MMT_LOCALE] || UPSTREAM_LABELS['zh-CN'];
-      a.style.cssText = 'color:#8a7a83;text-decoration:underline;text-underline-offset:2px;';
       up.appendChild(a);
-      nameEl.parentNode.insertBefore(up, nameEl.nextSibling);
+      document.getElementById('more-about').appendChild(up);
     } else {
       const a = up.querySelector('a');
       if (a) a.textContent = UPSTREAM_LABELS[window.__MMT_LOCALE] || UPSTREAM_LABELS['zh-CN'];
@@ -2444,8 +2448,8 @@
       if (row) {
         if (C && C.bilibili) {
           row.style.setProperty('display', '');
-          row.style.cursor = 'pointer';
-          row.onclick = () => window.open(C.bilibili, '_blank', 'noopener,noreferrer');
+          if (row.tagName === 'A') row.href = C.bilibili;
+          else row.onclick = () => window.open(C.bilibili, '_blank', 'noopener,noreferrer');
           const lbl = document.getElementById('qq-label');
           if (lbl) lbl.textContent = CL.bili;
           qqRow.textContent = CL.biliValue;

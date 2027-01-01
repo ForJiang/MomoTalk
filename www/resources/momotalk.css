@@ -1163,7 +1163,6 @@ body {
 @container (min-width: 680px) {
     .more-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #more-main .more-groups button.more-list-item { min-height: 66px; }
-    #more-main #more-help-list button.more-list-item { min-height: 48px; padding-block: 8px; }
 }
 .more-groups section { min-width: 0; }
 .more-groups h2 { color: #776674; margin: 18px 8px 7px; font-size: 13px; font-weight: 600; }
@@ -1205,6 +1204,12 @@ body {
 #more-cleanup #clear-local-data-hint { margin-bottom: 4px; }
 html.mmt-dark #more-cleanup #opt-clear-item, html.mmt-dark #more-cleanup #btn-clear-local-data { color: #ff9bac !important; }
 #more-appearance .more-list-item { flex-wrap: wrap; }
+#more-cafe label.setting-row { cursor: pointer; min-height: 44px; }
+#mmt-cafe-pack-card[hidden] { display: none; }
+@container (max-width: 350px) {
+    #more-appearance #mmt-more-options .segmented { flex: 1 0 100%; }
+    #more-appearance #mmt-more-options .seg-btn { flex: 1; min-height: 32px; }
+}
 html.mmt-dark #more-search { color: #fafafa; border-color: #43434b; background: #24242a; }
 html.mmt-dark #more-search::placeholder, html.mmt-dark .more-caption small,
 html.mmt-dark #more-empty, html.mmt-dark .more-groups h2 { color: #bbb5c2; }
@@ -1214,6 +1219,46 @@ html.mmt-dark #more-preferences-list .mmt-ico-box { background: #1c383b; color: 
 html.mmt-dark #more-help-list .mmt-ico-box { background: #25354c; color: #a9c7f4; }
 
 /* 关于页 */
+#more-about {
+    max-width: 540px;
+    margin-inline: auto;
+    --profile-line: #ece8eb;
+    --profile-muted: #716875;
+}
+html.mmt-dark #more-about { --profile-line: #303037; --profile-muted: #afaebc; }
+#appinfo-card { display: grid; justify-items: center; gap: 5px; padding: 28px 12px 10px; }
+#appinfo-card img { border-radius: 18px; }
+#appinfo-card h2 { font-size: 22px; margin: 5px 0 0; line-height: 1.25; }
+#about-version { font-size: 13px; color: var(--profile-muted); }
+#about-people { padding-block: 15px 0; }
+#about-people #contact-title { margin: 0; font-size: 13px; }
+.about-person > summary {
+    display: flex; gap: 12px; align-items: center; padding: 14px 0;
+    list-style: none; cursor: pointer;
+}
+.about-person > summary::-webkit-details-marker { display: none; }
+.about-person > summary::after {
+    content: ""; width: 7px; height: 7px; margin: 0 5px;
+    border: solid var(--profile-muted); border-width: 0 2px 2px 0;
+    transform: rotate(-45deg);
+}
+.about-person[open] > summary::after { transform: rotate(45deg); }
+.about-person .dev-avatar { width: 44px; height: 44px; border-width: 1px; }
+.about-person .dev-info { gap: 3px; overflow-wrap: anywhere; }
+.about-person .dev-tag { font-size: 12px; font-weight: 400; letter-spacing: normal; color: var(--profile-muted); }
+#about-people .mmt-contrib-card { border-top: 1px solid var(--profile-line); }
+#about-people .about-row {
+    width: 100%; min-height: 44px; border: 0; border-top: 1px solid var(--profile-line);
+    background: transparent; font: inherit; font-size: 13px; cursor: pointer;
+}
+#about-people .about-value { word-break: normal; overflow-wrap: anywhere; color: #b74963; }
+#about-people :is(summary,.about-row):focus-visible { outline: 2px solid var(--momotalk-pink); outline-offset: 2px; }
+#mmt-upstream-credit { text-align: center; }
+#mmt-upstream-credit a {
+    display: inline-block; padding: 12px; font-size: 13px; color: var(--profile-muted);
+    text-decoration: underline; text-underline-offset: 3px;
+}
+
 .about-card {
     background: #fff;
     margin: 12px;

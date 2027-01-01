@@ -1760,14 +1760,16 @@ test('mmt-locale.js & mmt-features.js: contributor 星野白夜 card + WeChat QR
   // 1. 关于页：星野白夜贡献者卡片存在且不含邮箱，包含网站、GitHub 与微信二维码入口
   const card = doc.querySelector('.mmt-contrib-card[data-contributor-id="shiroya"]');
   assert.ok(card);
-  assert.equal(card.querySelector('.mmt-contrib-name').textContent, '星野白夜');
+  assert.equal(card.tagName, 'DETAILS');
+  assert.equal(card.querySelector('summary').querySelector('.mmt-contrib-name').textContent, '星野白夜');
   assert.equal(card.querySelector('.mmt-contrib-avatar').src, './__fj/shiroya-avatar.jpg');
   const siteLink = card.querySelector('.mmt-contrib-site');
   assert.equal(siteLink.href, 'https://hoshinoshiroya.uk');
   assert.equal(new URL(siteLink.href).hostname, 'hoshinoshiroya.uk');
   const ghLink = card.querySelector('.mmt-contrib-github');
   assert.equal(ghLink.href, 'https://github.com/hoshinohatsuka');
-  assert.equal(card.textContent.includes('@'), false, 'Contributor card must not include email');
+  assert.equal(ghLink.querySelector('.about-value').textContent, '@hoshinohatsuka');
+  assert.equal(card.querySelector('a[href^="mailto:"]'), null, 'Contributor card must not include email');
 
   // 点击微信二维码行，弹出二维码弹窗显示图片3
   const wxRow = card.querySelector('.mmt-contrib-wx');
@@ -2322,12 +2324,41 @@ test('v1.32.0: 3D Cafe starter pack, safeResolvePackFile traversal guard, prepar
   vm.runInContext(CAFE_SRC, env.ctx);
   await new Promise((r) => setTimeout(r, 40));
 
+  const toggle = doc.getElementById('mmtc-enabled');
+  const pack = doc.getElementById('mmt-cafe-pack-card');
+  assert.equal(toggle.checked, false);
+  assert.ok(pack.hidden);
+  assert.equal(doc.getElementById('nav-cafe-btn'), null);
+  assert.equal(doc.getElementById('mmt-tile-cafe'), null);
+  await windowObj.mmtCafeHost.openCafe();
+  assert.equal(doc.getElementById('mmt-cafe-frame'), null);
+  assert.equal(doc.getElementById('mmtc-status-text').textContent, '');
+  const enable = async (value) => {
+    toggle.checked = value;
+    toggle.dispatchEvent({ type: 'change' });
+    await new Promise(r => setTimeout(r, 0));
+    assert.equal(env.localStorage.getItem('mmt_cafe_enabled_v1'), value ? '1' : '0');
+    assert.equal(pack.hidden, !value);
+  };
+  await enable(true);
   assert.ok(doc.getElementById('nav-cafe-btn'), 'bottom nav cafe tab injected');
   assert.equal(doc.querySelector('.nav-add'), null, 'deprecated .nav-add must remain absent');
   assert.ok(doc.getElementById('mmt-tile-cafe'), 'more-tiles Meet in Cafe injected');
   assert.ok(doc.getElementById('mmt-cafe-pack-card'), 'more-general resource pack card injected');
   assert.match(doc.getElementById('mmtc-status-text').textContent, /无内置学生模型/);
   assert.match(doc.getElementById('mmtc-status-text').textContent, /3件家具/);
+
+  env.localStorage.setItem('mmt_cafe_state_v1', '{"saved":true}');
+  const pending = windowObj.mmtCafeHost.openCafe();
+  await enable(false);
+  await pending;
+  assert.equal(doc.getElementById('mmt-cafe-frame'), null);
+  assert.equal(doc.getElementById('nav-cafe-btn'), null);
+  assert.equal(doc.getElementById('mmt-tile-cafe'), null);
+  assert.equal(env.localStorage.getItem('mmt_cafe_state_v1'), '{"saved":true}');
+  await enable(true);
+  assert.equal(doc.querySelectorAll('#nav-cafe-btn').length, 1);
+  assert.equal(doc.querySelectorAll('#mmt-tile-cafe').length, 1);
 
   // 4. MIME check for .glb/.gltf (core manifest + optional sibling local Web server when present)
   const brandManifest = require('../core/brand-manifest');
@@ -2756,11 +2787,11 @@ test('v1.33.1: collapsible model thinking (Gemma4 reasoning), exit-safe per-chat
   const favBuf = fs.readFileSync(path.join(ROOT, 'www', 'resources', 'MomoTalk_favicon.png'));
   assert.equal(favBuf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'MomoTalk_favicon.png must be a valid PNG');
 
-  // About 页面中，联系我们卡片与致谢卡片应在 #appinfo-card 之前，且 #appinfo-card 在 #privacy-note 之前
+  // 新版关于页把应用和版本固定在折叠联系人之前。
   const aboutStart = htmlSrc.indexOf('<div id="more-about"');
   const aboutEnd = htmlSrc.indexOf('<div id="more-general"', aboutStart);
   const aboutBlock = htmlSrc.slice(aboutStart, aboutEnd);
-  assert.ok(aboutBlock.indexOf('id="contact-title"') < aboutBlock.indexOf('id="appinfo-card"'), '#appinfo-card must be below contact/developer info');
+  assert.match(aboutBlock, /id="appinfo-card"[\s\S]*id="about-version"[\s\S]*id="contact-title"[\s\S]*<details class="about-person">[\s\S]*<summary>[\s\S]*id="developer-name"[\s\S]*<\/summary>[\s\S]*id="contact-email"/);
   assert.ok(aboutBlock.indexOf('id="appinfo-card"') < aboutBlock.indexOf('id="privacy-note"'), '#appinfo-card must precede privacy-note');
 
   // 验证 itemHtml 含 thinking 时输出折叠 details + .mmt-msg-text，并检查 main.js / build-pages.js 无 ForJiang · 版本前缀
@@ -3703,6 +3734,9 @@ test('More keeps search and scroll position across panel changes and separates s
       assert.ok(labels[locale][key], locale + ' ' + key);
     }
   }
+  get('more-search').value = 'AI对话';
+  windowObj.filterMoreSettings();
+  assert.equal(get('general-entry').closest('section').hidden, false);
   get('more-search').value = 'oLlAmA';
   windowObj.filterMoreSettings();
   assert.equal(get('general-entry').closest('section').hidden, false);
