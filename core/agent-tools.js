@@ -270,6 +270,73 @@
     return nums.length === 8 ? nums : null;
   }
 
+  function htmlToTextSnippet(rawHtml, maxLength = 1500) {
+    const html = String(rawHtml || '');
+    const skipped = new Set(['script', 'style', 'noscript', 'template', 'iframe', 'object', 'embed']);
+    let out = '';
+    let i = 0;
+
+    while (i < html.length) {
+      if (html[i] !== '<') {
+        out += html[i++];
+        continue;
+      }
+      if (html.substr(i, 4).toLowerCase() === '<!--') {
+        const commentEnd = html.indexOf('-->', i + 4);
+        i = commentEnd >= 0 ? commentEnd + 3 : html.length;
+        continue;
+      }
+
+      let end = i + 1;
+      let quote = '';
+      for (; end < html.length; end++) {
+        const ch = html[end];
+        if (quote) {
+          if (ch === quote) quote = '';
+        } else if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === '>') {
+          break;
+        }
+      }
+      if (end >= html.length) break;
+
+      let p = i + 1;
+      while (p < end && /\s/.test(html[p])) p++;
+      const closing = html[p] === '/';
+      if (closing) p++;
+      const nameStart = p;
+      while (p < end && /[a-zA-Z0-9:-]/.test(html[p])) p++;
+      const name = html.slice(nameStart, p).toLowerCase();
+
+      i = end + 1;
+      out += ' ';
+      if (!closing && skipped.has(name)) {
+        const lower = html.toLowerCase();
+        const closeMarker = `</${name}`;
+        let searchAt = i;
+        let closeAt = -1;
+        while (searchAt < html.length) {
+          closeAt = lower.indexOf(closeMarker, searchAt);
+          if (closeAt < 0) break;
+          const afterName = closeAt + closeMarker.length;
+          if (afterName >= html.length || /\s|>/.test(html[afterName])) {
+            const closeEnd = html.indexOf('>', afterName);
+            if (closeEnd >= 0) {
+              i = closeEnd + 1;
+              break;
+            }
+          }
+          searchAt = closeAt + 2;
+          closeAt = -1;
+        }
+        if (closeAt < 0) i = html.length;
+      }
+    }
+
+    return out.replace(/\s+/g, ' ').trim().slice(0, maxLength);
+  }
+
   /**
    * Validates that a URL points strictly to a public HTTP(S) target, blocking all loopback,
    * RFC1918 private networks, CGNAT, link-local, metadata endpoints, obfuscated IPs, and userinfo.
@@ -659,6 +726,7 @@
     PHASE3_TOOLS,
     PHASE4_TOOLS,
     ROADMAP_TOOLS,
+    htmlToTextSnippet,
     validatePublicFetchUrl,
     evaluateScamHeuristics,
     buildToolSystemPrompt,

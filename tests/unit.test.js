@@ -3670,6 +3670,22 @@ test('v1.34.5 fixes: card edit toggle, cafe EN badge, Gemma/DeepSeek thinking, O
   assert.match(doc.getElementById('mmto-daemon-state').textContent, /后台运行中/);
 });
 
+test('HTML snippet filtering handles malformed script end tags without regex tag matching', () => {
+  const tools = require(path.join(ROOT, 'core', 'agent-tools.js'));
+  assert.equal(
+    tools.htmlToTextSnippet('<p>Hello</p><script>alert(1)</script foo="bar"><b>world</b>', 1500),
+    'Hello world',
+  );
+  assert.equal(
+    tools.htmlToTextSnippet('<style>.secret { display: none }</style >Visible', 1500),
+    'Visible',
+  );
+
+  const bridgeSrc = fs.readFileSync(path.join(ROOT, 'web', 'web-bridge.js'), 'utf8');
+  assert.doesNotMatch(bridgeSrc, /<script\[\\s\\S\]/);
+  assert.doesNotMatch(bridgeSrc, /<style\[\\s\\S\]/);
+});
+
 test('v1.35.0 release metadata: version sync, release notes hygiene, and regression suite wiring', () => {
   assert.equal(PKG_JSON.version, '1.35.0');
   const pkgLock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
