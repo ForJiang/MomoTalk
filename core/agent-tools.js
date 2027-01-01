@@ -274,6 +274,70 @@
    * Validates that a URL points strictly to a public HTTP(S) target, blocking all loopback,
    * RFC1918 private networks, CGNAT, link-local, metadata endpoints, obfuscated IPs, and userinfo.
    */
+  function stripHtmlToText(rawHtml) {
+    const source = String(rawHtml || '');
+    let text = '';
+    let i = 0;
+    const hiddenTagNames = new Set(['script', 'style', 'template', 'iframe', 'object', 'noscript']);
+
+    const findTagEnd = (start) => {
+      let quote = '';
+      for (let j = start + 1; j < source.length; j++) {
+        const ch = source[j];
+        if (quote) {
+          if (ch === quote) quote = '';
+        } else if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === '>') {
+          return j;
+        }
+      }
+      return -1;
+    };
+
+    while (i < source.length) {
+      if (source[i] !== '<') {
+        text += source[i++];
+        continue;
+      }
+      if (source.slice(i, i + 4).toLowerCase() === '<!--') {
+        const commentEnd = source.indexOf('-->', i + 4);
+        i = commentEnd >= 0 ? commentEnd + 3 : source.length;
+        continue;
+      }
+      const tagEnd = findTagEnd(i);
+      if (tagEnd < 0) {
+        i++;
+        continue;
+      }
+      const tagText = source.slice(i, tagEnd + 1);
+      const tagMatch = /^<\s*\/?\s*([A-Za-z0-9:-]+)/.exec(tagText);
+      const tagName = tagMatch ? tagMatch[1].toLowerCase() : '';
+      const isClosing = /^<\s*\//.test(tagText);
+      i = tagEnd + 1;
+
+      if (!isClosing && hiddenTagNames.has(tagName)) {
+        const lowerSource = source.toLowerCase();
+        const closingMarker = `</${tagName}`;
+        let closingStart = lowerSource.indexOf(closingMarker, i);
+        while (closingStart >= 0) {
+          const afterName = lowerSource[closingStart + closingMarker.length];
+          if (!afterName || /\s|>/.test(afterName)) {
+            const closingEnd = findTagEnd(closingStart);
+            i = closingEnd >= 0 ? closingEnd + 1 : source.length;
+            break;
+          }
+          closingStart = lowerSource.indexOf(closingMarker, closingStart + closingMarker.length);
+        }
+        if (closingStart < 0) i = source.length;
+      } else if (tagName) {
+        text += ' ';
+      }
+    }
+
+    return text.replace(/\s+/g, ' ').trim();
+  }
+
   function validatePublicFetchUrl(rawUrl) {
     const s = String(rawUrl || '').trim();
     if (!s) return { ok: false, reason: 'URL 为空' };
@@ -660,6 +724,7 @@
     PHASE4_TOOLS,
     ROADMAP_TOOLS,
     validatePublicFetchUrl,
+    stripHtmlToText,
     evaluateScamHeuristics,
     buildToolSystemPrompt,
     detectNaturalToolIntent,
