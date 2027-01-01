@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<link rel="preconnect" href="https://static.kivo.wiki" crossorigin>
+<link rel="preconnect" href="https://images.weserv.nl">
 <link rel="icon" id="favicon" type="image/png" href="./resources/MomoTalk_favicon.png">
 <link rel="shortcut icon" id="favicon-shortcut" type="image/png" href="./resources/MomoTalk_favicon.png">
 <link rel="apple-touch-icon" id="apple-touch-icon" href="./resources/MomoTalk_favicon.png">
@@ -495,6 +495,18 @@ function normalizeAvatar(url) {
     return u;
 }
 
+// The two public student CDNs can stall for a full TLS timeout. Use the configured
+// thumbnail service for library portraits only. Preserve originals for export.
+const studentAvatarSources = new Map();
+function studentThumbnail(src) {
+    const proxy = screenshotImageProxy();
+    if (!/^https:\/\/(?:static\.kivo\.wiki\/images\/students\/|gitee\.com\/honoki\/(?:momotoki|mtkresouce)\/raw\/)/i.test(src)
+        || /[?#]/.test(src) || proxy !== 'https://images.weserv.nl/?url={url}') return src;
+    const thumb = proxy.replace('{url}', encodeURIComponent(src)) + '&w=96&h=96&fit=cover&output=webp';
+    studentAvatarSources.set(thumb, src);
+    return thumb;
+}
+
 // 学生库里有 3 条 introduction 带 HTML（<br>、<span class="md-hover-text">），
 // 直接 escapeHtml 会把标签原样显示成文字，这里先转成纯文本。
 function stripHtml(s) {
@@ -651,6 +663,11 @@ document.addEventListener('error', function (e) {
     const curSrc = img.getAttribute('src') || '';
     if (!curSrc || curSrc.startsWith('data:') || curSrc.startsWith('blob:')) return;
 
+    const original = studentAvatarSources.get(curSrc);
+    if (original && isAvatarImgElement(img)) {
+        img.setAttribute('src', original);
+        return;
+    }
     const fallback = img.dataset.fallback;
     if (fallback && curSrc === fallback) return;
 
@@ -1525,6 +1542,7 @@ function expandStudents(rawList) {
             displayName: fullName,
             shortName: shortName,
             avatar: mainAvatar,
+            thumbnail: studentThumbnail(mainAvatar),
             introduction: introduction,
             familyName: familyName,
             givenName: givenName,
@@ -1563,6 +1581,7 @@ function expandStudents(rawList) {
                 displayName: displayName,
                 shortName: shortName,
                 avatar: skinAvatar,
+                thumbnail: studentThumbnail(skinAvatar),
                 introduction: introduction,
                 familyName: familyName,
                 givenName: givenName,
@@ -1876,7 +1895,7 @@ function renderContactList(force) {
                 studentId: stu.id,
                 displayName: stu.displayName,
                 shortName: stu.shortName,
-                avatar: stu.avatar,
+                avatar: stu.thumbnail || stu.avatar,
                 introduction: stu.introduction,
                 skinName: stu.skinName,
                 unread: entry.unread || 0,
@@ -2170,15 +2189,15 @@ function renderPickerList(query) {
     const addTxt = T('pickerAdd', null, '＋ 添加');
     const readdTxt = T('pickerReadd', null, '＋ 再添加一个');
 
-    box.innerHTML = limited.map(s => {
+    box.innerHTML = limited.map((s, index) => {
         const added = addedSet.has(s.id);
-        const avatar = s.avatar || fallbackAvatar(s.displayName);
+        const avatar = s.thumbnail || s.avatar || fallbackAvatar(s.displayName);
         // Keep a short form name together when the student name wraps.
         const label = escapeHtml(s.displayName).replace(/（[^（）]+）/g, '<span class="picker-form">$&</span>');
         return `<button type="button" class="picker-item ${added ? 'added' : ''}" data-id="${s.id}">
             <span class="picker-portrait" aria-hidden="true">
                 ${escapeHtml(Array.from(s.displayName || '?')[0])}
-                <img class="picker-avatar" src="${escapeHtml(avatar)}"
+                <img class="picker-avatar" src="${escapeHtml(avatar)}" fetchpriority="${index < 12 ? 'high' : 'auto'}"
                      data-fallback="${escapeHtml(fallbackAvatar(s.displayName))}"
                      referrerpolicy="no-referrer" decoding="async" alt="" loading="lazy">
             </span>
@@ -2486,7 +2505,7 @@ function openChat(chatId) {
     delete headerAvatar.dataset.proxyUrl;
     delete headerAvatar.dataset.normalizedOnce;
     delete headerAvatar.dataset.failedSrc;
-    headerAvatar.src = stu.avatar || fallbackAvatar(stu.displayName);
+    headerAvatar.src = stu.thumbnail || stu.avatar || fallbackAvatar(stu.displayName);
     document.getElementById('chat-header-name').textContent = stu.displayName;
 
     if (entry.unread) {
@@ -2537,7 +2556,7 @@ function boxHtml(box) {
     const stu = currentStudent();
     const isSensei = box.role === 'sensei';
     const studentName = stu ? stu.displayName : '';
-    const avatar = stu ? (stu.avatar || fallbackAvatar(stu.displayName)) : fallbackAvatar('?');
+    const avatar = stu ? (stu.thumbnail || stu.avatar || fallbackAvatar(stu.displayName)) : fallbackAvatar('?');
     const avatarFallback = stu ? fallbackAvatar(stu.displayName) : fallbackAvatar('?');
     const hasCard = (box.items || []).some(it => isCenterItemType(it.type));
 
@@ -2610,7 +2629,7 @@ function itemHtml(it) {
 
 function buildBoxSigHeader(stu) {
     const studentName = stu ? stu.displayName : '';
-    const avatar = stu ? (stu.avatar || fallbackAvatar(stu.displayName)) : fallbackAvatar('?');
+    const avatar = stu ? (stu.thumbnail || stu.avatar || fallbackAvatar(stu.displayName)) : fallbackAvatar('?');
     const avatarFallback = stu ? fallbackAvatar(stu.displayName) : fallbackAvatar('?');
     const replyTitle = T('replyTitle', null, '回复');
     const storyTitle = T('storyTitle', null, '好感故事');
@@ -3739,7 +3758,7 @@ function resetPlayButton() {
 function typingBoxHtml() {
     const stu = currentStudent();
     const name = stu ? stu.displayName : '';
-    const avatar = stu ? (stu.avatar || fallbackAvatar(stu.displayName)) : '';
+    const avatar = stu ? (stu.thumbnail || stu.avatar || fallbackAvatar(stu.displayName)) : '';
     return `<div class="msg-box student typing-box" style="--typing-dur:${settings.animationTime}ms">
         <img class="box-avatar" src="${escapeHtml(avatar)}" referrerpolicy="no-referrer" alt="">
         <div class="box-body">
@@ -3795,7 +3814,7 @@ function ensurePlaybackBox(box) {
     const stu = currentStudent();
     const isSensei = box.role === 'sensei';
     const studentName = stu ? stu.displayName : '';
-    const avatar = stu ? (stu.avatar || fallbackAvatar(stu.displayName)) : fallbackAvatar('?');
+    const avatar = stu ? (stu.thumbnail || stu.avatar || fallbackAvatar(stu.displayName)) : fallbackAvatar('?');
     const avatarHtml = isSensei ? '' :
         `<img class="box-avatar" src="${escapeHtml(avatar)}" data-fallback="${escapeHtml(fallbackAvatar(studentName || '?'))}" referrerpolicy="no-referrer" alt="">`;
     const nameHtml = isSensei ? '' : `<div class="box-name">${escapeHtml(studentName)}</div>`;

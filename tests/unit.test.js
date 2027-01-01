@@ -3405,6 +3405,31 @@ test('v1.33.4: wallpaper crop math, animated WebP skip, avatar HTTPS upgrade & b
     'http://127.0.0.1:4173/resources/a.png'
   );
 
+  // Public portraits use small, distinct images. A failed thumbnail falls back
+  // to its exact original, not a different skin or another proxy request.
+  const source = 'https://static.kivo.wiki/images/students/%E6%98%9F/avatar.png';
+  const second = 'https://gitee.com/honoki/momotoki/raw/master/public/skin.webp';
+  const thumb = avEnv.ctx.studentThumbnail;
+  for (const original of [source, second]) {
+    const uri = new URL(thumb(original));
+    assert.equal(uri.hostname, 'images.weserv.nl');
+    assert.equal(uri.searchParams.get('url'), original);
+    assert.equal(uri.searchParams.get('w'), '96');
+    const img = avEnv.doc.createElement('img');
+    img.className = 'picker-avatar';
+    img.setAttribute('src', uri.href);
+    errListener({ target: img });
+    assert.equal(img.getAttribute('src'), original);
+    assert.equal(img.dataset.retries, undefined);
+  }
+  for (const url of ['data:image/png;base64,AA==', 'blob:local', 'http://localhost/avatar',
+    'https://gitee.com/another/user/raw/master/a.png', source + '?private=1']) {
+    assert.equal(thumb(url), url);
+  }
+  avEnv.ctx.CONFIG.screenshot.imageProxy = '';
+  assert.equal(thumb(source), source);
+  avEnv.ctx.CONFIG.screenshot.imageProxy = 'https://images.weserv.nl/?url={url}';
+
   // error listener：保留 no-referrer、执行退避重试、并在最终兜底时不弹阻断窗
   assert.equal(typeof errListener, 'function');
   const avImg = avEnv.doc.createElement('img');
