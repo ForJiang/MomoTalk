@@ -359,6 +359,8 @@ test('Phase 1.4: frontend & desktop hygiene (voice play() rejection cleanup, jso
   const cafeAiSrc = fs.readFileSync(path.join(ROOT, 'www', 'cafe', 'cafe-ai.js'), 'utf8');
   const mouthBlock = cafeAiSrc.slice(cafeAiSrc.indexOf('applyMouthTile('), cafeAiSrc.indexOf('updateAutoMouth('));
   assert.doesNotMatch(mouthBlock, /mouthMap\.needsUpdate\s*=\s*true/, 'applyMouthTile must not trigger full GPU texture upload');
+  assert.doesNotMatch(cafeAiSrc, /Math\.random\(/, 'cafe AI must not use cryptographically weak randomness');
+  assert.match(cafeAiSrc, /globalThis\.crypto\.getRandomValues/, 'cafe AI randomness must use Web Crypto');
 
   // 2. voice-extension.js: Audio.play() rejection revokes ObjectURL and clears .mmt-speaking
   const voiceSrc = fs.readFileSync(path.join(ROOT, 'voice-extension.js'), 'utf8');

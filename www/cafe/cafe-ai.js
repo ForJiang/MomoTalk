@@ -8,6 +8,12 @@ export const HALF_D = (GRID_D * CELL_SIZE) / 2; // 3.0m -> [-3, +3]
 
 export const LIPSYNC_SEQ = [401, 502, 706, 500, 700, 300, 706, 502];
 
+export function secureRandom() {
+  const value = new Uint32Array(1);
+  globalThis.crypto.getRandomValues(value);
+  return value[0] / 0x100000000;
+}
+
 const _groundTmp = new THREE.Vector3();
 const _headPosOut = new THREE.Vector3();
 
@@ -239,9 +245,9 @@ export class CafeStudentAgent {
 
     // AI state machine: 'idle' | 'walk' | 'approach_slot' | 'interact' | 'approach_exclusive' | 'exclusive_interact' | 'pat_reaction' | 'talking' | 'manual_clip'
     this.stateName = 'idle';
-    this.stateTimer = 1.6 + Math.random() * 2.2;
+    this.stateTimer = 1.6 + secureRandom() * 2.2;
     this.waypoints = [];
-    this.targetYaw = (Math.random() - 0.5) * 1.8;
+    this.targetYaw = (secureRandom() - 0.5) * 1.8;
     this.container.rotation.y = this.targetYaw;
 
     this.reservedFurnUid = null;
@@ -589,7 +595,7 @@ export class CafeStudentAgent {
     this.mouthMode = 'auto';
     if (!skipPlayIdle) {
       this.stateName = 'idle';
-      this.stateTimer = 1.5 + Math.random() * 1.8;
+      this.stateTimer = 1.5 + secureRandom() * 1.8;
       if (this.clips.idle) this.playClip(this.clips.idle, true);
     }
     this.hooks.onUpdateUI?.();
@@ -792,15 +798,15 @@ export class CafeStudentAgent {
         if (p && p.studentId === this.modelId) exclusiveCands.push({ furn: f, pair: p });
       }
     }
-    if (exclusiveCands.length > 0 && Math.random() < 0.58) {
-      const pick = exclusiveCands[Math.floor(Math.random() * exclusiveCands.length)];
+    if (exclusiveCands.length > 0 && secureRandom() < 0.58) {
+      const pick = exclusiveCands[Math.floor(secureRandom() * exclusiveCands.length)];
       if (this.inviteToExclusiveInteraction(pick.furn, pick.pair)) return;
     }
 
     const furnitureList = allPlaced.filter((f) => Array.isArray(f.slots) && f.slots.some((s) => !s.occupiedBy));
 
     // 68% chance pick a furniture interaction slot (preferring ones that already have a partner!)
-    if (furnitureList.length > 0 && Math.random() < 0.68) {
+    if (furnitureList.length > 0 && secureRandom() < 0.68) {
       const weighted = furnitureList.slice().sort((a, b) => {
         const aPartner = a.slots.some((s) => s.occupiedBy && s.socialPair) ? 1 : 0;
         const bPartner = b.slots.some((s) => s.occupiedBy && s.socialPair) ? 1 : 0;
@@ -808,7 +814,7 @@ export class CafeStudentAgent {
       });
       const pool = weighted[0].slots.some((s) => s.occupiedBy && s.socialPair)
         ? weighted[0]
-        : furnitureList[Math.floor(Math.random() * furnitureList.length)];
+        : furnitureList[Math.floor(secureRandom() * furnitureList.length)];
       if (this.inviteToFurniture(pool)) return;
     }
 
@@ -823,7 +829,7 @@ export class CafeStudentAgent {
       const p = cellCenterWorld(c.gx, c.gz);
       return Math.hypot(p.x - cur.x, p.z - cur.z) > 1.2;
     });
-    const chosen = (far.length ? far : cells)[Math.floor(Math.random() * (far.length ? far.length : cells.length))];
+    const chosen = (far.length ? far : cells)[Math.floor(secureRandom() * (far.length ? far.length : cells.length))];
     const startCell = worldToCell(cur.x, cur.z);
     const path = findGridPath(startCell, chosen, this.hooks.isCellWalkable);
     if (!path.length) {
@@ -853,7 +859,7 @@ export class CafeStudentAgent {
 
     // Phase 2 hook: exclusive official BA animation check goes here
     this.stateName = 'interact';
-    this.stateTimer = 5.5 + Math.random() * 4.5;
+    this.stateTimer = 5.5 + secureRandom() * 4.5;
     this.interactSettleY = slot.type === 'lounge' ? -0.05 : 0;
 
     // Choose clip + mouth + emote
@@ -1102,7 +1108,7 @@ export class CafeStudentAgent {
           this._beginSlotInteraction();
         } else {
           this.stateName = 'idle';
-          this.stateTimer = 2.0 + Math.random() * 2.5;
+          this.stateTimer = 2.0 + secureRandom() * 2.5;
           if (this.clips.idle) this.playClip(this.clips.idle);
         }
         return;
@@ -1124,7 +1130,7 @@ export class CafeStudentAgent {
             this._beginSlotInteraction();
           } else {
             this.stateName = 'idle';
-            this.stateTimer = 2.0 + Math.random() * 2.6;
+            this.stateTimer = 2.0 + secureRandom() * 2.6;
             if (this.clips.idle) this.playClip(this.clips.idle);
           }
         }
@@ -1142,7 +1148,7 @@ export class CafeStudentAgent {
       if (this.stateName === 'pat_reaction' || this.stateName === 'interact') {
         this.releaseSlot();
         this.stateName = 'idle';
-        this.stateTimer = 1.6 + Math.random() * 2.0;
+        this.stateTimer = 1.6 + secureRandom() * 2.0;
         this.mouthMode = 'auto';
         if (this.clips.idle) this.playClip(this.clips.idle);
         this.hooks.onUpdateUI?.();
