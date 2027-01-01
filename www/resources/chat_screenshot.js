@@ -562,9 +562,9 @@
   function loadImage(src, imageProxy) {
     if (!src || typeof src !== 'string') return Promise.resolve(null);
     var proxy = typeof imageProxy === 'string' ? imageProxy : '';
-    // 缓存 key 必须带上代理配置，避免启用 / 禁用代理时互相串用结果
+    var isHugeDataUrl = src.indexOf('data:') === 0 && src.length > 32768;
     var cacheKey = src + '\n' + proxy;
-    if (cacheKey in IMAGE_CACHE) return IMAGE_CACHE[cacheKey];
+    if (!isHugeDataUrl && (cacheKey in IMAGE_CACHE)) return IMAGE_CACHE[cacheKey];
 
     /** 第 2 / 3 段共用：把绝对地址编码后套进代理模板再加载 */
     function loadByProxy(url) {
@@ -584,13 +584,23 @@
         if (!httpsUrl || httpsUrl === absUrl) return null;
         return loadByProxy(httpsUrl);
       });
+    }).then(function (finalImg) {
+      // 失败不永久缓存，允许下次截图自动重试
+      if (!finalImg && !isHugeDataUrl && IMAGE_CACHE[cacheKey] === promise) {
+        delete IMAGE_CACHE[cacheKey];
+        var kIdx = IMAGE_CACHE_KEYS.indexOf(cacheKey);
+        if (kIdx !== -1) IMAGE_CACHE_KEYS.splice(kIdx, 1);
+      }
+      return finalImg;
     });
 
-    if (IMAGE_CACHE_KEYS.length >= MAX_IMAGE_CACHE) {
-      delete IMAGE_CACHE[IMAGE_CACHE_KEYS.shift()];
+    if (!isHugeDataUrl) {
+      if (IMAGE_CACHE_KEYS.length >= MAX_IMAGE_CACHE) {
+        delete IMAGE_CACHE[IMAGE_CACHE_KEYS.shift()];
+      }
+      IMAGE_CACHE_KEYS.push(cacheKey);
+      IMAGE_CACHE[cacheKey] = promise;
     }
-    IMAGE_CACHE_KEYS.push(cacheKey);
-    IMAGE_CACHE[cacheKey] = promise;
     return promise;
   }
 
@@ -1286,14 +1296,27 @@
    * 八、对外 API
    * ================================================================ */
 
+  var MAX_CANVAS_DIM = 16384;
+  var MAX_CANVAS_PIXELS = 64000000;
+
   function createCanvas(cfg, height) {
+    var safeH = Math.max(1, height);
+    var safeW = Math.max(1, cfg.width);
+    var dpr = cfg.dpr;
+    if (safeH * dpr > MAX_CANVAS_DIM) dpr = Math.min(dpr, MAX_CANVAS_DIM / safeH);
+    if (safeW * dpr > MAX_CANVAS_DIM) dpr = Math.min(dpr, MAX_CANVAS_DIM / safeW);
+    var pxCount = safeW * dpr * safeH * dpr;
+    if (pxCount > MAX_CANVAS_PIXELS) {
+      dpr = Math.min(dpr, Math.sqrt(MAX_CANVAS_PIXELS / (safeW * safeH)));
+    }
+    dpr = Math.max(0.5, dpr);
     var canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(cfg.width * cfg.dpr));
-    canvas.height = Math.max(1, Math.round(height * cfg.dpr));
+    canvas.width = Math.max(1, Math.min(MAX_CANVAS_DIM, Math.round(safeW * dpr)));
+    canvas.height = Math.max(1, Math.min(MAX_CANVAS_DIM, Math.round(safeH * dpr)));
     // 页面里直接按逻辑尺寸展示
-    canvas.style.width = cfg.width + 'px';
-    canvas.style.height = height + 'px';
-    return canvas;
+    canvas.style.width = safeW + 'px';
+    canvas.style.height = safeH + 'px';
+    return { canvas: canvas, dpr: dpr };
   }
 
   /**
@@ -1323,26 +1346,34 @@
       // 先把图片全部加载完（失败会得到 null），再测量与绘制
       loadAll(sources, cfg).then(
         function (imageMap) {
+          var measureCanvas = null;
           try {
-            var measureCanvas = document.createElement('canvas');
+            measureCanvas = document.createElement('canvas');
             measureCanvas.width = 1;
             measureCanvas.height = 1;
             var mctx = measureCanvas.getContext('2d');
             if (!mctx) throw new Error('ChatScreenshot: 无法创建 2D 测量上下文');
 
             var layout = buildLayout(mctx, boxes, cfg, imageMap, texts, student);
-            var canvas = createCanvas(cfg, layout.height);
+            measureCanvas.width = 0;
+            measureCanvas.height = 0;
+            measureCanvas = null;
+
+            var created = createCanvas(cfg, layout.height);
+            var canvas = created.canvas;
+            var effDpr = created.dpr;
             var ctx = canvas.getContext('2d');
             if (!ctx) throw new Error('ChatScreenshot: 无法创建 2D 绘图上下文');
 
             ctx.save();
-            ctx.scale(cfg.dpr, cfg.dpr);
+            ctx.scale(effDpr, effDpr);
             drawBackground(ctx, cfg, layout.height);
             drawNodes(ctx, layout.nodes, cfg);
             ctx.restore();
 
-            resolve({ canvas: canvas, width: cfg.width, height: layout.height });
+            resolve({ canvas: canvas, width: cfg.width, height: layout.height, dpr: effDpr });
           } catch (error) {
+            if (measureCanvas) { try { measureCanvas.width = 0; measureCanvas.height = 0; } catch (_) {} }
             reject(error);
           }
         },

@@ -85,6 +85,27 @@
     }
     return copy;
   }
+  let cardsIndexCache = null;
+  function getCardsIndex() {
+    if (cardsIndexCache) return cardsIndexCache;
+    const store = loadCardStore();
+    const sorted = Object.values(store).sort((a, b) => (b?.createdAt || 0) - (a?.createdAt || 0));
+    const byPrefix48 = new Map();
+    const shortList = [];
+    for (const c of sorted) {
+      if (!c || !c.anchor) continue;
+      if (c.anchor.length >= 48) {
+        const key = c.anchor.slice(0, 48);
+        let bucket = byPrefix48.get(key);
+        if (!bucket) { bucket = []; byPrefix48.set(key, bucket); }
+        bucket.push(c);
+      } else {
+        shortList.push(c);
+      }
+    }
+    cardsIndexCache = { byPrefix48, shortList };
+    return cardsIndexCache;
+  }
   function saveCardRecord(chatId, textAnchor, card) {
     if (!card) return;
     try {
@@ -109,6 +130,7 @@
         for (const k of keys.slice(0, keys.length - MAX_CARDS_CACHE)) delete store[k];
       }
       cardsSortedCache = null;
+      cardsIndexCache = null;
       localStorage.setItem(CARDS_KEY, JSON.stringify(store));
     } catch {}
   }
@@ -116,16 +138,21 @@
     const clean = String(bubbleText || '').trim();
     if (!clean) return null;
     const cid = chatId != null ? String(chatId) : '';
+    const matchCard = (c) => c && c.anchor && (!cid || !c.chatId || c.chatId === cid) && clean.startsWith(c.anchor.slice(0, 48));
     if (sessionMediaCards.size > 0) {
       const memList = [...sessionMediaCards.values()].reverse();
-      const memHit = memList.find((c) => c && c.anchor && (!cid || !c.chatId || c.chatId === cid) && clean.startsWith(c.anchor.slice(0, 48)));
+      const memHit = memList.find(matchCard);
       if (memHit) return memHit;
     }
-    if (!cardsSortedCache) {
-      const store = loadCardStore();
-      cardsSortedCache = Object.values(store).sort((a, b) => (b?.createdAt || 0) - (a?.createdAt || 0));
+    const idx = getCardsIndex();
+    if (clean.length >= 48) {
+      const bucket = idx.byPrefix48.get(clean.slice(0, 48));
+      if (bucket) {
+        const hit = bucket.find(matchCard);
+        if (hit) return hit;
+      }
     }
-    return cardsSortedCache.find((c) => c && c.anchor && (!cid || !c.chatId || c.chatId === cid) && clean.startsWith(c.anchor.slice(0, 48))) || null;
+    return idx.shortList.find(matchCard) || null;
   }
 
   function escHtml(s) {
@@ -205,25 +232,36 @@
 
     if (route.tier === 'lan' && cfg.lanUrl && window.mmtVoiceBridge && typeof window.mmtVoiceBridge.request === 'function') {
       const base = String(cfg.lanUrl).trim().replace(/\/+$/, '');
-      const url = /\/chat\/completions$/i.test(base) ? base : (base + '/chat/completions');
-      const r = await window.mmtVoiceBridge.request(url, {
-        method: 'POST',
-        timeoutMs: 90000,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: s.model || 'qwen2.5:7b',
-          messages,
-          temperature: Number.isFinite(Number(opts.temperature)) ? Number(opts.temperature) : 0.65,
-        }),
-      });
-      if (r && r.status >= 200 && r.status < 300 && r.text) {
-        let d = null;
-        try { d = JSON.parse(r.text); } catch {}
-        const txt = d?.choices?.[0]?.message?.content || d?.message?.content || '';
-        if (txt) return { text: String(txt).trim(), routeTier: 'lan' };
-      }
-      if (cfg.routeMode === 'lan' || !cloudReady) {
-        throw new Error('局域网桌面节点请求失败：' + (r?.error || ('HTTP ' + (r?.status || 0))));
+      const lanCheck = window.MmtAgentPhase4 && typeof window.MmtAgentPhase4.validateLanDesktopEndpoint === 'function'
+        ? window.MmtAgentPhase4.validateLanDesktopEndpoint(base)
+        : { ok: /^https?:\/\//i.test(base) };
+      if (!lanCheck.ok) {
+        if (cfg.routeMode === 'lan' || !cloudReady) {
+          throw new Error('局域网桌面节点地址无效：' + (lanCheck.reason || base));
+        }
+      } else {
+        const url = /\/chat\/completions$/i.test(base)
+          ? base
+          : (/\/v1$/i.test(base) ? (base + '/chat/completions') : (base + '/v1/chat/completions'));
+        const r = await window.mmtVoiceBridge.request(url, {
+          method: 'POST',
+          timeoutMs: 90000,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: s.model || 'qwen2.5:7b',
+            messages,
+            temperature: Number.isFinite(Number(opts.temperature)) ? Number(opts.temperature) : 0.65,
+          }),
+        });
+        if (r && r.status >= 200 && r.status < 300 && r.text) {
+          let d = null;
+          try { d = JSON.parse(r.text); } catch {}
+          const txt = d?.choices?.[0]?.message?.content || d?.message?.content || '';
+          if (txt) return { text: String(txt).trim(), routeTier: 'lan' };
+        }
+        if (cfg.routeMode === 'lan' || !cloudReady) {
+          throw new Error('局域网桌面节点请求失败：' + (r?.error || ('HTTP ' + (r?.status || 0))));
+        }
       }
     }
 
@@ -276,10 +314,6 @@
         background:#fff5f7;color:#d65571;font-size:13px;font-weight:700;cursor:pointer;flex:none;
         display:inline-flex;align-items:center;justify-content:center;gap:4px;transition:transform .12s,background .15s;}
       #mmt-agent-pill:active{transform:scale(.94);}
-      #mmt-quickchat-btn{height:30px;padding:0 10px;border-radius:999px;border:1px solid rgba(255,255,255,.45);
-        background:rgba(255,255,255,.22);color:#fff;font-size:12px;font-weight:600;cursor:pointer;
-        display:inline-flex;align-items:center;gap:4px;white-space:nowrap;-webkit-app-region:no-drag;}
-      #mmt-quickchat-btn:hover{background:rgba(255,255,255,.32);}
       .more-tile[data-action="agent_tools"] .more-tile-icon{background:#fdf0f6;}
       .more-tile[data-action="agent_tools"] .more-tile-icon svg{fill:#e56d84;}
       .mmt-agent-overlay{position:fixed;inset:0;background:rgba(26,20,28,.58);z-index:10050;
@@ -910,7 +944,7 @@
 
     const logListener = (ev) => {
       if (!ev || !ev.data || ev.data.__mmtCodeCanvas !== true) return;
-      if (activeIframe && ev.source !== activeIframe.contentWindow) return;
+      if (!activeIframe || ev.source !== activeIframe.contentWindow) return;
       appendConsoleLine(`[${ev.data.kind}] ${ev.data.text}`);
     };
     window.addEventListener('message', logListener);
@@ -974,6 +1008,10 @@
         pyWorker = new Worker(blobUrl);
         URL.revokeObjectURL(blobUrl);
       }
+      pyWorker.onerror = (err) => {
+        appendConsoleLine(`[worker error] ${String((err && err.message) || 'Worker 异常终止')}`);
+        resetPyWorker();
+      };
       pyWorker.onmessage = (e) => {
         const d = e.data || {};
         if (d.type === 'stdout' || d.type === 'stderr') {
@@ -1632,6 +1670,7 @@
           if (aud) { try { aud.currentTime = 0; aud.play(); } catch {} }
           timer = setInterval(() => {
             if (!document.body.contains(sbCanvas)) { clearInterval(timer); timer = null; return; }
+            if (document.hidden) return;
             drawAt(idx);
             idx = (idx + 1) % total;
           }, 90);
@@ -1708,29 +1747,19 @@
       tiles.appendChild(tile);
     }
 
-    // B. Top Header Quick Chat button (`⚡立即聊天`)
-    const listHeader = document.querySelector('#list-page .header');
-    if (listHeader && !document.getElementById('mmt-quickchat-btn')) {
-      const qcBtn = document.createElement('button');
-      qcBtn.type = 'button';
-      qcBtn.id = 'mmt-quickchat-btn';
-      qcBtn.textContent = '⚡ 立即聊天';
-      qcBtn.style.position = 'absolute';
-      qcBtn.style.right = '12px';
-      qcBtn.onclick = () => openQuickChat();
-      listHeader.style.position = listHeader.style.position || 'relative';
-      listHeader.appendChild(qcBtn);
-    }
-
-    // C. "More" Page Settings Row (`AI 工具与端侧模型`)
-    const moreMain = document.querySelector('#more-main .more-list:last-of-type') || document.querySelector('#more-main .more-list');
+    // B. "More" Page Settings Row (`AI 工具与端侧模型`)
+    const moreMain = document.getElementById('more-tools-list') || document.querySelector('#more-main .more-list:last-of-type') || document.querySelector('#more-main .more-list');
     if (moreMain && !document.getElementById('mmt-more-agent-entry')) {
-      const row = document.createElement('div');
+      const row = document.createElement('button');
+      row.type = 'button';
       row.id = 'mmt-more-agent-entry';
       row.className = 'more-list-item';
-      row.innerHTML = `<span>AI 工具箱与端侧本地模型</span><span class="more-arrow">›</span>`;
+      const labels = {"zh-CN": "AI 工具箱与本地模型", "zh-TW": "AI 工具箱與本機模型", "en": "AI tools & local models", "ja": "AI ツールとローカルモデル"};
+      row.innerHTML = `<span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/></svg></span>
+        <span>${labels[window.__MMT_LOCALE] || labels['zh-CN']}</span><span class="more-arrow" aria-hidden="true">›</span>`;
       row.onclick = () => openToolbox();
       moreMain.appendChild(row);
+      window.filterMoreSettings?.();
     }
   }
 

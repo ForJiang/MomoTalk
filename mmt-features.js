@@ -90,8 +90,8 @@
             if (nv !== v) { try { localStorage.setItem(k, nv); } catch {} }
           }
         }
-        try { localStorage.setItem(LAST_ASSET_BASE_KEY, cur); } catch {}
-        if (typeof chats !== 'undefined' && chats && typeof chats === 'object') {
+        const hasInMemChats = typeof chats !== 'undefined' && chats && typeof chats === 'object';
+        if (hasInMemChats) {
           Object.values(chats).forEach((arr) => {
             if (!Array.isArray(arr)) return;
             arr.forEach((b) => {
@@ -105,6 +105,7 @@
               });
             });
           });
+          try { localStorage.setItem(LAST_ASSET_BASE_KEY, cur); } catch {}
         }
       }
     } catch {}
@@ -119,19 +120,19 @@
     'zh-CN': {
       title: '新电脑部署指南',
       overviewH: '一分钟总览',
-      overviewP: 'MomoTalk 的本地模型对话目前暂仅支持 Ollama（默认地址 http://127.0.0.1:11434/v1），语音克隆可配合 voice-studio 使用；也可直接在通用设置中填写云端 OpenAI 兼容 API。注意：本地模型对话功能安卓版本暂时无法使用。',
-      rowA1: 'A 内置一键安装与拉取（推荐）', rowA2: '进入 更多 → 通用设置 → 连接 点击「拉取」，自动检测或内置命令安装 Ollama 并拉取模型', rowA3: 'Windows / macOS 开箱即用',
+      overviewP: 'MomoTalk 的本地模型对话目前暂仅支持 Ollama（默认地址 http://127.0.0.1:11434/v1），语音克隆可配合 voice-studio 使用；也可直接在AI 对话中填写云端 OpenAI 兼容 API。注意：本地模型对话功能安卓版本暂时无法使用。',
+      rowA1: 'A 内置一键安装与拉取（推荐）', rowA2: '进入 更多 → AI 对话 → 连接 点击「拉取」，自动检测或内置命令安装 Ollama 并拉取模型', rowA3: 'Windows / macOS 开箱即用',
       rowB1: 'B 迁移包 / 脚本', rowB2: '配合 Release 脚本批量迁移 voice-studio 与模型（需下载对应脚本）', rowB3: '需要离线迁移完整环境',
       methodAH: '内置 Ollama 下载命令与模型拉取',
       methodA: [
-        '1. 一键安装与配置：在 Windows / macOS 桌面版进入 更多 → 通用设置 → 连接，点击「拉取」即可自动检测本机 Ollama 与本地模型；如未安装，可在弹窗填写模型名（留空默认 qwen2.5:7b），自动校验并安装配置。',
+        '1. 一键安装与配置：在 Windows / macOS 桌面版进入 更多 → AI 对话 → 连接，点击「拉取」即可自动检测本机 Ollama 与本地模型；如未安装，可在弹窗填写模型名（留空默认 qwen2.5:7b），自动校验并安装配置。',
         '2. 内置官方安装命令：Windows PowerShell 执行 irm https://ollama.com/install.ps1 | iex；macOS 终端执行 curl -fsSL https://ollama.com/install.sh | sh。',
-        '3. 提示：本地模型对话功能安卓版本暂时无法使用，安卓端请在通用设置中填写云端 OpenAI 兼容 API。',
+        '3. 提示：本地模型对话功能安卓版本暂时无法使用，安卓端请在AI 对话中填写云端 OpenAI 兼容 API。',
       ],
       winH: 'Windows 用户提示',
       winP: '如果使用旧电脑迁移脚本，可配合 Release 中的 setup-momotalk.bat / make-migration-pack.bat；纯本地文本对话只需安装 Ollama 并拉取模型即可开箱使用。',
       methodBH: '方式 B：全套环境迁移/部署脚本',
-      methodB: ['1. 若需本地克隆语音（voice-studio），可运行配套 setup-momotalk 脚本部署运行环境。', '2. 启动服务后在通用设置 / 语音设置中完成就绪测试。'],
+      methodB: ['1. 若需本地克隆语音（voice-studio），可运行配套 setup-momotalk 脚本部署运行环境。', '2. 启动服务后在AI 对话 / 语音设置中完成就绪测试。'],
       dailyH: '日常使用',
       daily: ['聊天：发消息 AI 自动回复；点学生头像重新生成；发图会先识别图片内容再回复。', '语音：点消息旁的小喇叭，学生音色朗读；语音设置里可切 GPT-SoVITS / RVC 变声引擎。', '创作：聊天页顶部「播放」可做动画回放；更多面板可发回复框、好感故事、旁白；Demo 模式可手动扮演师生双方。', '语言：简/繁/EN/日 四语切换，学生名字同步官方译名。', '备份：菜单 文件 → 备份数据（Ctrl/Cmd+Shift+B），自选保存位置；换电脑导入备份即可。'],
       faqH: '常见问题',
@@ -141,14 +142,14 @@
     'zh-TW': {
       title: '新電腦部署指南',
       overviewH: '一分鐘總覽',
-      overviewP: 'MomoTalk 的本地模型對話目前暫僅支援 Ollama（預設位址 http://127.0.0.1:11434/v1），語音可搭配 voice-studio 使用；也可直接在一般設定填寫雲端 OpenAI 相容 API。',
+      overviewP: 'MomoTalk 的本地模型對話目前暫僅支援 Ollama（預設位址 http://127.0.0.1:11434/v1），語音可搭配 voice-studio 使用；也可直接在AI 對話填寫雲端 OpenAI 相容 API。',
       rowA1: 'A 安裝 Ollama（推薦）', rowA2: '前往 https://ollama.com/download 安裝並執行 ollama pull 拉取模型', rowA3: 'Windows / macOS 最快啟用',
       rowB1: 'B 遷移包 / 腳本', rowB2: '搭配 Release 腳本批次搬運 voice-studio 與模型', rowB3: '需要離線遷移完整環境',
       methodAH: '本地 Ollama 下載與遠端拉取模型',
       methodA: [
         '1. 前往 https://ollama.com/download 安裝 Ollama（Windows 可執行 winget install Ollama.Ollama），並保持背景執行。',
         '2. 終端機執行 ollama pull qwen2.5:7b（或輕量模型 ollama pull qwen2.5:1.5b），識圖可執行 ollama pull qwen2.5vl:3b；執行 ollama list 確認模型。',
-        '3. 前往 一般設定 → 連線（http://127.0.0.1:11434/v1），點「拉取」與「測試」即可對話。',
+        '3. 前往 AI 對話 → 連線（http://127.0.0.1:11434/v1），點「拉取」與「測試」即可對話。',
       ],
       winH: 'Windows 使用者',
       winP: '純文字對話只需安裝 Ollama 與模型即可使用；進階語音可搭配 setup-momotalk.bat。',
@@ -170,7 +171,7 @@
       methodA: [
         '1. Install Ollama from https://ollama.com/download (or run winget install Ollama.Ollama on Windows) and start it.',
         '2. Pull chat/vision models via terminal: ollama pull qwen2.5:7b (or lightweight ollama pull qwen2.5:1.5b), plus optional ollama pull qwen2.5vl:3b; check with ollama list.',
-        '3. Open General Settings → Connection (http://127.0.0.1:11434/v1), click Fetch and Test to start chatting.',
+        '3. Open AI chat → Connection (http://127.0.0.1:11434/v1), click Fetch and Test to start chatting.',
       ],
       winH: 'Windows Users',
       winP: 'For local text chat, installing Ollama and pulling a chat model is sufficient; use setup-momotalk.bat only if bundling voice-studio.',
@@ -179,7 +180,7 @@
       dailyH: 'Daily Tips',
       daily: ['Chat: AI replies automatically when enabled; click a student avatar to regenerate.', 'Voice: Click the speaker icon beside student bubbles; switch engines in Voice settings.', 'Backup: File → Back Up Data exports your chats and settings locally.'],
       faqH: 'FAQ',
-      faqs: [['Slow first voice/reply', 'Initial model cold-load may take 10–60s locally'], ['Change AI / Vision URL', 'General Settings → API URL / Vision API URL']],
+      faqs: [['Slow first voice/reply', 'Initial model cold-load may take 10–60s locally'], ['Change AI / Vision URL', 'AI chat → API URL / Vision API URL']],
       tip: 'All data stays on your device · ForJiang © 2026', pdf: 'Download PDF', pdfName: 'MomoTalk-Setup-Guide.pdf', ok: 'Got it',
     },
     ja: {
@@ -192,7 +193,7 @@
       methodA: [
         '1. https://ollama.com/download から Ollama をインストールし起動します（Windows は winget install Ollama.Ollama でも可）。',
         '2. ターミナルで ollama pull qwen2.5:7b（軽量版は ollama pull qwen2.5:1.5b）、視覚認識は ollama pull qwen2.5vl:3b を実行し、ollama list で確認します。',
-        '3. 一般設定 → 接続（http://127.0.0.1:11434/v1）で「取得」→「テスト」を実行すると対話できます。',
+        '3. AI チャット → 接続（http://127.0.0.1:11434/v1）で「取得」→「テスト」を実行すると対話できます。',
       ],
       winH: 'Windows ユーザー',
       winP: 'テキスト対話は Ollama の導入だけで開始できます。移行スクリプトは setup-momotalk.bat を使用してください。',
@@ -201,7 +202,7 @@
       dailyH: '使い方のヒント',
       daily: ['チャット：AI が自動返信します。生徒アバターをクリックすると再生成できます。', '音声：吹き出し横のスピーカーで再生、音声設定でエンジンを切り替えられます。'],
       faqH: 'よくある質問',
-      faqs: [['初回の応答や音声が遅い', 'ローカルモデルの初回ロードには 10〜60 秒かかる場合があります'], ['AI / 画像認識先を変えたい', '一般設定の API URL / Vision URL から変更できます']],
+      faqs: [['初回の応答や音声が遅い', 'ローカルモデルの初回ロードには 10〜60 秒かかる場合があります'], ['AI / 画像認識先を変えたい', 'AI チャットの API URL / Vision URL から変更できます']],
       tip: 'データはすべてローカル保存 · ForJiang © 2026', pdf: 'PDF をダウンロード', pdfName: 'MomoTalk-Setup-Guide.pdf', ok: '閉じる',
     },
   };
@@ -423,14 +424,18 @@
     return new Promise((resolve) => {
       if (!dataUrl) { try { localStorage.removeItem(MYAV_KEY); } catch {} resolve(''); return; }
       if (!isSafeAvatarUrl(dataUrl)) { resolve(''); return; }
+      const persist = (val) => {
+        if (!val || !isSafeAvatarUrl(val)) return '';
+        try { localStorage.setItem(MYAV_KEY, val); return val; } catch { return ''; }
+      };
       // 压缩到 256px 再存,避免 localStorage 膨胀(复用上游 compressImage)
       if (typeof window.compressImage === 'function') {
         window.compressImage(dataUrl, 256, 0.85).then((small) => {
-          const safe = isSafeAvatarUrl(small) ? small : (isSafeAvatarUrl(dataUrl) ? dataUrl : '');
-          if (safe) { try { localStorage.setItem(MYAV_KEY, safe); } catch {} }
-          resolve(safe);
-        }).catch(() => { try { localStorage.setItem(MYAV_KEY, dataUrl); } catch {} resolve(dataUrl); });
-      } else { try { localStorage.setItem(MYAV_KEY, dataUrl); } catch {} resolve(dataUrl); }
+          resolve(persist(isSafeAvatarUrl(small) ? small : dataUrl));
+        }).catch(() => resolve(''));
+      } else {
+        resolve(persist(dataUrl));
+      }
     });
   }
   function openMyAvatarModal() {

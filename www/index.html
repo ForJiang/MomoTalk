@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
+<link rel="preconnect" href="https://static.kivo.wiki" crossorigin>
 <link rel="icon" id="favicon" type="image/png" href="./resources/MomoTalk_favicon.png">
 <link rel="shortcut icon" id="favicon-shortcut" type="image/png" href="./resources/MomoTalk_favicon.png">
 <link rel="apple-touch-icon" id="apple-touch-icon" href="./resources/MomoTalk_favicon.png">
@@ -142,40 +143,75 @@
 
     <div id="more-page">
         <div class="more-header">
-            <div class="more-back-btn" id="more-back-btn" onclick="backToMoreMain()">
+            <button type="button" class="more-back-btn" id="more-back-btn" aria-label="返回" onclick="backToMoreMain()">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>
                 </svg>
-            </div>
+            </button>
             <div class="more-header-title" id="more-header-title"></div>
         </div>
         <div class="more-body">
             <div id="more-main" class="more-panel active">
-                <!-- 教程（首页列表首行） -->
-                <div class="more-list">
-                    <div class="more-list-item" onclick="openMoreSection('tutorial')">
-                        <span id="tutorial-entry"></span>
-                        <span class="more-arrow">›</span>
-                    </div>
+                <input type="search" id="more-search" placeholder="搜索设置" aria-label="搜索设置" autocomplete="off" oninput="filterMoreSettings()">
+                <div class="more-groups">
+                    <section>
+                        <h2 data-more-text="chatGroup">学生与聊天</h2>
+                        <div class="more-list" id="more-chat-list">
+                        <button type="button" class="more-list-item" onclick="openMoreSection('playback')">
+                            <span class="more-caption"><span id="playback-entry" data-more-text="playbackTitle">消息播放</span><small data-more-text="playbackHint">打字速度、动画预览与演示模式</small></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="more-list-item" onclick="openMoreSection('students')">
+                            <span class="more-caption"><span id="students-entry" data-more-text="studentsTitle">语音设置</span><small data-more-text="studentsHint">朗读、音色分配与语音引擎</small></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        </div>
+                    </section>
+                    <section>
+                        <h2 data-more-text="toolsGroup">AI 与扩展</h2>
+                        <div class="more-list" id="more-tools-list">
+                        <button type="button" class="more-list-item" onclick="openMoreSection('general')">
+                            <span class="more-caption"><span id="general-entry" data-more-text="generalTitle">AI 对话</span><small data-more-text="generalHint">连接、模型、角色人设与视觉识别</small></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="more-list-item" onclick="openMoreSection('cafe')" id="more-cafe-entry" hidden>
+                            <span class="more-caption"><span id="cafe-entry" data-more-text="cafeTitle">咖啡厅资源</span><small data-more-text="cafeHint">模型目录与资源导入</small></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        </div>
+                    </section>
+                    <section>
+                        <h2 data-more-text="preferencesGroup">偏好与数据</h2>
+                        <div class="more-list" id="more-preferences-list">
+                        <button type="button" class="more-list-item" onclick="openMoreSection('appearance')">
+                            <span class="more-caption"><span id="appearance-entry" data-more-text="appearanceTitle">外观与语言</span><small data-more-text="appearanceHint">主题、界面语言与我的头像</small></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="more-list-item" onclick="openMoreSection('data')">
+                            <span class="more-caption"><span id="data-entry" data-more-text="dataTitle">数据与备份</span><small data-more-text="dataHint">导入、导出、自动备份与清理</small></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        </div>
+                    </section>
+                    <section>
+                        <h2 data-more-text="helpGroup">帮助与支持</h2>
+                        <div class="more-list" id="more-help-list">
+                        <button type="button" class="more-list-item" onclick="openMoreSection('tutorial')">
+                            <span class="more-caption"><span id="tutorial-entry" data-more-text="tutorialTitle">使用教程</span></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="more-list-item" id="more-about-entry" onclick="openMoreSection('about')">
+                            <span class="more-caption"><span id="about-entry" data-more-text="aboutTitle">关于</span></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="more-list-item" onclick="openDonate()">
+                            <span class="more-caption"><span id="donate-entry" data-more-text="donateTitle">赞助开发者</span></span>
+                            <span class="more-arrow" aria-hidden="true">›</span>
+                        </button>
+                        </div>
+                    </section>
                 </div>
-                <div class="more-list">
-                    <div class="more-list-item" onclick="openDonate()">
-                        <span id="donate-entry"></span>
-                        <span class="more-arrow">›</span>
-                    </div>
-                    <div class="more-list-item" onclick="openMoreSection('about')">
-                        <span id="about-entry"></span>
-                        <span class="more-arrow">›</span>
-                    </div>
-                    <div class="more-list-item" onclick="openMoreSection('general')">
-                        <span id="general-entry"></span>
-                        <span class="more-arrow">›</span>
-                    </div>
-                    <div class="more-list-item" onclick="openMoreSection('students')">
-                        <span id="students-entry"></span>
-                        <span class="more-arrow">›</span>
-                    </div>
-                </div>
+                <p id="more-empty" role="status" data-more-text="emptySettings" hidden>没有找到相关设置</p>
             </div>
             <!-- 关于页 -->
             <div id="more-about" class="more-panel">
@@ -215,7 +251,11 @@
                 </div>
                 <div class="privacy-note" id="privacy-note" style="display:none;"></div>
             </div>
-            <div id="more-general" class="more-panel">
+            <div id="more-general" class="more-panel"></div>
+            <div id="more-cafe" class="more-panel"></div>
+            <div id="more-appearance" class="more-panel"></div>
+            <div id="more-playback" class="more-panel">
+                <div class="more-list" id="more-playback-options"></div>
                 <div class="about-card">
                     <div class="about-section-title" id="student-play-title"></div>
                     <div class="setting-row">
@@ -241,6 +281,9 @@
                     </div>
                     <div class="setting-hint" id="anim-preview-hint"></div>
                 </div>
+            </div>
+            <div id="more-data" class="more-panel">
+                <div class="more-list" id="more-data-actions"></div>
                 <div class="about-card">
                     <div class="about-section-title" id="general-backup-title"></div>
                     <div class="setting-row">
@@ -261,10 +304,11 @@
                         </div>
                     </div>
                 </div>
-                <div class="about-card">
+                <div class="about-card" id="more-cleanup">
                     <div class="about-section-title" id="general-data-title"></div>
-                    <button type="button" class="danger-text-btn" id="btn-clear-local-data" onclick="clearLocalData()"></button>
                     <div class="setting-hint" id="clear-local-data-hint"></div>
+                    <button type="button" class="danger-text-btn" id="btn-clear-local-data" onclick="clearLocalData()"></button>
+                    <div id="more-clear-all"></div>
                 </div>
             </div>
             <div id="more-tutorial" class="more-panel">
@@ -322,7 +366,7 @@
 
 </div>
 
-<script src="./resources/chat_screenshot.js"></script>
+<script defer src="./resources/chat_screenshot.js"></script>
 <script>
 const DATAS_URL = './resources/running_datas.json';
 
@@ -645,7 +689,8 @@ document.addEventListener('error', function (e) {
     let retries = parseInt(img.dataset.retries || '0', 10);
 
     // retries 0 / 1：保留 no-referrer 并通过限流队列（并发<=3）退避重拉，避免 400+ 头像二次并发轰炸 CDN
-    if (retries === 0 || retries === 1) {
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (!isOffline && (retries === 0 || retries === 1)) {
         const nextRetry = retries + 1;
         const delayMs = retries === 0 ? 250 : 650;
         img.dataset.retries = String(nextRetry);
@@ -661,7 +706,7 @@ document.addEventListener('error', function (e) {
     }
 
     // retries 2：若配置了 imageProxy，为外链静态资源尝试一次代理兜底
-    if (retries === 2) {
+    if (!isOffline && retries === 2) {
         img.dataset.retries = '3';
         const proxyTmpl = typeof screenshotImageProxy === 'function' ? screenshotImageProxy() : '';
         if (proxyTmpl && proxyTmpl.includes('{url}') && /^https?:\/\//i.test(origSrc) && !curSrc.includes('images.weserv.nl')) {
@@ -769,8 +814,14 @@ function fillStaticTexts() {
     set('dev-tag', T('developerTag', null, '开发者'));
     set('donate-entry', T('donateEntry', null, '赞赏 · Buy me a coffee'));
     set('about-entry', T('aboutTitle', null, '关于'));
-    set('general-entry', T('generalTitle', null, '通用设置'));
-    set('students-entry', T('studentsTitle', null, '学生设置'));
+    document.querySelectorAll('[data-more-text]').forEach(el => {
+        el.textContent = T(el.dataset.moreText, null, el.textContent);
+    });
+    const search = document.getElementById('more-search');
+    search.placeholder = T('searchSettings', null, '搜索设置');
+    search.setAttribute('aria-label', search.placeholder);
+    document.getElementById('more-back-btn').setAttribute('aria-label', T('settingsBack', null, '返回'));
+    set('students-entry', T('studentsTitle', null, '语音设置'));
     set('appinfo-title', T('appInfoTitle', null, '应用信息'));
     set('version-label', T('versionLabel', null, '版本'));
     set('contact-title', T('contactTitle', null, '联系我们'));
@@ -792,7 +843,7 @@ function fillStaticTexts() {
     set('btn-backup-reset-dir', T('autoBackupDirReset', null, '恢复默认'));
     set('general-data-title', T('generalDataTitle', null, '本地数据'));
     set('btn-clear-local-data', T('clearLocalData', null, '删除本地数据'));
-    set('clear-local-data-hint', T('clearLocalDataHint', null, '删除后无法恢复，建议先在右上角导出备份。'));
+    set('clear-local-data-hint', T('clearLocalDataHint', null, '清除聊天记录、学生和播放设置。此操作无法撤销，请先备份。'));
     set('student-play-title', T('studentPlayTitle', null, '播放设置'));
     set('anim-time-label', T('animTimeLabel', null, '打字动画时间'));
     set('anim-time-input-label', T('animTimeInputLabel', null, '键盘输入'));
@@ -1312,21 +1363,58 @@ function switchToMore() {
     setActiveNav('more');
     // 若上次停留在"关于/通用设置/学生设置"子页，回到"更多"主菜单，
     // 否则点底部"更多"看起来毫无反应
+    moreHomeOffset = 0;
+    moreFocus = null;
+    document.getElementById('more-search').value = '';
+    filterMoreSettings();
     backToMoreMain();
     fillDeveloperInfo();
 }
 
+// Only index menu labels and static keywords, never form values or stored credentials.
+function filterMoreSettings() {
+    const query = document.getElementById('more-search').value.trim().toLowerCase();
+    let results = 0;
+    for (const group of document.querySelectorAll('#more-main section')) {
+        const caption = group.querySelector('h2').textContent;
+        let visible = 0;
+        for (const row of group.querySelectorAll('.more-list-item')) {
+            const key = row.querySelector('[data-more-text]')?.dataset.moreText;
+            const keywords = key ? T(key + 'Search', null, ' ') : '';
+            const match = (caption + ' ' + row.textContent + ' ' + keywords).toLowerCase().includes(query);
+            row.classList.toggle('more-filtered', !match);
+            if (match && !row.hidden) visible++;
+        }
+        group.hidden = !visible;
+        results += visible;
+    }
+    document.getElementById('more-empty').hidden = results > 0;
+}
+
+let moreHomeOffset = 0;
+let moreFocus = null;
 function openMoreSection(name) {
-    document.querySelectorAll('.more-panel').forEach(el => el.classList.remove('active'));
     const sec = document.getElementById('more-' + name);
-    if (!sec) return;
+    if (!sec || !sec.classList.contains('more-panel')) return;
+    const body = document.querySelector('.more-body');
+    const home = document.getElementById('more-main');
+    if (home.classList.contains('active')) {
+        moreHomeOffset = body.scrollTop;
+        moreFocus = document.activeElement?.closest('#more-main .more-list-item') || null;
+    }
+    document.querySelectorAll('.more-panel').forEach(el => el.classList.remove('active'));
     sec.classList.add('active');
+    body.scrollTop = 0;
     // 需求：打开「更多」的栏目后隐藏下方导航栏
     document.querySelector('.bottom-nav').classList.add('hidden');
 
     const titles = {
         about: T('aboutTitle', null, '关于'),
-        general: T('generalTitle', null, '通用设置'),
+        general: T('generalTitle', null, 'AI 对话'),
+        playback: T('playbackTitle', null, '消息播放'),
+        appearance: T('appearanceTitle', null, '外观与语言'),
+        data: T('dataTitle', null, '数据与备份'),
+        cafe: T('cafeTitle', null, '咖啡厅资源'),
         tutorial: T('tutorialTitle', null, '教程'),
         students: T('studentsTitle', null, '学生设置')
     };
@@ -1334,7 +1422,9 @@ function openMoreSection(name) {
     document.getElementById('more-back-btn').classList.add('show');
 
     if (name === 'about') fillAboutInfo();
-    else if (name === 'general') { updateGeneralUI(); updateSettingsUI(); refreshAutoBackupDirUI(); }
+    else if (name === 'playback') { updateGeneralUI(); updateSettingsUI(); }
+    else if (name === 'data') { updateSettingsUI(); refreshAutoBackupDirUI(); }
+    else if (name === 'cafe') window.mmtCafeHost?.refreshPackStatus();
     else if (name === 'tutorial') loadVideos();
     else if (name === 'students') { updateSettingsUI(); renderCustomStudentsUI(); }
 }
@@ -1345,6 +1435,9 @@ function backToMoreMain() {
     document.getElementById('more-header-title').textContent = T('moreTitle', null, '更多');
     document.getElementById('more-back-btn').classList.remove('show');
     document.querySelector('.bottom-nav').classList.remove('hidden');
+    document.querySelector('.more-body').scrollTop = moreHomeOffset;
+    moreFocus?.focus({ preventScroll: true });
+    moreFocus = null;
 }
 
 function expandStudents(rawList) {
@@ -1361,7 +1454,12 @@ function expandStudents(rawList) {
         const shortName = givenCn || familyCn || fullName;
 
         const introduction = pickDescription(raw);
-        const gallery = normalizeGallery(raw.gallery);
+        const rawGallery = raw.gallery;
+        let cachedGallery = null;
+        const getLazyGallery = () => {
+            if (cachedGallery === null) cachedGallery = normalizeGallery(rawGallery);
+            return cachedGallery;
+        };
 
         const familyName = raw.familyName || {};
         const givenName = raw.givenName || {};
@@ -1397,7 +1495,7 @@ function expandStudents(rawList) {
         while (usedIds.has(mainId)) mainId = mainId * 100 + 1;
         usedIds.add(mainId);
 
-        result.push({
+        const mainEntry = {
             id: mainId,
             baseId: baseId,
             skinIndex: mainSkinIndex,
@@ -1407,10 +1505,11 @@ function expandStudents(rawList) {
             introduction: introduction,
             familyName: familyName,
             givenName: givenName,
-            gallery: gallery,
             skinName: '',
             searchText: [fullName, familyCn, givenCn].filter(Boolean).join(' ').toLowerCase()
-        });
+        };
+        Object.defineProperty(mainEntry, 'gallery', { enumerable: true, configurable: true, get: getLazyGallery });
+        result.push(mainEntry);
 
         skinList.forEach((skin, idx) => {
             if (idx === mainSkinIndex) return;
@@ -1434,7 +1533,7 @@ function expandStudents(rawList) {
             ) || baseAvatar;
             const displayName = fullName + '（' + skinName + '）';
 
-            result.push({
+            const skinEntry = {
                 id: entryId,
                 baseId: baseId,
                 skinIndex: idx,
@@ -1444,10 +1543,11 @@ function expandStudents(rawList) {
                 introduction: introduction,
                 familyName: familyName,
                 givenName: givenName,
-                gallery: gallery,
                 skinName: skinName,
                 searchText: [fullName, skinName, familyCn, givenCn].filter(Boolean).join(' ').toLowerCase()
-            });
+            };
+            Object.defineProperty(skinEntry, 'gallery', { enumerable: true, configurable: true, get: getLazyGallery });
+            result.push(skinEntry);
         });
     });
 
@@ -1702,7 +1802,9 @@ async function loadLibrary() {
     }
 
     try {
-        const res = await fetch(url, { cache: 'no-cache' });
+        const pref = (url === './resources/students.json' && prefetchedStudentsPromise) ? prefetchedStudentsPromise : null;
+        prefetchedStudentsPromise = null;
+        const res = (pref ? await pref : null) || await fetch(url);
         if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + res.statusText);
         const data = await res.json();
         if (!Array.isArray(data)) throw new Error('students.json 的顶层结构应为数组');
@@ -2342,6 +2444,12 @@ function openChat(chatId) {
     const headerAvatar = document.getElementById('chat-header-avatar');
     headerAvatar.dataset.fallback = fallbackAvatar(stu.displayName);
     headerAvatar.removeAttribute('data-retries');
+    delete headerAvatar.dataset.origSrc;
+    delete headerAvatar.dataset.activeSrc;
+    delete headerAvatar.dataset.retryUrl;
+    delete headerAvatar.dataset.proxyUrl;
+    delete headerAvatar.dataset.normalizedOnce;
+    delete headerAvatar.dataset.failedSrc;
     headerAvatar.src = stu.avatar || fallbackAvatar(stu.displayName);
     document.getElementById('chat-header-name').textContent = stu.displayName;
 
@@ -2497,7 +2605,7 @@ function bindImageAutoScrollForNodes(container, roots) {
     for (let i = 0; i < roots.length; i++) {
         const root = roots[i];
         if (!root || typeof root.querySelectorAll !== 'function') continue;
-        root.querySelectorAll('img').forEach(img => {
+        root.querySelectorAll('img.msg-image, img.emoji-img').forEach(img => {
             if (img.complete) return;
             img.addEventListener('load', () => {
                 if (!currentStudentId || playback) return;
@@ -2697,7 +2805,7 @@ function renderChat() {
 // 图片是懒加载/异步加载的：加载完成后如果用户仍在底部附近，就继续贴底，
 // 否则（用户正在往上翻）不要打扰。
 function bindImageAutoScroll(container) {
-    container.querySelectorAll('img').forEach(img => {
+    container.querySelectorAll('img.msg-image, img.emoji-img').forEach(img => {
         if (img.complete) return;
         img.addEventListener('load', () => {
             if (!currentStudentId || playback) return;
@@ -2971,8 +3079,16 @@ function sendEmoji(index) {
 
 function compressImage(dataUrl, maxSide, quality) {
     return new Promise((resolve, reject) => {
+        const raw = String(dataUrl || '');
+        // 保留动态 GIF 原图（<= 2.5MB），避免画到 canvas 变成静态第一帧
+        if (/^data:image\/gif;base64,/i.test(raw) && raw.length <= 3500000) {
+            resolve(raw);
+            return;
+        }
+        const keepAlpha = /^data:image\/(png|webp);base64,/i.test(raw);
         const img = new Image();
         img.onload = () => {
+            const canvas = document.createElement('canvas');
             try {
                 let w = img.naturalWidth || img.width;
                 let h = img.naturalHeight || img.height;
@@ -2980,18 +3096,33 @@ function compressImage(dataUrl, maxSide, quality) {
                 const scale = Math.min(1, maxSide / Math.max(w, h));
                 w = Math.max(1, Math.round(w * scale));
                 h = Math.max(1, Math.round(h * scale));
-                const canvas = document.createElement('canvas');
                 canvas.width = w;
                 canvas.height = h;
                 const ctx = canvas.getContext('2d');
-                ctx.fillStyle = '#ffffff';
-                ctx.fillRect(0, 0, w, h);
+                if (!keepAlpha) {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, w, h);
+                }
                 ctx.drawImage(img, 0, 0, w, h);
-                resolve(canvas.toDataURL('image/jpeg', quality));
-            } catch (err) { reject(err); }
+                let out = '';
+                if (keepAlpha) {
+                    out = canvas.toDataURL('image/webp', quality);
+                    if (!out || !out.startsWith('data:image/webp')) {
+                        out = canvas.toDataURL('image/png');
+                    }
+                } else {
+                    out = canvas.toDataURL('image/jpeg', quality);
+                }
+                resolve(out);
+            } catch (err) {
+                reject(err);
+            } finally {
+                canvas.width = 0;
+                canvas.height = 0;
+            }
         };
         img.onerror = () => reject(new Error('图片解析失败'));
-        img.src = dataUrl;
+        img.src = raw;
     });
 }
 
@@ -3868,6 +3999,8 @@ function screenshotImageProxy() {
     return typeof sc.imageProxy === 'string' ? sc.imageProxy.trim() : '';
 }
 
+let screenshotReqSeq = 0;
+
 function takeScreenshot() {
     if (!currentStudentId) return;
     if (playback) stopPlayback(false);
@@ -3882,6 +4015,7 @@ function takeScreenshot() {
         showToast(T('screenshotUnavailable', null, '截图模块未加载，请检查 resources/chat_screenshot.js'));
         return;
     }
+    const reqId = ++screenshotReqSeq;
     const content = document.getElementById('chat-content');
     const width = Math.max(300, Math.min(460, (content ? content.clientWidth : 360)));
     showModal(T('screenshotTitle', null, '聊天截图'),
@@ -3900,8 +4034,28 @@ function takeScreenshot() {
         }
     }).then(res => {
         const canvas = res && res.canvas ? res.canvas : res;
-        if (!canvas || typeof canvas.toDataURL !== 'function') throw new Error('截图模块返回格式错误');
+        const releaseCanvas = () => {
+            if (canvas) { try { canvas.width = 0; canvas.height = 0; } catch {} }
+        };
+        if (reqId !== screenshotReqSeq || !modalOverlay.classList.contains('active')) {
+            releaseCanvas();
+            return;
+        }
+        if (!canvas || typeof canvas.toDataURL !== 'function') {
+            releaseCanvas();
+            throw new Error('截图模块返回格式错误');
+        }
         const showPreview = (previewSrc, blobObj) => {
+            if (reqId !== screenshotReqSeq || !modalOverlay.classList.contains('active')) {
+                if (previewSrc && previewSrc.startsWith('blob:')) { try { URL.revokeObjectURL(previewSrc); } catch {} }
+                return;
+            }
+            if (!previewSrc || previewSrc === 'data:,') {
+                showModal(T('screenshotFailTitle', null, '截图失败'),
+                    `<div style="font-size:13px;color:#666;line-height:1.7;text-align:center;">${escapeHtml(T('screenshotTooLong', null, '对话过长超出浏览器画布限制，建议分段导出截图。'))}</div>`,
+                    [{ text: T('notReadyOk', null, '知道了'), class: 'confirm', onClick: closeModal }]);
+                return;
+            }
             const html = `<div class="screenshot-wrap"><img id="screenshot-preview-img" src="${previewSrc}" alt=""></div>`;
             showModal(T('screenshotTitle', null, '聊天截图'), html, [
                 {
@@ -3914,21 +4068,26 @@ function takeScreenshot() {
                 },
                 { text: T('closeBtn', null, '关闭'), class: 'cancel', onClick: closeModal }
             ]);
+            if (previewSrc.startsWith('blob:')) activeModalObjectUrls.push(previewSrc);
         };
         if (typeof canvas.toBlob === 'function') {
             canvas.toBlob(blob => {
+                const fallbackUrl = blob ? '' : (() => { try { return canvas.toDataURL('image/png'); } catch { return ''; } })();
+                releaseCanvas();
                 if (!blob) {
-                    showPreview(canvas.toDataURL('image/png'), null);
+                    showPreview(fallbackUrl, null);
                     return;
                 }
                 const objUrl = URL.createObjectURL(blob);
-                activeModalObjectUrls.push(objUrl);
                 showPreview(objUrl, blob);
             }, 'image/png');
         } else {
-            showPreview(canvas.toDataURL('image/png'), null);
+            const dataUrl = canvas.toDataURL('image/png');
+            releaseCanvas();
+            showPreview(dataUrl, null);
         }
     }).catch(err => {
+        if (reqId !== screenshotReqSeq) return;
         console.error('截图失败：', err);
         showModal(T('screenshotFailTitle', null, '截图失败'),
             `<div style="font-size:13px;color:#666;line-height:1.7;text-align:center;word-break:break-all;">
@@ -4118,7 +4277,7 @@ function initChatInteractions() {
         if (dx * dx + dy * dy > 64) clearPress();
     }, { passive: true });
 
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => {
+    ['pointerup', 'pointercancel', 'pointerleave', 'scroll'].forEach(ev => {
         container.addEventListener(ev, clearPress, { passive: true });
     });
 
@@ -4259,7 +4418,7 @@ function bindSwipeBack(pageEl, onBack) {
     let startX = 0, startY = 0, tracking = false, dx = 0, active = false;
 
     const ignoreTarget = target => !!(target && target.closest &&
-        target.closest('textarea, input, .setting-range, .emoji-grid, .more-tiles, .screenshot-wrap, .box-edit-list'));
+        target.closest('textarea, input, .setting-range, .emoji-grid, .more-tiles, .screenshot-wrap, .box-edit-list, .mmt-think-body, .diff-chips, .mmt-agent-overlay, #mmt-wp-overlay, #mmt-persona-overlay, #mmt-ollama-overlay'));
 
     pageEl.addEventListener('touchstart', e => {
         if (!e.touches || !e.touches.length) return;
@@ -4331,9 +4490,17 @@ function legacyChatsKey() { return CONFIG.storage.legacyChatsKey || 'momotalk_ch
 
 function saveMyStudents() {
     bumpDataRevision();
+    let ok = true;
     try { localStorage.setItem(myKey(), JSON.stringify(myStudents)); }
-    catch (e) { console.error('保存我的学生失败：', e); }
+    catch (e) { ok = false; console.error('保存我的学生失败：', e); }
+    try {
+        if (window.mmtShell && typeof window.mmtShell.setUnread === 'function') {
+            const totalUnread = myStudents.reduce((n, s) => n + (Number(s && s.unread) || 0), 0);
+            window.mmtShell.setUnread(totalUnread);
+        }
+    } catch {}
     try { window.dispatchEvent(new CustomEvent('mmt:contacts-updated')); } catch {}
+    return ok;
 }
 
 let quotaWarned = false;
@@ -4352,10 +4519,10 @@ function flushSaveChats(force) {
         clearTimeout(saveChatsTimer);
         saveChatsTimer = null;
     }
-    if (!saveChatsDirty && !force) return;
+    if (!saveChatsDirty && !force) return true;
     saveChatsDirty = false;
     lastSaveChatsFlushTs = performance.now();
-    try { localStorage.setItem(chatsKey(), JSON.stringify(chats)); scheduleAutoBackup(); }
+    try { localStorage.setItem(chatsKey(), JSON.stringify(chats)); scheduleAutoBackup(); return true; }
     catch (e) {
         console.error('保存聊天记录失败：', e);
         // 配额写满时原实现只写 console，界面照常显示、刷新后消息却消失；这里明确提示一次
@@ -4367,6 +4534,7 @@ function flushSaveChats(force) {
                 </div>
             `, [{ text: T('notReadyOk', null, '知道了'), class: 'confirm', onClick: closeModal }]);
         }
+        return false;
     }
 }
 
@@ -4461,8 +4629,20 @@ function exportData() {
 function importData(event) {
     const file = event.target.files[0];
     if (!file) return;
+    if (file.size && file.size > 32 * 1024 * 1024) {
+        event.target.value = '';
+        showModal(T('importFailTitle', null, '导入失败'),
+            `<div style="font-size:13px;color:#666;line-height:1.7;">${escapeHtml(T('importTooLarge', null, '备份文件超过 32 MB 上限，无法直接导入。'))}</div>`,
+            [{ text: T('closeBtn', null, '关闭'), class: 'confirm', onClick: closeModal }]);
+        return;
+    }
 
     const reader = new FileReader();
+    reader.onerror = function () {
+        showModal(T('importFailTitle', null, '导入失败'),
+            `<div style="font-size:13px;color:#666;line-height:1.7;">${escapeHtml(T('importReadFail', null, '无法读取所选文件。'))}</div>`,
+            [{ text: T('closeBtn', null, '关闭'), class: 'confirm', onClick: closeModal }]);
+    };
     reader.onload = function (e) {
         try {
             const parsed = JSON.parse(e.target.result);
@@ -4511,15 +4691,34 @@ function importData(event) {
 
             if (!libraryReady) throw new Error(T('importLibNotReady', null, '学生资料尚未加载完成'));
 
+            const prevMyStudents = myStudents.slice();
+            const prevCustomStudents = customStudents.slice();
+            const prevChatsSnapshot = Object.assign({}, chats);
+
             if (importedCustomStudents && importedCustomStudents.length) {
                 const customIds = new Set(customStudents.map(s => s.id));
+                const newlyAddedCustom = [];
                 importedCustomStudents.forEach(rec => {
                     if (customIds.has(rec.id)) return;
                     customStudents.push(rec);
                     customIds.add(rec.id);
+                    newlyAddedCustom.push(rec);
                 });
                 saveCustomStudents();
                 mergeCustomStudentsIntoLibrary();
+                if (newlyAddedCustom.length) {
+                    try {
+                        const pMap = JSON.parse(localStorage.getItem('mmt_ai_persona_v1') || '{}');
+                        let pChanged = false;
+                        newlyAddedCustom.forEach(rec => {
+                            if (rec.persona && !pMap[String(rec.id)]) {
+                                pMap[String(rec.id)] = rec.persona;
+                                pChanged = true;
+                            }
+                        });
+                        if (pChanged) localStorage.setItem('mmt_ai_persona_v1', JSON.stringify(pMap));
+                    } catch {}
+                }
             }
 
             const existing = new Set(myStudents.map(s => s.id));
@@ -4560,10 +4759,23 @@ function importData(event) {
                         if (knownChatIds.has(k) && incomingNew.length) chatMerged++;
                     }
                 });
-                saveChats();
             }
 
-            saveMyStudents();
+            const chatsSaved = importedChats ? flushSaveChats(true) : true;
+            const studentsSaved = chatsSaved ? saveMyStudents() : false;
+            if (!chatsSaved || !studentsSaved) {
+                // 配额不足时回滚内存态，防止假成功弹窗覆盖“本地存储已满”提示
+                myStudents = prevMyStudents;
+                customStudents = prevCustomStudents;
+                chats = prevChatsSnapshot;
+                mergeCustomStudentsIntoLibrary();
+                renderContactList();
+                renderCustomStudentsUI();
+                showModal(T('storageFullTitle', null, '本地存储已满'),
+                    `<div style="font-size:13px;color:#666;line-height:1.7;">${escapeHtml(T('storageFullBody', null, '浏览器本地存储空间不足，导入数据未能完整保存，已自动回滚。建议先清理不再需要的会话后重试。'))}</div>`,
+                    [{ text: T('closeBtn', null, '关闭'), class: 'confirm', onClick: closeModal }]);
+                return;
+            }
             renderContactList();
             renderCustomStudentsUI();
 
@@ -4606,6 +4818,7 @@ function revokeModalObjectUrls() {
 }
 
 function showModal(title, bodyHtml, actions) {
+    revokeModalObjectUrls();
     modalTitle.textContent = title;
     modalBody.innerHTML = bodyHtml;
     modalActions.innerHTML = '';
@@ -4628,8 +4841,21 @@ modalOverlay.addEventListener('click', e => {
     if (e.target === modalOverlay) closeModal();
 });
 
+function hasVisibleExtensionOverlay() {
+    if (document.querySelector('.mmt-agent-overlay')) return true;
+    const wp = document.getElementById('mmt-wp-overlay');
+    if (wp && wp.classList.contains('open')) return true;
+    const ids = ['mmt-persona-overlay', 'mmt-ollama-overlay', 'mmt-deploy-overlay', 'mmt-donate-overlay', 'mmt-clear-overlay', 'mmt-myavatar-overlay', 'mmt-wechat-qr-overlay', 'mmt-random-confirm-overlay'];
+    for (let i = 0; i < ids.length; i++) {
+        const el = document.getElementById(ids[i]);
+        if (el && el.style.display !== 'none') return true;
+    }
+    return false;
+}
+
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
+        if (hasVisibleExtensionOverlay()) return;
         if (modalOverlay.classList.contains('active')) closeModal();
         else if (morePanelOpen) closeMorePanel();
         else if (playback) stopPlayback(false);
@@ -4680,7 +4906,11 @@ window.resetAutoBackupDir = resetAutoBackupDir;
 window.openAutoBackupDir = openAutoBackupDir;
 window.refreshAutoBackupDirUI = refreshAutoBackupDirUI;
 
+let prefetchedStudentsPromise = null;
+
 (async function boot() {
+    // 并行预取默认学生资料，消除 running_datas.json -> students.json 串行瀑布等待
+    try { prefetchedStudentsPromise = fetch('./resources/students.json').catch(() => null); } catch {}
     await loadConfig();
     loadSettings();
     loadCustomStudents();

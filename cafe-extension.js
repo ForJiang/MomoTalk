@@ -151,7 +151,7 @@
     return (cl && typeof cl.contains === 'function' && cl.contains('mmt-dark')) ? 'dark' : 'light';
   }
 
-  // ── 样式注入（导航、桌面/网页分屏、通用设置卡片）──────────────────────────────
+  // ── 样式注入（导航、桌面/网页分屏、咖啡厅资源卡片）──────────────────────────────
   function ensureStyles() {
     if (document.getElementById('mmt-cafe-style')) return;
     const st = document.createElement('style');
@@ -221,6 +221,7 @@
 
   let cafeMode = 'chat'; // 'chat' | 'cafe' | 'split'
   let cafeFrame = null;
+  let cafeFrameReady = false;
   let lastPackStatus = null;
   let pendingFocusStudent = null;
   let chatObserver = null;
@@ -389,6 +390,7 @@
       shell.prepend(winbar);
     }
     if (!cafeFrame) {
+      cafeFrameReady = false;
       cafeFrame = document.createElement('iframe');
       cafeFrame.id = 'mmt-cafe-frame';
       cafeFrame.className = 'mmt-cafe-frame-loading';
@@ -398,7 +400,7 @@
       cafeFrameRevealTimer = setTimeout(revealCafeFrame, 1500);
       cafeFrame.src = './cafe/index.html?locale=' + encodeURIComponent(locKey()) + '&theme=' + encodeURIComponent(currentTheme());
       shell.appendChild(cafeFrame);
-    } else {
+    } else if (cafeFrameReady) {
       revealCafeFrame();
       postToFrame({
         type: 'mmt-cafe:init',
@@ -428,6 +430,7 @@
   async function closeCafe() {
     cafeOpenSeq += 1;
     cafeMode = 'chat';
+    cafeFrameReady = false;
     pendingFocusStudent = null;
     stopChatBubbleWatcher();
     if (cafeFrameRevealTimer) {
@@ -490,6 +493,7 @@
     }
 
     if (msg.type === 'mmt-cafe:ready') {
+      cafeFrameReady = true;
       revealCafeFrame();
       const st = lastPackStatus || await refreshPackStatus();
       lastSentCafeTheme = currentTheme();
@@ -611,7 +615,7 @@
     });
   }
 
-  // ── DOM 注入：底部「咖啡厅」Tab + 「去咖啡厅见TA」瓷贴 + 通用设置资源包卡片 ──
+  // ── DOM 注入：底部「咖啡厅」Tab + 「去咖啡厅见TA」瓷贴 + 咖啡厅资源卡片 ──
   function injectBottomNavTab() {
     const nav = document.querySelector('.bottom-nav');
     const moreBtn = document.getElementById('nav-more-btn');
@@ -674,7 +678,7 @@
   }
 
   function injectGeneralSettingsCard() {
-    const mg = document.getElementById('more-general');
+    const mg = document.getElementById('more-cafe') || document.getElementById('more-general');
     if (!mg || document.getElementById('mmt-cafe-pack-card')) return false;
     const card = document.createElement('div');
     card.className = 'about-card';
@@ -726,6 +730,9 @@
       await refreshPackStatus();
     };
     mg.appendChild(card);
+    const entry = document.getElementById('more-cafe-entry');
+    if (entry) entry.hidden = false;
+    window.filterMoreSettings?.();
     refreshPackStatus();
     return true;
   }

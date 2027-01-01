@@ -60,8 +60,26 @@ export function normalizeAngleDiff(a, b) {
   return d;
 }
 
+const _ASTAR_CELLS = GRID_W * GRID_D;
+const _astarG = new Float32Array(_ASTAR_CELLS);
+const _astarF = new Float32Array(_ASTAR_CELLS);
+const _astarParent = new Int16Array(_ASTAR_CELLS);
+const _astarState = new Uint8Array(_ASTAR_CELLS); // 0=unseen, 1=open, 2=closed
+const _astarOpen = new Int16Array(_ASTAR_CELLS);
+const _ASTAR_DIRS = [
+  1, 0, 1,
+  -1, 0, 1,
+  0, 1, 1,
+  0, -1, 1,
+  1, 1, 1.4142135,
+  1, -1, 1.4142135,
+  -1, 1, 1.4142135,
+  -1, -1, 1.4142135,
+];
+
 /**
  * Lightweight 8-directional A* on the 16x12 grid, preventing diagonal corner clipping.
+ * Uses flat module-level TypedArrays (192 cells) for zero-allocation pathfinding.
  */
 export function findGridPath(startCell, goalCell, isWalkableFn) {
   const clampCell = (c) => ({
@@ -96,53 +114,69 @@ export function findGridPath(startCell, goalCell, isWalkableFn) {
   goal = findNearestWalkable(goal);
   if (start.gx === goal.gx && start.gz === goal.gz) return [];
 
-  const key = (gx, gz) => `${gx},${gz}`;
-  const open = new Map();
-  const closed = new Set();
-  const startKey = key(start.gx, start.gz);
-  const h = (ax, az) => Math.hypot(goal.gx - ax, goal.gz - az);
-  open.set(startKey, { gx: start.gx, gz: start.gz, g: 0, f: h(start.gx, start.gz), parent: null });
-
-  const dirs = [
-    [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
-    [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414],
-  ];
+  _astarState.fill(0);
+  const startIdx = start.gz * GRID_W + start.gx;
+  const goalIdx = goal.gz * GRID_W + goal.gx;
+  _astarG[startIdx] = 0;
+  _astarF[startIdx] = Math.hypot(goal.gx - start.gx, goal.gz - start.gz);
+  _astarParent[startIdx] = -1;
+  _astarState[startIdx] = 1;
+  _astarOpen[0] = startIdx;
+  let openLen = 1;
 
   let iter = 0;
-  while (open.size > 0 && iter++ < 400) {
-    let cur = null;
-    let curKey = '';
-    for (const [k, node] of open.entries()) {
-      if (!cur || node.f < cur.f) { cur = node; curKey = k; }
+  while (openLen > 0 && iter++ < 400) {
+    let bestPos = 0;
+    let curIdx = _astarOpen[0];
+    let bestF = _astarF[curIdx];
+    for (let i = 1; i < openLen; i++) {
+      const idx = _astarOpen[i];
+      const f = _astarF[idx];
+      if (f < bestF) {
+        bestF = f;
+        curIdx = idx;
+        bestPos = i;
+      }
     }
-    if (!cur) break;
-    if (cur.gx === goal.gx && cur.gz === goal.gz) {
+    if (curIdx === goalIdx) {
       const path = [];
-      let p = cur;
-      while (p && !(p.gx === start.gx && p.gz === start.gz)) {
-        path.push(cellCenterWorld(p.gx, p.gz));
-        p = p.parent;
+      let p = curIdx;
+      while (p >= 0 && p !== startIdx) {
+        const pgx = p % GRID_W;
+        const pgz = (p / GRID_W) | 0;
+        path.push(cellCenterWorld(pgx, pgz));
+        p = _astarParent[p];
       }
       path.reverse();
       return path;
     }
-    open.delete(curKey);
-    closed.add(curKey);
+    _astarOpen[bestPos] = _astarOpen[--openLen];
+    _astarState[curIdx] = 2;
 
-    for (const [dx, dz, cost] of dirs) {
-      const nx = cur.gx + dx;
-      const nz = cur.gz + dz;
+    const cgx = curIdx % GRID_W;
+    const cgz = (curIdx / GRID_W) | 0;
+    const curG = _astarG[curIdx];
+    for (let d = 0; d < 24; d += 3) {
+      const dx = _ASTAR_DIRS[d];
+      const dz = _ASTAR_DIRS[d + 1];
+      const nx = cgx + dx;
+      const nz = cgz + dz;
       if (nx < 0 || nz < 0 || nx >= GRID_W || nz >= GRID_D) continue;
+      const nIdx = nz * GRID_W + nx;
+      if (_astarState[nIdx] === 2) continue;
       if (!isWalkableFn(nx, nz)) continue;
       if (dx !== 0 && dz !== 0) {
-        if (!isWalkableFn(cur.gx + dx, cur.gz) || !isWalkableFn(cur.gx, cur.gz + dz)) continue;
+        if (!isWalkableFn(cgx + dx, cgz) || !isWalkableFn(cgx, cgz + dz)) continue;
       }
-      const nk = key(nx, nz);
-      if (closed.has(nk)) continue;
-      const g = cur.g + cost;
-      const existing = open.get(nk);
-      if (!existing || g < existing.g) {
-        open.set(nk, { gx: nx, gz: nz, g, f: g + h(nx, nz), parent: cur });
+      const g = curG + _ASTAR_DIRS[d + 2];
+      if (_astarState[nIdx] === 0 || g < _astarG[nIdx]) {
+        _astarG[nIdx] = g;
+        _astarF[nIdx] = g + Math.hypot(goal.gx - nx, goal.gz - nz);
+        _astarParent[nIdx] = curIdx;
+        if (_astarState[nIdx] === 0) {
+          _astarState[nIdx] = 1;
+          _astarOpen[openLen++] = nIdx;
+        }
       }
     }
   }
@@ -193,6 +227,17 @@ function clipHasScaleJump(clip) {
  * social pair dialogue, head-pat reactions, and MomoTalk live 8Hz voice lip-sync.
  */
 export class CafeStudentAgent {
+  static disposeSharedHitProxy() {
+    if (CafeStudentAgent._sharedHitGeom) {
+      try { CafeStudentAgent._sharedHitGeom.dispose(); } catch {}
+      CafeStudentAgent._sharedHitGeom = null;
+    }
+    if (CafeStudentAgent._sharedHitMat) {
+      try { CafeStudentAgent._sharedHitMat.dispose(); } catch {}
+      CafeStudentAgent._sharedHitMat = null;
+    }
+  }
+
   constructor(opts) {
     this.modelId = opts.modelId;
     this.meta = opts.meta;
@@ -906,7 +951,7 @@ export class CafeStudentAgent {
       this.applyMouthTile(502);
       this.showBubble(`${slot.emotes?.[0] || '📖'} 仔细看看…`, 3.2);
     }
-    this.calibrateFloorGrounding();
+    // playClip() already calls calibrateFloorGrounding() with the updated interactSettleY
     this.hooks.onUpdateUI?.();
   }
 
@@ -1049,7 +1094,17 @@ export class CafeStudentAgent {
 
   update(dt, pauseWalking = false) {
     this._updateCore(dt, pauseWalking);
-    this._resolveCollisions(dt);
+    if (pauseWalking) return;
+    const isMoving = this.stateName === 'walk' || this.stateName === 'approach_slot' || this.stateName === 'approach_exclusive';
+    if (isMoving) {
+      this._resolveCollisions(dt);
+    } else {
+      this._idleColAcc = (this._idleColAcc || 0) + dt;
+      if (this._idleColAcc >= 0.25) {
+        this._idleColAcc = 0;
+        this._resolveCollisions(dt);
+      }
+    }
   }
 
   _updateCore(dt, pauseWalking = false) {

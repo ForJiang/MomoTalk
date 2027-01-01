@@ -111,11 +111,27 @@ function checkWebParity() {
         mismatches.push(`ext/${f}`);
       }
     }
-    for (const f of fs.readdirSync(path.join(PROJECT_DIR, 'core'))) {
+    for (const ent of fs.readdirSync(path.join(PROJECT_DIR, 'core'), { withFileTypes: true })) {
+      if (!ent.isFile()) continue;
+      const f = ent.name;
       const a = path.join(PROJECT_DIR, 'core', f);
       const b = path.join(WEB_DIR, 'core', f);
       if (!fs.existsSync(b) || sha256File(a) !== sha256File(b)) {
         mismatches.push(`core/${f}`);
+      }
+    }
+    for (const f of ['web-bridge.js', 'web-post.js']) {
+      const a = path.join(PROJECT_DIR, 'web', f);
+      const b = path.join(WEB_DIR, 'web', f);
+      if (!fs.existsSync(b) || sha256File(a) !== sha256File(b)) {
+        mismatches.push(`web/${f}`);
+      }
+    }
+    for (const f of ['momotalk.css', 'running_datas.json', 'chat_screenshot.js']) {
+      const a = path.join(PROJECT_DIR, 'www', 'resources', f);
+      const b = path.join(WEB_DIR, 'resources', f);
+      if (!fs.existsSync(b) || sha256File(a) !== sha256File(b)) {
+        mismatches.push(`resources/${f}`);
       }
     }
     for (const f of ['cafe-engine.js', 'cafe-ai.js', 'cafe-assets.js', 'index.html']) {

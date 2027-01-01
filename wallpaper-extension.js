@@ -915,6 +915,13 @@
     if (!hasIndexedDB()) return Promise.resolve(null);
     if (dbPromise) return dbPromise;
     dbPromise = new Promise((resolve) => {
+      let settled = false;
+      const finish = (val) => {
+        if (settled) return false;
+        settled = true;
+        resolve(val);
+        return true;
+      };
       try {
         const req = indexedDB.open(DB_NAME, DB_VERSION);
         req.onupgradeneeded = (ev) => {
@@ -933,22 +940,32 @@
           } else {
             blobStore = tx.objectStore(BLOB_STORE_NAME);
           }
-          // 从 v1 单表平滑迁移至 v2 拆分表
+          // 从 v1 单表平滑迁移至 v2 拆分表（仅全部写入成功才删除旧表，避免半迁移丢图）
           if (db.objectStoreNames.contains(STORE_NAME)) {
             try {
               const oldStore = tx.objectStore(STORE_NAME);
+              let migrationErrors = 0;
               const curReq = oldStore.openCursor();
+              curReq.onerror = () => { migrationErrors += 1; };
               curReq.onsuccess = (ce) => {
                 const cursor = ce.target.result;
                 if (!cursor) {
-                  try { db.deleteObjectStore(STORE_NAME); } catch {}
+                  if (migrationErrors === 0) {
+                    try { db.deleteObjectStore(STORE_NAME); } catch {}
+                  }
                   return;
                 }
                 const rec = cursor.value || {};
                 if (rec.id) {
-                  try { metaStore.put(extractMetaRecord(rec)); } catch {}
+                  try {
+                    const p1 = metaStore.put(extractMetaRecord(rec));
+                    if (p1) p1.onerror = () => { migrationErrors += 1; };
+                  } catch { migrationErrors += 1; }
                   if (rec.blob) {
-                    try { blobStore.put({ id: rec.id, blob: rec.blob }); } catch {}
+                    try {
+                      const p2 = blobStore.put({ id: rec.id, blob: rec.blob });
+                      if (p2) p2.onerror = () => { migrationErrors += 1; };
+                    } catch { migrationErrors += 1; }
                   }
                 }
                 cursor.continue();
@@ -956,12 +973,25 @@
             } catch {}
           }
         };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => { dbPromise = null; resolve(null); };
-        req.onblocked = () => { dbPromise = null; resolve(null); };
+        req.onsuccess = () => {
+          const db = req.result;
+          if (!finish(db)) {
+            try { db.close(); } catch {}
+            return;
+          }
+          if (db) {
+            db.onclose = () => { dbPromise = null; };
+            db.onversionchange = () => {
+              try { db.close(); } catch {}
+              dbPromise = null;
+            };
+          }
+        };
+        req.onerror = () => { dbPromise = null; finish(null); };
+        req.onblocked = () => { dbPromise = null; finish(null); };
       } catch {
         dbPromise = null;
-        resolve(null);
+        finish(null);
       }
     });
     return dbPromise;
@@ -982,11 +1012,13 @@
           if (asset.blob) tx.objectStore(BLOB_STORE_NAME).put({ id: asset.id, blob: asset.blob });
           tx.oncomplete = () => resolve(true);
           tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
         } else {
           const tx = db.transaction(STORE_NAME, 'readwrite');
           tx.objectStore(STORE_NAME).put(asset);
           tx.oncomplete = () => resolve(true);
           tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
         }
       } catch {
         resolve(false);
@@ -1011,6 +1043,7 @@
         };
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
       } catch {
         resolve(false);
       }
@@ -1034,11 +1067,13 @@
             resolve(Object.assign({}, meta, { blob: blobRec ? blobRec.blob : null }));
           };
           tx.onerror = () => resolve(null);
+          tx.onabort = () => resolve(null);
         } else {
           const tx = db.transaction(STORE_NAME, 'readonly');
           const req = tx.objectStore(STORE_NAME).get(id);
           req.onsuccess = () => resolve(req.result || null);
           req.onerror = () => resolve(null);
+          tx.onabort = () => resolve(null);
         }
       } catch {
         resolve(null);
@@ -1053,6 +1088,8 @@
       try {
         const targetStore = hasSplitStores(db) ? META_STORE_NAME : STORE_NAME;
         const tx = db.transaction(targetStore, 'readonly');
+        tx.onerror = () => resolve([]);
+        tx.onabort = () => resolve([]);
         const st = tx.objectStore(targetStore);
         if (typeof st.getAll === 'function' && hasSplitStores(db)) {
           const req = st.getAll();
@@ -1095,11 +1132,13 @@
           tx.objectStore(BLOB_STORE_NAME).delete(id);
           tx.oncomplete = () => resolve(true);
           tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
         } else {
           const tx = db.transaction(STORE_NAME, 'readwrite');
           tx.objectStore(STORE_NAME).delete(id);
           tx.oncomplete = () => resolve(true);
           tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
         }
       } catch {
         resolve(false);
@@ -1118,11 +1157,13 @@
           tx.objectStore(BLOB_STORE_NAME).clear();
           tx.oncomplete = () => resolve(true);
           tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
         } else {
           const tx = db.transaction(STORE_NAME, 'readwrite');
           tx.objectStore(STORE_NAME).clear();
           tx.oncomplete = () => resolve(true);
           tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
         }
       } catch {
         resolve(false);
@@ -1153,7 +1194,16 @@
       if (info.kind === 'image') {
         await new Promise((resolve) => {
           const img = new Image();
-          const done = () => resolve();
+          let finished = false;
+          let tid = null;
+          const done = () => {
+            if (finished) return;
+            finished = true;
+            if (tid) { clearTimeout(tid); tid = null; }
+            img.onload = null;
+            img.onerror = null;
+            resolve();
+          };
           img.onload = async () => {
             width = img.naturalWidth || 0;
             height = img.naturalHeight || 0;
@@ -1173,21 +1223,33 @@
                   else r2();
                 });
               }
+              cvs.width = 0;
+              cvs.height = 0;
             } catch {}
             done();
           };
           img.onerror = done;
           img.src = tempUrl;
-          setTimeout(done, 2500);
+          tid = setTimeout(done, 2500);
         });
       } else if (info.kind === 'video') {
         await new Promise((resolve) => {
           const v = document.createElement('video');
           let finished = false;
+          let tid = null;
+          let fallbackTid = null;
           const done = () => {
             if (finished) return;
             finished = true;
-            try { v.pause(); v.removeAttribute('src'); v.load(); } catch {}
+            if (tid) { clearTimeout(tid); tid = null; }
+            if (fallbackTid) { clearTimeout(fallbackTid); fallbackTid = null; }
+            try {
+              v.onloadedmetadata = null;
+              v.onseeked = null;
+              v.onloadeddata = null;
+              v.onerror = null;
+              v.pause(); v.removeAttribute('src'); v.load();
+            } catch {}
             resolve();
           };
           v.muted = true;
@@ -1220,14 +1282,16 @@
                   else r2();
                 });
               }
+              cvs.width = 0;
+              cvs.height = 0;
             } catch {}
             done();
           };
           v.onseeked = capture;
-          v.onloadeddata = () => { setTimeout(() => { if (!finished) capture(); }, 180); };
+          v.onloadeddata = () => { fallbackTid = setTimeout(() => { if (!finished) capture(); }, 180); };
           v.onerror = done;
           v.src = tempUrl;
-          setTimeout(done, 4000);
+          tid = setTimeout(done, 4000);
         });
       }
     } finally {
@@ -1969,7 +2033,7 @@
       const el = slotState[sName].mediaEl;
       if (!el) continue;
       if (el.classList) el.classList.toggle('fit-center', cfg.fit === 'center');
-      if (slotState[sName].kind === 'video') {
+      if (sName === activeSlot && slotState[sName].kind === 'video') {
         applyVideoPlaybackState(el, cfg);
       }
     }
@@ -1977,7 +2041,11 @@
     const bd = document.getElementById('mmt-wp-backdrop');
     if (bd && bd.classList) {
       const needBd = isOn && cfg.fit === 'contain';
-      if (needBd && !backdropUrl && loadedAssetId) {
+      if (!needBd && backdropUrl) {
+        dropUrl(backdropUrl);
+        backdropUrl = '';
+        if (bd.style) bd.style.backgroundImage = '';
+      } else if (needBd && !backdropUrl && loadedAssetId) {
         const metaHit = libraryMeta.find((x) => x.id === loadedAssetId);
         if (metaHit && metaHit.thumbBlob) {
           backdropUrl = makeUrl(metaHit.thumbBlob);
@@ -2129,6 +2197,11 @@
 
     const dur = cfg.transition === 'none' ? 0 : cfg.transitionMs;
     if (prevEl && prevEl !== nextEl) {
+      const oldMediaEl = slotState[oldSlot] && slotState[oldSlot].mediaEl;
+      if (oldMediaEl && slotState[oldSlot].kind === 'video') {
+        oldMediaEl.onended = null;
+        try { oldMediaEl.muted = true; } catch {}
+      }
       prevEl.className = 'mmt-wp-slot leaving';
     }
     nextEl.className = 'mmt-wp-slot active';
@@ -2293,7 +2366,9 @@
   }
 
   let hoverPreviewTimer = null;
+  let hoverPreviewGen = 0;
   function dropHoverPreview() {
+    hoverPreviewGen += 1;
     if (hoverPreviewTimer) { clearTimeout(hoverPreviewTimer); hoverPreviewTimer = null; }
     try {
       document.querySelectorAll('.mmt-wp-thumb-hover-vid').forEach((v) => {
@@ -2741,6 +2816,7 @@
 
     const allowCrop = !(opts && opts.skipCrop) && canUseCropModal();
     const addedIds = [];
+    let failedCount = 0;
     let staticIdx = 0;
 
     for (const entry of prepared) {
@@ -2787,6 +2863,7 @@
       };
       const ok = await dbPutAsset(asset);
       if (ok) addedIds.push(id);
+      else failedCount += 1;
     }
     if (addedIds.length) {
       libraryMeta = await dbListAssetsMeta();
@@ -2804,6 +2881,9 @@
         };
       }, { reRenderMedia: true, resetTimer: true });
       toast(wt('importedCount', { n: addedIds.length }), true);
+    }
+    if (failedCount > 0) {
+      toast(`有 ${failedCount} 个壁纸写入失败（可能超出浏览器本地存储配额）`, false);
     }
     if (overlayOpen) renderStudioContent();
     return addedIds;
@@ -3250,12 +3330,13 @@
         tw.addEventListener('mouseenter', () => {
           if (hoverPreviewId === item.id) return;
           dropHoverPreview();
+          const gen = hoverPreviewGen;
           hoverPreviewId = item.id;
           hoverPreviewTimer = setTimeout(async () => {
             hoverPreviewTimer = null;
-            if (!overlayOpen || hoverPreviewId !== item.id) return;
+            if (gen !== hoverPreviewGen || !overlayOpen || hoverPreviewId !== item.id || !tw.isConnected) return;
             const full = await dbGetAsset(item.id);
-            if (!full || !full.blob || !overlayOpen || hoverPreviewId !== item.id) return;
+            if (!full || !full.blob || gen !== hoverPreviewGen || !overlayOpen || hoverPreviewId !== item.id || !tw.isConnected) return;
             hoverPreviewUrl = makeUrl(full.blob);
             if (!hoverPreviewUrl) return;
             const v = document.createElement('video');
@@ -3389,6 +3470,7 @@
       if (txt != null) vEl.textContent = txt;
       updateMiniPreview();
     });
+    inp.addEventListener('change', () => { saveStore(store, true); });
     return wrap;
   }
 
@@ -3427,43 +3509,43 @@
       body.appendChild(fitField);
 
       body.appendChild(makeSliderField(wt('scaleLabel'), cfg.scale + '%', 100, 150, 1, cfg.scale, (n) => {
-        mutateActiveConfig(() => ({ scale: n }));
+        mutateActiveConfig(() => ({ scale: n }), { debounceSave: true });
         return n + '%';
       }));
       body.appendChild(makeSliderField(wt('posXLabel'), cfg.posX + '%', 0, 100, 1, cfg.posX, (n) => {
-        mutateActiveConfig(() => ({ posX: n }));
+        mutateActiveConfig(() => ({ posX: n }), { debounceSave: true });
         return n + '%';
       }));
       body.appendChild(makeSliderField(wt('posYLabel'), cfg.posY + '%', 0, 100, 1, cfg.posY, (n) => {
-        mutateActiveConfig(() => ({ posY: n }));
+        mutateActiveConfig(() => ({ posY: n }), { debounceSave: true });
         return n + '%';
       }));
       body.appendChild(makeSliderField(wt('blurLabel'), cfg.blur + 'px', 0, 20, 0.5, cfg.blur, (n) => {
-        mutateActiveConfig(() => ({ blur: n }));
+        mutateActiveConfig(() => ({ blur: n }), { debounceSave: true });
         return n + 'px';
       }));
       body.appendChild(makeSliderField(wt('brightnessLabel'), cfg.brightness + '%', 30, 150, 1, cfg.brightness, (n) => {
-        mutateActiveConfig(() => ({ brightness: n }));
+        mutateActiveConfig(() => ({ brightness: n }), { debounceSave: true });
         return n + '%';
       }));
       body.appendChild(makeSliderField(wt('contrastLabel'), cfg.contrast + '%', 50, 150, 1, cfg.contrast, (n) => {
-        mutateActiveConfig(() => ({ contrast: n }));
+        mutateActiveConfig(() => ({ contrast: n }), { debounceSave: true });
         return n + '%';
       }));
       body.appendChild(makeSliderField(wt('saturationLabel'), cfg.saturation + '%', 0, 200, 1, cfg.saturation, (n) => {
-        mutateActiveConfig(() => ({ saturation: n }));
+        mutateActiveConfig(() => ({ saturation: n }), { debounceSave: true });
         return n + '%';
       }));
       body.appendChild(makeSliderField(wt('dimLabel'), cfg.dim + '%', 0, 80, 1, cfg.dim, (n) => {
-        mutateActiveConfig(() => ({ dim: n }));
+        mutateActiveConfig(() => ({ dim: n }), { debounceSave: true });
         return n + '%';
       }));
       body.appendChild(makeSliderField(wt('bubbleOpacityLabel'), cfg.bubbleOpacity + '%', 60, 100, 1, cfg.bubbleOpacity, (n) => {
-        mutateActiveConfig(() => ({ bubbleOpacity: n }));
+        mutateActiveConfig(() => ({ bubbleOpacity: n }), { debounceSave: true });
         return n + '%';
       }));
       body.appendChild(makeSliderField(wt('parallaxLabel'), String(cfg.parallax), 0, 20, 1, cfg.parallax, (n) => {
-        mutateActiveConfig(() => ({ parallax: n }));
+        mutateActiveConfig(() => ({ parallax: n }), { debounceSave: true });
         return String(n);
       }));
       body.appendChild(makeToggleField(wt('glassBarsLabel'), cfg.glassBars, (v) => {
@@ -3507,7 +3589,7 @@
       }));
       body.appendChild(makeSliderField(wt('rateLabel'), cfg.playbackRate.toFixed(2) + 'x', 0.25, 2, 0.05, cfg.playbackRate, (n) => {
         const rounded = Math.round(n * 100) / 100;
-        mutateActiveConfig(() => ({ playbackRate: rounded }));
+        mutateActiveConfig(() => ({ playbackRate: rounded }), { debounceSave: true });
         return rounded.toFixed(2) + 'x';
       }));
       body.appendChild(makeToggleField(wt('pauseHiddenLabel'), cfg.pauseWhenHidden, (v) => {
@@ -3548,7 +3630,7 @@
       body.appendChild(trField);
 
       body.appendChild(makeSliderField(wt('transitionMsLabel'), cfg.transitionMs + 'ms', 0, 2000, 50, cfg.transitionMs, (n) => {
-        mutateActiveConfig(() => ({ transitionMs: n }));
+        mutateActiveConfig(() => ({ transitionMs: n }), { debounceSave: true });
         return n + 'ms';
       }));
 
@@ -3830,8 +3912,9 @@
       inp.addEventListener('input', () => {
         const n = Number(inp.value);
         valEl.textContent = n + unit;
-        mutateActiveConfig(() => fn(n));
+        mutateActiveConfig(() => fn(n), { debounceSave: true });
       });
+      inp.addEventListener('change', () => { saveStore(store, true); });
     };
     bindPk('#mmt-wp-pk-dim', '#mmt-wp-pk-dim-v', '%', (n) => ({ dim: n }));
     bindPk('#mmt-wp-pk-blur', '#mmt-wp-pk-blur-v', 'px', (n) => ({ blur: n }));
@@ -3857,6 +3940,7 @@
     const ov = buildStudioOverlay();
     overlayOpen = true;
     peekMode = false;
+    if (ov.style) ov.style.display = '';
     ov.classList.remove('mmt-wp-peek');
     ov.classList.add('open');
     syncSlideshowLoop();

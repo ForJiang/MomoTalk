@@ -223,7 +223,15 @@
     if (!base || !window.mmtVoiceBridge || typeof window.mmtVoiceBridge.request !== 'function') {
       throw new Error('未配置可用 OpenClaw 网关或 AI 模型');
     }
-    const url = /\/chat\/completions$/i.test(base) ? base : (base + '/v1/chat/completions');
+    const gwCheck = window.MmtAgentPhase4 && typeof window.MmtAgentPhase4.validateLanDesktopEndpoint === 'function'
+      ? window.MmtAgentPhase4.validateLanDesktopEndpoint(base)
+      : { ok: /^https?:\/\//i.test(base) };
+    if (!gwCheck.ok) {
+      throw new Error('OpenClaw 网关地址无效：' + (gwCheck.reason || base));
+    }
+    const url = /\/chat\/completions$/i.test(base)
+      ? base
+      : (/\/v1$/i.test(base) ? (base + '/chat/completions') : (base + '/v1/chat/completions'));
     const resp = await window.mmtVoiceBridge.request(url, {
       method: 'POST',
       timeoutMs: 60000,
@@ -235,7 +243,8 @@
       }),
     });
     if (resp && resp.status >= 200 && resp.status < 300 && resp.text) {
-      const parsed = JSON.parse(resp.text);
+      let parsed = null;
+      try { parsed = JSON.parse(resp.text); } catch {}
       const txt = parsed?.choices?.[0]?.message?.content || parsed?.message?.content || '';
       if (txt) return { text: String(txt).trim(), routeTier: 'gateway' };
     }
@@ -779,38 +788,52 @@
       </div>
     `).join('');
 
+    const setCardBtnsDisabled = (cardEl, disabled) => {
+      if (!cardEl) return;
+      cardEl.querySelectorAll('button').forEach((b) => { b.disabled = disabled; });
+    };
     queueBox.querySelectorAll('.mmt-wx-apr-yes').forEach((btn) => {
       btn.onclick = async () => {
-        const aid = btn.closest('.mmt-model-card')?.dataset.aid;
-        const rl = getReactLoop();
-        const res = await rl.resumeApprovedAction({
-          approvalStore: getApprovalStore(),
-          approvalId: aid,
-          approve: true,
-          executeToolFn: executeReActTool,
-          completeFn: runCompletion,
-        });
-        toast(res.ok ? res.finalReply : res.reason, Boolean(res.ok));
-        if (res.ok && window.mmtWeixin && typeof window.mmtWeixin.sendReply === 'function') {
-          window.mmtWeixin.sendReply({ text: res.finalReply }).catch(() => {});
+        const cardEl = btn.closest('.mmt-model-card');
+        const aid = cardEl?.dataset.aid;
+        setCardBtnsDisabled(cardEl, true);
+        try {
+          const rl = getReactLoop();
+          const res = await rl.resumeApprovedAction({
+            approvalStore: getApprovalStore(),
+            approvalId: aid,
+            approve: true,
+            executeToolFn: executeReActTool,
+            completeFn: runCompletion,
+          });
+          toast(res.ok ? res.finalReply : res.reason, Boolean(res.ok));
+          if (res.ok && window.mmtWeixin && typeof window.mmtWeixin.sendReply === 'function') {
+            window.mmtWeixin.sendReply({ text: res.finalReply }).catch(() => {});
+          }
+        } finally {
+          renderLiveQueueIfOpen();
         }
-        renderLiveQueueIfOpen();
       };
     });
     queueBox.querySelectorAll('.mmt-wx-apr-no').forEach((btn) => {
       btn.onclick = async () => {
-        const aid = btn.closest('.mmt-model-card')?.dataset.aid;
-        const rl = getReactLoop();
-        const res = await rl.resumeApprovedAction({
-          approvalStore: getApprovalStore(),
-          approvalId: aid,
-          approve: false,
-        });
-        toast(res.ok ? res.finalReply : res.reason, true);
-        if (res.ok && window.mmtWeixin && typeof window.mmtWeixin.sendReply === 'function') {
-          window.mmtWeixin.sendReply({ text: res.finalReply }).catch(() => {});
+        const cardEl = btn.closest('.mmt-model-card');
+        const aid = cardEl?.dataset.aid;
+        setCardBtnsDisabled(cardEl, true);
+        try {
+          const rl = getReactLoop();
+          const res = await rl.resumeApprovedAction({
+            approvalStore: getApprovalStore(),
+            approvalId: aid,
+            approve: false,
+          });
+          toast(res.ok ? res.finalReply : res.reason, true);
+          if (res.ok && window.mmtWeixin && typeof window.mmtWeixin.sendReply === 'function') {
+            window.mmtWeixin.sendReply({ text: res.finalReply }).catch(() => {});
+          }
+        } finally {
+          renderLiveQueueIfOpen();
         }
-        renderLiveQueueIfOpen();
       };
     });
   }
@@ -1063,13 +1086,16 @@
     const qrCanvas = body.querySelector('#mmt-wx-qr-canvas');
     const qrHint = body.querySelector('#mmt-wx-qr-hint');
     const qrUrlEl = body.querySelector('#mmt-wx-qr-url');
+    let qrGen = 0;
 
     body.querySelector('#mmt-wx-gen-qr').onclick = async () => {
       if (!window.mmtWeixin) return;
+      const myGen = ++qrGen;
       stopQrPollTimer();
       qrWrap.style.display = 'flex';
       qrHint.textContent = '正在向 ilinkai.weixin.qq.com 申请登录二维码…';
       const r = await window.mmtWeixin.startDirectQr({});
+      if (myGen !== qrGen || !document.body.contains(ov)) return;
       if (!r || !r.ok) {
         qrHint.textContent = '申请失败：' + ((r && r.error) || '未知错误');
         return;
@@ -1081,12 +1107,12 @@
       qrHint.textContent = '请用自己的微信扫一扫，并在手机上确认登录…';
       let qrPollInFlight = false;
       qrPollTimer = setInterval(async () => {
-        if (!document.body.contains(ov)) { stopQrPollTimer(); return; }
+        if (myGen !== qrGen || !document.body.contains(ov)) { stopQrPollTimer(); return; }
         if (qrPollInFlight) return;
         qrPollInFlight = true;
         try {
           const st = await window.mmtWeixin.pollDirectQr({ qrcode: r.qrcode, baseUrl: r.baseUrl });
-          if (!st || !st.ok) return;
+          if (myGen !== qrGen || !st || !st.ok) return;
           if (st.status === 'scanned') {
             qrHint.textContent = '已扫码！请在微信客户端点击确认登录…';
           } else if (st.status === 'expired') {
@@ -1282,6 +1308,7 @@
 
   // Proactive Heartbeat loop (only scheduled when heartbeatEnabled === true)
   let heartbeatTimer = null;
+  let heartbeatInFlight = false;
   function syncHeartbeatLoop() {
     if (!cfg.heartbeatEnabled) {
       if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
@@ -1290,8 +1317,10 @@
     if (heartbeatTimer) return;
     heartbeatTimer = setInterval(async () => {
       if (!cfg.heartbeatEnabled) { syncHeartbeatLoop(); return; }
+      if (heartbeatInFlight) return;
       const oc = getOpenClaw();
       if (!oc || !window.mmtWeixin || typeof window.mmtWeixin.status !== 'function') return;
+      heartbeatInFlight = true;
       try {
         const st = await window.mmtWeixin.status();
         const elig = oc.evaluateHeartbeatEligibility({
@@ -1325,19 +1354,25 @@
             if (typeof window.flushSaveChats === 'function') { try { window.flushSaveChats(false); } catch {} }
           }
         }
-      } catch {}
+      } catch {} finally {
+        heartbeatInFlight = false;
+      }
     }, 300000);
   }
 
   function mountMoreEntry() {
-    const moreMain = document.querySelector('#more-main .more-list:last-of-type') || document.querySelector('#more-main .more-list');
+    const moreMain = document.getElementById('more-tools-list') || document.querySelector('#more-main .more-list:last-of-type') || document.querySelector('#more-main .more-list');
     if (moreMain && !document.getElementById('mmt-more-weixin-entry')) {
-      const row = document.createElement('div');
+      const row = document.createElement('button');
+      row.type = 'button';
       row.id = 'mmt-more-weixin-entry';
       row.className = 'more-list-item';
-      row.innerHTML = '<span>微信 × OpenClaw 自主代理</span><span class="more-arrow">›</span>';
+      const labels = {"zh-CN": "微信与 OpenClaw", "zh-TW": "微信與 OpenClaw", "en": "WeChat & OpenClaw", "ja": "WeChat と OpenClaw"};
+      row.innerHTML = `<span class="mmt-ico mmt-ico-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h20v14H9l-6 5v-5H2zm4 6v2h2V9zm5 0v2h2V9zm5 0v2h2V9z"/></svg></span>
+        <span>${labels[window.__MMT_LOCALE] || labels['zh-CN']}</span><span class="more-arrow" aria-hidden="true">›</span>`;
       row.onclick = () => openWeixinModal();
       moreMain.appendChild(row);
+      window.filterMoreSettings?.();
     }
   }
 

@@ -261,9 +261,56 @@
     if (next) speak(next.text, next.name, next.bubble, { fromQueue: true });
   }
 
-  async function playB64(b64, mime, rate, mySeq, speakerName) {
-    if (typeof mySeq === 'number' && mySeq !== speakSeq) return;
-    const blob = new Blob([decodeBase64Bytes(b64)], { type: mime || 'audio/wav' });
+  const MAX_AUDIO_CACHE = 12;
+  const MAX_AUDIO_CACHE_BYTES = 8 * 1024 * 1024;
+  const MAX_AUDIO_ITEM_BYTES = 2 * 1024 * 1024;
+  const audioBlobCache = new Map();
+  let audioBlobCacheBytes = 0;
+
+  function makeAudioCacheKey(engine, name, text) {
+    const cn = canonicalVoiceKey(name);
+    if (engine === 'vs') {
+      return `vs|${S.vsUrl || ''}|${S.vsChar || ''}|${cn}|${text}`;
+    }
+    if (engine === 'gptsovits') {
+      const gsCfg = lookupStudentMap(loadGsMap(), name) || {};
+      return `gs|${S.gsUrl || ''}|${gsCfg.ref || S.gsRef || ''}|${Number(S.rate) || 1}|${cn}|${text}`;
+    }
+    if (engine === 'rvc') {
+      const model = S.rvcOn ? (rvcModelFor(name) + ':' + resolvedRvcKey() + ':' + resolvedRvcIndex()) : 'raw';
+      return `rvc|${S.rvcUrl || ''}|${S.vsUrl || ''}|${model}|${cn}|${text}`;
+    }
+    return '';
+  }
+
+  function getCachedAudioBlob(key) {
+    if (!key || !audioBlobCache.has(key)) return null;
+    const entry = audioBlobCache.get(key);
+    audioBlobCache.delete(key);
+    audioBlobCache.set(key, entry);
+    return entry.blob;
+  }
+
+  function putCachedAudioBlob(key, blob) {
+    if (!key || !blob) return;
+    const size = Number(blob.size) || 0;
+    if (size <= 0 || size > MAX_AUDIO_ITEM_BYTES) return;
+    if (audioBlobCache.has(key)) {
+      audioBlobCacheBytes -= audioBlobCache.get(key).size;
+      audioBlobCache.delete(key);
+    }
+    while (audioBlobCache.size >= MAX_AUDIO_CACHE || (audioBlobCacheBytes + size > MAX_AUDIO_CACHE_BYTES && audioBlobCache.size > 0)) {
+      const oldestKey = audioBlobCache.keys().next().value;
+      const oldest = audioBlobCache.get(oldestKey);
+      audioBlobCacheBytes -= oldest ? oldest.size : 0;
+      audioBlobCache.delete(oldestKey);
+    }
+    audioBlobCache.set(key, { blob, size });
+    audioBlobCacheBytes += size;
+  }
+
+  async function playBlob(blob, rate, mySeq, speakerName) {
+    if (typeof mySeq === 'number' && mySeq !== speakSeq) return false;
     const objUrl = URL.createObjectURL(blob);
     if (currentAudioUrl) {
       try { URL.revokeObjectURL(currentAudioUrl); } catch {}
@@ -274,7 +321,7 @@
     currentAudio = a;
     currentAudioUrl = objUrl;
     let cleaned = false;
-    const cleanup = (isEnd) => {
+    const cleanup = (advance) => {
       if (cleaned) return;
       cleaned = true;
       a.onplay = null;
@@ -285,14 +332,14 @@
       try { URL.revokeObjectURL(objUrl); } catch {}
       if (typeof mySeq !== 'number' || mySeq === speakSeq) {
         clearGlow();
-        if (isEnd) advanceSpeakQueue(mySeq);
+        if (advance) advanceSpeakQueue(mySeq);
       }
     };
     a.onplay = () => {
       if (typeof mySeq !== 'number' || mySeq === speakSeq) emitVoiceState(true, speakerName);
     };
     a.onended = () => cleanup(true);
-    a.onerror = () => cleanup(false);
+    a.onerror = () => cleanup(true);
     try {
       await a.play();
     } catch (err) {
@@ -305,10 +352,27 @@
     return true;
   }
 
+  async function playB64(b64, mime, rate, mySeq, speakerName, cacheKey) {
+    if (typeof mySeq === 'number' && mySeq !== speakSeq) return false;
+    let blob;
+    try {
+      blob = new Blob([decodeBase64Bytes(b64)], { type: mime || 'audio/wav' });
+    } catch (err) {
+      if (typeof mySeq !== 'number' || mySeq === speakSeq) {
+        clearGlow();
+        advanceSpeakQueue(mySeq);
+      }
+      throw err;
+    }
+    if (cacheKey) putCachedAudioBlob(cacheKey, blob);
+    return playBlob(blob, rate, mySeq, speakerName);
+  }
+
   // 角色自动创建：say 合成参考音频 → 上传 voice-studio（开箱即用，无需手动建角色）
   async function ensureCharacter(name) {
     if (!S.vsUrl || !name) return false;
     try {
+      if (!window.mmtTTSBase || typeof window.mmtTTSBase.synth !== 'function') return false;
       const text = `你好，我是${name}。很高兴见到你，老师，以后请多多关照。`;
       const sys = await window.mmtTTSBase.synth(text, 1);
       if (!sys || !sys.b64) return false;
@@ -549,7 +613,10 @@
       };
       u.onerror = () => {
         if (currentUtterance === u) currentUtterance = null;
-        if (seq === speakSeq) clearGlow();
+        if (seq === speakSeq) {
+          clearGlow();
+          advanceSpeakQueue(seq);
+        }
       };
       if (seq === speakSeq) emitVoiceState(true, name);
       speechSynthesis.speak(u);
@@ -594,6 +661,14 @@
     if (el) { el.classList.add('mmt-speaking'); speakingEl = el; }
 
     if (S.engine === 'vs') {
+      const cacheKey = makeAudioCacheKey('vs', name, text);
+      const cachedBlob = getCachedAudioBlob(cacheKey);
+      if (cachedBlob) {
+        try {
+          await playBlob(cachedBlob, Number(S.rate) || 1, mySeq, name);
+          return;
+        } catch {}
+      }
       const recentlyOffline = vsOnline === false && (Date.now() - lastVsOfflineAt < 15000);
       let online = recentlyOffline ? false : await checkVS(true);
       if (mySeq !== speakSeq) return;
@@ -615,7 +690,7 @@
           const r = await ttsViaVoiceStudio(text, name, mySeq);
           if (!r || mySeq !== speakSeq) return;
           if (r.status >= 200 && r.status < 300 && r.b64) {
-            await playB64(r.b64, r.mime || 'audio/wav', Number(S.rate) || 1, mySeq, name);
+            await playB64(r.b64, r.mime || 'audio/wav', Number(S.rate) || 1, mySeq, name, cacheKey);
             return;
           }
           if (r.status !== 404) toast(v('vsFail2', 'VoiceStudio 合成失败：') + 'HTTP ' + r.status, false);
@@ -626,10 +701,18 @@
       }
     }
     if (S.engine === 'gptsovits') {
+      const cacheKey = makeAudioCacheKey('gptsovits', name, text);
+      const cachedBlob = getCachedAudioBlob(cacheKey);
+      if (cachedBlob) {
+        try {
+          await playBlob(cachedBlob, Number(S.rate) || 1, mySeq, name);
+          return;
+        } catch {}
+      }
       try {
         const base = await gptsovitsTTS(text, name);
         if (mySeq !== speakSeq) return;
-        await playB64(base.b64, base.mime, Number(S.rate) || 1, mySeq, name);
+        await playB64(base.b64, base.mime, Number(S.rate) || 1, mySeq, name, cacheKey);
         return;
       } catch (e) {
         if (mySeq !== speakSeq) return;
@@ -639,6 +722,14 @@
       return;
     }
     if (S.engine === 'rvc') {
+      const cacheKey = makeAudioCacheKey('rvc', name, text);
+      const cachedBlob = getCachedAudioBlob(cacheKey);
+      if (cachedBlob) {
+        try {
+          await playBlob(cachedBlob, Number(S.rate) || 1, mySeq, name);
+          return;
+        } catch {}
+      }
       // 底座自适应：配置了 GPT-SoVITS 参考音频就用 GS，否则尝试 VoiceStudio，最后回退系统 TTS 底座，再过 RVC 桥变声
       const gsMap = loadGsMap();
       const cfg = lookupStudentMap(gsMap, name) || {};
@@ -679,7 +770,12 @@
         }
       }
       if (!b64) {
-        const sys = await window.mmtTTSBase.synth(String(text || '').slice(0, 500), 1);
+        let sys = null;
+        try {
+          if (window.mmtTTSBase && typeof window.mmtTTSBase.synth === 'function') {
+            sys = await window.mmtTTSBase.synth(String(text || '').slice(0, 500), 1);
+          }
+        } catch {}
         if (mySeq !== speakSeq) return;
         if (!sys || !sys.b64) { toast(v('baseFail', '系统底座合成失败'), false); sysSpeak(text, name, mySeq); return; }
         b64 = sys.b64; mime = sys.mime || 'audio/wav';
@@ -694,7 +790,14 @@
         }
       }
       if (mySeq !== speakSeq) return;
-      await playB64(b64, mime, Number(S.rate) || 1, mySeq, name);
+      try {
+        await playB64(b64, mime, Number(S.rate) || 1, mySeq, name, cacheKey);
+      } catch (e) {
+        if (mySeq === speakSeq) {
+          toast(v('rvcFail', '语音播放失败，回退系统朗读'), false);
+          sysSpeak(text, name, mySeq);
+        }
+      }
       return;
     }
     if (mySeq === speakSeq) sysSpeak(text, name, mySeq);
@@ -876,7 +979,8 @@
       @keyframes mmtFade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
       #more-students .mmt-voice-card{padding:16px 16px 14px;}
       #more-students .about-section-title{margin-bottom:4px;}
-      #more-students .vrow{display:grid;grid-template-columns:70px 1fr;gap:12px;align-items:center;
+      #more-students{--voice-label:clamp(76px,21cqi,116px);}
+      #more-students .vrow{display:grid;grid-template-columns:var(--voice-label) minmax(0,1fr);gap:10px;align-items:center;
         margin:12px 0;color:#5a5060;font-size:12.5px;}
       #more-students .vrow.vfull{grid-template-columns:1fr;display:flex;align-items:center;gap:8px;cursor:pointer;}
       #more-students .vval{justify-self:end;font-size:11px;color:#8d8394;font-variant-numeric:tabular-nums;}
@@ -899,12 +1003,12 @@
       #more-students .dot.off{background:#d9534f;}
       #more-students .hint{color:#a99fae;font-size:11px;line-height:1.6;margin-top:12px;
         padding-top:10px;border-top:1px dashed #f0e4e8;}
-      #more-students .vmap-row{display:flex;gap:8px;align-items:center;margin:7px 0;}
-      #more-students .vmap-name{flex:none;width:96px;overflow:hidden;text-overflow:ellipsis;
+      #more-students .vmap-row{display:flex;gap:10px;align-items:center;margin:7px 0;}
+      #more-students .vmap-name{flex:none;width:var(--voice-label);overflow:hidden;text-overflow:ellipsis;
         white-space:nowrap;font-size:12px;color:#2b2230;}
       #more-students .vmap-row select{flex:1;}
       #more-students .vmap-empty{font-size:11.5px;color:#a99fae;line-height:1.6;}
-      #more-students .gs-row{display:grid;grid-template-columns:96px 1fr 1fr;gap:6px;
+      #more-students .gs-row{display:grid;grid-template-columns:var(--voice-label) minmax(0,1fr) minmax(0,1fr);gap:10px;
         align-items:center;margin:7px 0;}
       #more-students .gs-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
         font-size:12px;color:#2b2230;}
@@ -912,8 +1016,9 @@
       .mmt-voice-toast{position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:10000;
         color:#fff;font-size:12px;padding:8px 14px;border-radius:10px;max-width:80%;
         box-shadow:0 6px 18px rgba(0,0,0,.25);overflow-wrap:anywhere;}
-      @media (min-width:768px){
-        #more-students .vrow{grid-template-columns:118px 1fr;}
+      @container (max-width: 480px) {
+        #more-students .gs-row{grid-template-columns:var(--voice-label) minmax(0,1fr);}
+        #more-students .gs-row input{grid-column:2;}
       }
     `;
     document.head.appendChild(css);
@@ -927,7 +1032,7 @@
       box.innerHTML = `
         <div class="about-card mmt-voice-card" id="mmtv-main-card">
           <div class="about-section-title">${v('heading', '语音朗读')}</div>
-          <div class="vrow vfull">
+          <div class="vrow vfull mmt-switch-row">
             <input type="checkbox" id="mmtv-auto"> ${v('auto', '自动朗读新消息（仅学生）')}</div>
           <div class="vrow"><span>${v('engine', '引擎')}</span><select id="mmtv-engine">
             <option value="system">${v('sysTts', '系统 TTS')}</option>
@@ -986,7 +1091,7 @@
             <input type="number" id="mmtv-rvc-key" min="-24" max="24" step="1"></div>
           <div class="vrow"><span>${v('rvcIndex', '特征比例')}</span>
             <input type="number" id="mmtv-rvc-index" min="0" max="1" step="0.05"></div>
-          <div class="vrow vfull"><input type="checkbox" id="mmtv-rvc-on"> ${v('rvcOn', '启用 RVC 变声后处理')}</div>
+          <div class="vrow vfull mmt-switch-row"><input type="checkbox" id="mmtv-rvc-on"> ${v('rvcOn', '启用 RVC 变声后处理')}</div>
           <div class="hint">${v('rvcHint', '支持 rvc-sound-clone 桥或官方 RVC WebUI api.py（端口 7865）。未配置 GPT-SoVITS 时自动用系统 TTS 作底座。')}</div>
         </div>`;
       const frag = document.createDocumentFragment();
@@ -1196,7 +1301,8 @@
           sysSel.appendChild(o);
         });
       sysSel.value = S.sysVoice || '';
-      renderVoiceMap();
+      const sec = document.getElementById('more-students');
+      if (sec && sec.classList && sec.classList.contains('active')) renderVoiceMap();
     };
     if (typeof speechSynthesis.addEventListener === 'function') {
       speechSynthesis.addEventListener('voiceschanged', populateSysVoices);

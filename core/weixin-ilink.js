@@ -163,7 +163,10 @@
       if (!m || typeof m !== 'object') continue;
       // Only handle user-originating messages (message_type 1 or missing); skip bot echoes (message_type 2)
       if (Number(m.message_type) === 2) continue;
-      var msgId = String(m.msg_id || m.client_id || (m.from_user_id + '_' + m.create_time_ms + '_' + i));
+      var rawMsgId = (m.msg_id != null && m.msg_id !== '')
+        ? m.msg_id
+        : ((m.client_id != null && m.client_id !== '') ? m.client_id : (m.from_user_id + '_' + m.create_time_ms + '_' + i));
+      var msgId = String(rawMsgId);
       if (dedupCache && typeof dedupCache.seen === 'function' && dedupCache.seen(msgId)) continue;
 
       var items = Array.isArray(m.item_list) ? m.item_list : [];
@@ -264,12 +267,32 @@
       return { type: 'menu' };
     }
 
-    // 3. Create custom student with persona (Bilingual, single-line & multiline +):
+    // 3. Create custom student with persona (Bilingual, single-line & multiline +, quote-aware):
     //    `/自定义学生：“学生名”+“人设描述”` | `/custom:"Name"+"Persona"` | `/custom-student:"Name"+"Persona"`
     var customMatch = text.match(/^\/(?:自定义学生|custom(?:[-_]?student)?)(?:[:：\s]+)([\s\S]+)$/i);
     if (customMatch) {
       var body = customMatch[1].trim();
-      var plusIdx = body.search(/[+＋]/);
+      var quoteClose = { '“': '”', '"': '"', '‘': '’', "'": "'", '「': '」', '『': '』' };
+      var plusIdx = -1;
+      var activeClose = '';
+      for (var qi = 0; qi < body.length; qi++) {
+        var ch = body.charAt(qi);
+        if (activeClose) {
+          if (ch === activeClose) activeClose = '';
+          continue;
+        }
+        if (quoteClose[ch]) {
+          activeClose = quoteClose[ch];
+          continue;
+        }
+        if (ch === '+' || ch === '＋') {
+          plusIdx = qi;
+          break;
+        }
+      }
+      if (plusIdx < 0 && activeClose) {
+        plusIdx = body.search(/[+＋]/);
+      }
       var namePart = plusIdx >= 0 ? body.slice(0, plusIdx) : body;
       var personaPart = plusIdx >= 0 ? body.slice(plusIdx + 1) : '';
       return {
@@ -321,7 +344,10 @@
     return GF_EXP[GF_LOG[a] + GF_LOG[b]];
   }
 
+  var RS_GEN_CACHE = Object.create(null);
+
   function rsGeneratorPoly(ecLen) {
+    if (RS_GEN_CACHE[ecLen]) return RS_GEN_CACHE[ecLen];
     var poly = [1];
     for (var i = 0; i < ecLen; i++) {
       var next = new Array(poly.length + 1).fill(0);
@@ -332,6 +358,7 @@
       }
       poly = next;
     }
+    RS_GEN_CACHE[ecLen] = poly;
     return poly;
   }
 
@@ -621,14 +648,16 @@
       for (var b = 0; b < 7; b++) grid[(size - 1 - b) * size + 8] = (fmt >> (14 - b)) & 1;
       for (var b2 = 0; b2 < 8; b2++) grid[8 * size + (size - 8 + b2)] = (fmt >> (7 - b2)) & 1;
 
-      // Simple N1+N4 penalty check for mask selection
+      // Full ISO/IEC 18004 N1 (rows+cols) + N2 (2x2 blocks) + N3 (finder-like 10111010000 / 00001011101) + N4 (balance)
       var penalty = 0;
       var darkCount = 0;
       for (var pr = 0; pr < size; pr++) {
+        var rowBase = pr * size;
         var runColor = -1;
         var runLen = 0;
+        var rWin = 0;
         for (var pc = 0; pc < size; pc++) {
-          var v = grid[pr * size + pc];
+          var v = grid[rowBase + pc];
           if (v) darkCount++;
           if (v === runColor) {
             runLen++;
@@ -637,6 +666,35 @@
           } else {
             runColor = v;
             runLen = 1;
+          }
+          rWin = ((rWin << 1) | v) & 0x7ff;
+          if (pc >= 10 && (rWin === 0x5d0 || rWin === 0x05d)) {
+            penalty += 40;
+          }
+          if (pr < size - 1 && pc < size - 1) {
+            if (v === grid[rowBase + pc + 1] && v === grid[rowBase + size + pc] && v === grid[rowBase + size + pc + 1]) {
+              penalty += 3;
+            }
+          }
+        }
+      }
+      for (var pc2 = 0; pc2 < size; pc2++) {
+        var cRunColor = -1;
+        var cRunLen = 0;
+        var cWin = 0;
+        for (var pr2 = 0; pr2 < size; pr2++) {
+          var vc = grid[pr2 * size + pc2];
+          if (vc === cRunColor) {
+            cRunLen++;
+            if (cRunLen === 5) penalty += 3;
+            else if (cRunLen > 5) penalty += 1;
+          } else {
+            cRunColor = vc;
+            cRunLen = 1;
+          }
+          cWin = ((cWin << 1) | vc) & 0x7ff;
+          if (pr2 >= 10 && (cWin === 0x5d0 || cWin === 0x05d)) {
+            penalty += 40;
           }
         }
       }

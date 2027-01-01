@@ -245,6 +245,30 @@
     }
   }
 
+  var SUN_HALO_LUT = new Float32Array(1025);
+  (function initSunHaloLut() {
+    for (var i = 0; i <= 1024; i++) {
+      var d2 = (i / 1024) * 2.0;
+      SUN_HALO_LUT[i] = Math.exp(-Math.sqrt(d2) * 4.5) * 0.65;
+    }
+  })();
+
+  var _sceneScratchW = 0;
+  var _sceneScratch = null;
+  function getSceneScratch(w) {
+    if (_sceneScratch && _sceneScratchW === w) return _sceneScratch;
+    _sceneScratchW = w;
+    _sceneScratch = {
+      uArr: new Float32Array(w),
+      farHArr: new Float32Array(w),
+      nearHArr: new Float32Array(w),
+      vxSqArr: new Float32Array(w),
+      sunDxArr: new Float32Array(w),
+      sunSpecXArr: new Float32Array(w),
+    };
+    return _sceneScratch;
+  }
+
   function renderSceneIntoBuffer(rgba, w, h, meta, camOpts) {
     var pal = meta.palette;
     var seed = meta.seed;
@@ -254,6 +278,7 @@
     var zoom = clamp(Number(cam.zoom || 1), 0.7, 1.5);
     var invZoom = 1 / zoom;
     var phase = Number(cam.phase || 0);
+    var fadeScale = cam.fadeScale === undefined ? 1 : Number(cam.fadeScale);
 
     var sunX = 0.72 + panX * 0.15;
     var sunY = 0.28 + panY * 0.1;
@@ -271,18 +296,17 @@
     var mNearR = pal.mountainNear[0], mNearG = pal.mountainNear[1], mNearB = pal.mountainNear[2];
     var flR = pal.floorColor[0], flG = pal.floorColor[1], flB = pal.floorColor[2];
 
-    // Precompute X-dependent coordinates & terrain silhouettes once per frame (saves h× redundant trig/noise)
-    var nxArr = new Float32Array(w);
-    var uArr = new Float32Array(w);
-    var farHArr = new Float32Array(w);
-    var nearHArr = new Float32Array(w);
-    var vxSqArr = new Float32Array(w);
-    var sunDxArr = new Float32Array(w);
-    var sunSpecXArr = new Float32Array(w);
+    var sc = getSceneScratch(w);
+    var uArr = sc.uArr;
+    var farHArr = sc.farHArr;
+    var nearHArr = sc.nearHArr;
+    var vxSqArr = sc.vxSqArr;
+    var sunDxArr = sc.sunDxArr;
+    var sunSpecXArr = sc.sunSpecXArr;
+
     for (var px = 0; px < w; px++) {
       var nx0 = px * invWm1;
       var u0 = (nx0 - 0.5) * invZoom + 0.5 + panX;
-      nxArr[px] = nx0;
       uArr[px] = u0;
       var vx0 = nx0 - 0.5;
       vxSqArr[px] = vx0 * vx0;
@@ -300,9 +324,14 @@
 
     var cloudPhaseX = phase * 0.18;
     var wavePhase = phase * 3.2;
+    var horizonRow = Math.min(h, Math.floor(horizonY * (h - 1)) + 1);
+    var seedC0 = seed + 17;
+    var seedC1 = seed + 114;
+    var seedC2 = seed + 211;
+    var fbmInvNorm = 1 / 0.875;
 
-    // 1. Sky + horizon + clouds + terrain + foreground pass
-    for (var y = 0; y < h; y++) {
+    // 1A. Sky + clouds + mountains pass (y < horizonRow, ny <= horizonY)
+    for (var y = 0; y < horizonRow; y++) {
       var ny = y * invHm1;
       var v = (ny - 0.5) * invZoom + 0.5 + panY;
       var vCloud = v * 5.2;
@@ -316,71 +345,104 @@
       var vy = ny - 0.5;
       var vySq = vy * vy;
       var aboveHorizon = ny < horizonY;
-      var inFarBand = ny <= horizonY + 0.04;
-      var inNearBand = ny <= horizonY + 0.02;
-      var belowHorizon = ny > horizonY;
-      var wt = belowHorizon ? (ny - horizonY) / (1 - horizonY) : 0;
       var cloudWeight = (1 - skyT * 0.45) * 0.55;
-      var waterBaseR = hasWater ? (flR + (skyBotR - flR) * (0.25 * (1 - wt))) : 0;
-      var waterBaseG = hasWater ? (flG + (skyBotG - flG) * (0.25 * (1 - wt))) : 0;
-      var waterBaseB = hasWater ? (flB + (skyBotB - flB) * (0.25 * (1 - wt))) : 0;
       var rowOff = y * w * 4;
+
+      // Row-hoisted Y coordinates & scanline cell caches for 3-octave FBM clouds
+      var iy0 = Math.floor(vCloud);
+      var fy0 = vCloud - iy0;
+      var uy0 = fy0 * fy0 * (3 - 2 * fy0);
+      var vc1 = vCloud * 2.02;
+      var iy1 = Math.floor(vc1);
+      var fy1 = vc1 - iy1;
+      var uy1 = fy1 * fy1 * (3 - 2 * fy1);
+      var vc2 = vCloud * 4.0804;
+      var iy2 = Math.floor(vc2);
+      var fy2 = vc2 - iy2;
+      var uy2 = fy2 * fy2 * (3 - 2 * fy2);
+
+      var lIx0 = 2147483647, c0L = 0, c0R = 0;
+      var lIx1 = 2147483647, c1L = 0, c1R = 0;
+      var lIx2 = 2147483647, c2L = 0, c2R = 0;
 
       for (var x = 0; x < w; x++) {
         var u = uArr[x];
-        var sunDist = Math.sqrt(sunDxArr[x] + dySq);
-        var sunMix = Math.exp(-sunDist * 4.5) * 0.65;
-        if (sunDist < 0.075) sunMix += smoothstep(0.075, 0.055, sunDist) * 0.92;
-        if (sunMix > 1) sunMix = 1;
+        var d2 = sunDxArr[x] + dySq;
+        var sunMix;
+        if (d2 < 0.005625) {
+          var sunDist = Math.sqrt(d2);
+          sunMix = Math.exp(-sunDist * 4.5) * 0.65 + smoothstep(0.075, 0.055, sunDist) * 0.92;
+          if (sunMix > 1) sunMix = 1;
+        } else {
+          var lIdx = (d2 * 512) | 0;
+          sunMix = lIdx <= 1024 ? SUN_HALO_LUT[lIdx] : 0;
+        }
 
         var r = baseR + (sunR - baseR) * sunMix;
         var g = baseG + (sunG - baseG) * sunMix;
         var b = baseB + (sunB - baseB) * sunMix;
 
-        // Subtle FBM clouds / nebulae above horizon
         if (aboveHorizon) {
-          var cloudN = fbm2d(u * 4.2 + cloudPhaseX, vCloud, seed + 17, 3);
+          var x0 = u * 4.2 + cloudPhaseX;
+          var ix0 = Math.floor(x0);
+          var fx0 = x0 - ix0;
+          if (ix0 !== lIx0) {
+            lIx0 = ix0;
+            var a0 = hash2(ix0, iy0, seedC0), b0 = hash2(ix0 + 1, iy0, seedC0);
+            var d0 = hash2(ix0, iy0 + 1, seedC0), e0 = hash2(ix0 + 1, iy0 + 1, seedC0);
+            c0L = a0 + (d0 - a0) * uy0;
+            c0R = b0 + (e0 - b0) * uy0;
+          }
+          var n0 = c0L + (c0R - c0L) * (fx0 * fx0 * (3 - 2 * fx0));
+
+          var x1 = x0 * 2.02;
+          var ix1 = Math.floor(x1);
+          var fx1 = x1 - ix1;
+          if (ix1 !== lIx1) {
+            lIx1 = ix1;
+            var a1 = hash2(ix1, iy1, seedC1), b1 = hash2(ix1 + 1, iy1, seedC1);
+            var d1 = hash2(ix1, iy1 + 1, seedC1), e1 = hash2(ix1 + 1, iy1 + 1, seedC1);
+            c1L = a1 + (d1 - a1) * uy1;
+            c1R = b1 + (e1 - b1) * uy1;
+          }
+          var n1 = c1L + (c1R - c1L) * (fx1 * fx1 * (3 - 2 * fx1));
+
+          var x2 = x0 * 4.0804;
+          var ix2 = Math.floor(x2);
+          var fx2 = x2 - ix2;
+          if (ix2 !== lIx2) {
+            lIx2 = ix2;
+            var a2 = hash2(ix2, iy2, seedC2), b2 = hash2(ix2 + 1, iy2, seedC2);
+            var d2n = hash2(ix2, iy2 + 1, seedC2), e2 = hash2(ix2 + 1, iy2 + 1, seedC2);
+            c2L = a2 + (d2n - a2) * uy2;
+            c2R = b2 + (e2 - b2) * uy2;
+          }
+          var n2 = c2L + (c2R - c2L) * (fx2 * fx2 * (3 - 2 * fx2));
+
+          var cloudN = (0.5 * n0 + 0.25 * n1 + 0.125 * n2) * fbmInvNorm;
           if (cloudN > 0.52) {
-            var cloudMask = smoothstep(0.52, 0.78, cloudN) * cloudWeight;
+            var ct = (cloudN - 0.52) * 3.84615385;
+            if (ct > 1) ct = 1;
+            var cloudMask = ct * ct * (3 - 2 * ct) * cloudWeight;
             r += (sunR - r) * cloudMask;
             g += (sunG - g) * cloudMask;
             b += (sunB - b) * cloudMask;
           }
         }
 
-        // Far mountain / city silhouette
-        if (inFarBand && ny > farHArr[x]) {
+        if (ny > farHArr[x]) {
           r += (mFarR - r) * 0.88;
           g += (mFarG - g) * 0.88;
           b += (mFarB - b) * 0.88;
         }
-
-        // Near silhouette
-        if (inNearBand && ny > nearHArr[x]) {
+        if (ny > nearHArr[x]) {
           r += (mNearR - r) * 0.94;
           g += (mNearG - g) * 0.94;
           b += (mNearB - b) * 0.94;
         }
 
-        // Water reflection or foreground terrain
-        if (belowHorizon) {
-          if (hasWater) {
-            var wave = Math.sin((u * 42 + wavePhase) + 8 * valueNoise2d(u * 12, ny * 24, seed)) * 0.5 + 0.5;
-            var spec = sunSpecXArr[x] * wave;
-            r = waterBaseR + spec * sunR;
-            g = waterBaseG + spec * sunG;
-            b = waterBaseB + spec * sunB;
-          } else {
-            var gr = 1 - wt * 0.22 + valueNoise2d(u * 16, v * 16, seed + 101) * 0.18;
-            r = flR * gr;
-            g = flG * gr;
-            b = flB * gr;
-          }
-        }
-
-        // Subtle cinema vignette
         var vigDist = (vxSqArr[x] + vySq) * 0.55;
-        var vig = 1 - (vigDist > 0.35 ? 0.35 : vigDist);
+        var vig = (1 - (vigDist > 0.35 ? 0.35 : vigDist)) * fadeScale;
         var idx = rowOff + (x << 2);
         var rv = r * vig;
         var gv = g * vig;
@@ -392,26 +454,101 @@
       }
     }
 
-    // 2. Bokeh / Stars / Petals overlay
+    // 1B. Below-horizon water reflection / foreground terrain pass (skips all sky/sun/cloud work)
+    var invOneMinusH = 1 / (1 - horizonY);
+    for (var y2 = horizonRow; y2 < h; y2++) {
+      var ny2 = y2 * invHm1;
+      var wt = (ny2 - horizonY) * invOneMinusH;
+      var vy2 = ny2 - 0.5;
+      var vySq2 = vy2 * vy2;
+      var rowOff2 = y2 * w * 4;
+
+      if (hasWater) {
+        var waterBaseR = flR + (skyBotR - flR) * (0.25 * (1 - wt));
+        var waterBaseG = flG + (skyBotG - flG) * (0.25 * (1 - wt));
+        var waterBaseB = flB + (skyBotB - flB) * (0.25 * (1 - wt));
+        var wy = ny2 * 24;
+        var wiy = Math.floor(wy);
+        var wfy = wy - wiy;
+        var wuy = wfy * wfy * (3 - 2 * wfy);
+        var wlIx = 2147483647, wL = 0, wR = 0;
+
+        for (var xw = 0; xw < w; xw++) {
+          var uw = uArr[xw];
+          var wx = uw * 12;
+          var wix = Math.floor(wx);
+          var wfx = wx - wix;
+          if (wix !== wlIx) {
+            wlIx = wix;
+            var wa = hash2(wix, wiy, seed), wb = hash2(wix + 1, wiy, seed);
+            var wc = hash2(wix, wiy + 1, seed), wd = hash2(wix + 1, wiy + 1, seed);
+            wL = wa + (wc - wa) * wuy;
+            wR = wb + (wd - wb) * wuy;
+          }
+          var wn = wL + (wR - wL) * (wfx * wfx * (3 - 2 * wfx));
+          var wave = Math.sin(uw * 42 + wavePhase + 8 * wn) * 0.5 + 0.5;
+          var spec = sunSpecXArr[xw] * wave;
+          var vigDistW = (vxSqArr[xw] + vySq2) * 0.55;
+          var vigW = (1 - (vigDistW > 0.35 ? 0.35 : vigDistW)) * fadeScale;
+          var idxW = rowOff2 + (xw << 2);
+          var rvw = (waterBaseR + spec * sunR) * vigW;
+          var gvw = (waterBaseG + spec * sunG) * vigW;
+          var bvw = (waterBaseB + spec * sunB) * vigW;
+          rgba[idxW] = rvw <= 0 ? 0 : (rvw >= 255 ? 255 : (rvw + 0.5) | 0);
+          rgba[idxW + 1] = gvw <= 0 ? 0 : (gvw >= 255 ? 255 : (gvw + 0.5) | 0);
+          rgba[idxW + 2] = bvw <= 0 ? 0 : (bvw >= 255 ? 255 : (bvw + 0.5) | 0);
+          rgba[idxW + 3] = 255;
+        }
+      } else {
+        var v2 = (ny2 - 0.5) * invZoom + 0.5 + panY;
+        var gy = v2 * 16;
+        var giy = Math.floor(gy);
+        var gfy = gy - giy;
+        var guy = gfy * gfy * (3 - 2 * gfy);
+        var glIx = 2147483647, gL = 0, gR = 0;
+        var grBase = 1 - wt * 0.22;
+        var gSeed = seed + 101;
+
+        for (var xg = 0; xg < w; xg++) {
+          var gx = uArr[xg] * 16;
+          var gix = Math.floor(gx);
+          var gfx = gx - gix;
+          if (gix !== glIx) {
+            glIx = gix;
+            var ga = hash2(gix, giy, gSeed), gb = hash2(gix + 1, giy, gSeed);
+            var gc = hash2(gix, giy + 1, gSeed), gd = hash2(gix + 1, giy + 1, gSeed);
+            gL = ga + (gc - ga) * guy;
+            gR = gb + (gd - gb) * guy;
+          }
+          var gr = grBase + (gL + (gR - gL) * (gfx * gfx * (3 - 2 * gfx))) * 0.18;
+          var vigDistG = (vxSqArr[xg] + vySq2) * 0.55;
+          var vigG = (1 - (vigDistG > 0.35 ? 0.35 : vigDistG)) * fadeScale * gr;
+          var idxG = rowOff2 + (xg << 2);
+          var rvg = flR * vigG;
+          var gvg = flG * vigG;
+          var bvg = flB * vigG;
+          rgba[idxG] = rvg <= 0 ? 0 : (rvg >= 255 ? 255 : (rvg + 0.5) | 0);
+          rgba[idxG + 1] = gvg <= 0 ? 0 : (gvg >= 255 ? 255 : (gvg + 0.5) | 0);
+          rgba[idxG + 2] = bvg <= 0 ? 0 : (bvg >= 255 ? 255 : (bvg + 0.5) | 0);
+          rgba[idxG + 3] = 255;
+        }
+      }
+    }
+
+    // 2. Bokeh / Stars / Petals overlay (pre-scaled by fadeScale to avoid a second full-image pass)
     var prng = createPrng(seed + 991);
     var pCount = 26;
+    var pR = pal.particle[0] * fadeScale;
+    var pG = pal.particle[1] * fadeScale;
+    var pB = pal.particle[2] * fadeScale;
+    var minDim = Math.min(w, h);
+    var fallVert = meta.theme === 'snow' || meta.theme === 'sakura';
     for (var i = 0; i < pCount; i++) {
       var bx = (prng() + phase * (0.04 + (i % 5) * 0.015)) % 1;
-      var by = (prng() + (meta.theme === 'snow' || meta.theme === 'sakura' ? phase * 0.08 : 0)) % 1;
-      var rad = (0.01 + prng() * 0.032) * Math.min(w, h);
+      var by = (prng() + (fallVert ? phase * 0.08 : 0)) % 1;
+      var rad = (0.01 + prng() * 0.032) * minDim;
       var op = 0.25 + prng() * 0.55;
-      drawFilledCircle(
-        rgba,
-        w,
-        h,
-        bx * w,
-        by * h,
-        rad,
-        pal.particle[0],
-        pal.particle[1],
-        pal.particle[2],
-        op
-      );
+      drawFilledCircle(rgba, w, h, bx * w, by * h, rad, pR, pG, pB, op);
     }
   }
 
@@ -447,13 +584,22 @@
     if (typeof Buffer !== 'undefined' && typeof Buffer.from === 'function') {
       return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
     }
+    if (typeof btoa === 'function') {
+      var CHUNK = 24576; // divisible by 3 so each chunk encodes cleanly with zero inner padding
+      var parts = [];
+      for (var c = 0; c < bytes.length; c += CHUNK) {
+        var sub = bytes.subarray(c, Math.min(bytes.length, c + CHUNK));
+        parts.push(btoa(String.fromCharCode.apply(null, sub)));
+      }
+      return parts.join('');
+    }
     var out = [];
     var len = bytes.length;
     for (var i = 0; i < len; i += 3) {
       var a = bytes[i];
       var b = i + 1 < len ? bytes[i + 1] : 0;
-      var c = i + 2 < len ? bytes[i + 2] : 0;
-      var trip = (a << 16) | (b << 8) | c;
+      var c2 = i + 2 < len ? bytes[i + 2] : 0;
+      var trip = (a << 16) | (b << 8) | c2;
       out.push(
         B64_CHARS.charAt((trip >> 18) & 63),
         B64_CHARS.charAt((trip >> 12) & 63),
@@ -507,7 +653,7 @@
     var TWO_PI = 2 * Math.PI;
     var invSr = 1 / sampleRate;
 
-    // 1. Warm Chord Pads + Bass per bar (4 beats per chord — hoisted angular frequencies)
+    // 1. Warm Chord Pads + Bass per bar (complex phasor oscillators + split attack/sustain/release)
     var chordBars = Math.ceil(beatsTotal / 2);
     for (var b = 0; b < chordBars; b++) {
       var t0 = b * 2 * secPerBeat;
@@ -518,37 +664,87 @@
       var s1 = Math.min(nSamples, Math.floor(t1 * sampleRate));
       var len = Math.max(1, s1 - s0);
       var invLen = 1 / len;
-      var bassOmega = TWO_PI * midiToFreq(rootMidi - 12 + chord[0]);
       var chordLen = chord.length;
       var invChordLen = 0.22 / chordLen;
-      var chordW1 = new Float64Array(chordLen);
-      var chordW2 = new Float64Array(chordLen);
+
+      var bassStep = TWO_PI * midiToFreq(rootMidi - 12 + chord[0]) * invSr;
+      var bDc = Math.cos(bassStep), bDs = Math.sin(bassStep);
+      var bPh0 = bassStep * s0;
+      var bC = Math.cos(bPh0), bS = Math.sin(bPh0);
+
+      var c1C = new Float64Array(chordLen), c1S = new Float64Array(chordLen);
+      var c1Dc = new Float64Array(chordLen), c1Ds = new Float64Array(chordLen);
+      var c2C = new Float64Array(chordLen), c2S = new Float64Array(chordLen);
+      var c2Dc = new Float64Array(chordLen), c2Ds = new Float64Array(chordLen);
       for (var ci0 = 0; ci0 < chordLen; ci0++) {
-        var cf = midiToFreq(rootMidi + chord[ci0]);
-        chordW1[ci0] = TWO_PI * cf;
-        chordW2[ci0] = TWO_PI * cf * 1.003;
+        var step1 = TWO_PI * midiToFreq(rootMidi + chord[ci0]) * invSr;
+        var step2 = step1 * 1.003;
+        c1Dc[ci0] = Math.cos(step1); c1Ds[ci0] = Math.sin(step1);
+        c1C[ci0] = Math.cos(step1 * s0); c1S[ci0] = Math.sin(step1 * s0);
+        c2Dc[ci0] = Math.cos(step2); c2Ds[ci0] = Math.sin(step2);
+        c2C[ci0] = Math.cos(step2 * s0); c2S[ci0] = Math.sin(step2 * s0);
       }
 
+      var attEnd = Math.min(s1, s0 + Math.ceil(len * 0.14));
+      var relStart = Math.max(attEnd, s0 + Math.floor(len * 0.82));
+      var invAtt = 1 / 0.14;
+      var invRel = 1 / 0.18;
+
       for (var i = s0; i < s1; i++) {
-        var rel = (i - s0) * invLen;
-        var env = smoothstep(0, 0.14, rel) * (1 - smoothstep(0.82, 1.0, rel));
-        var t = i * invSr;
+        var env = 1;
+        if (i < attEnd) {
+          var at = ((i - s0) * invLen) * invAtt;
+          if (at > 1) at = 1;
+          env = at * at * (3 - 2 * at);
+        } else if (i >= relStart) {
+          var rt = ((i - s0) * invLen - 0.82) * invRel;
+          if (rt < 0) rt = 0;
+          else if (rt > 1) rt = 1;
+          env = 1 - rt * rt * (3 - 2 * rt);
+        }
+
         var padVal = 0;
         for (var ci = 0; ci < chordLen; ci++) {
-          padVal += Math.sin(chordW1[ci] * t) + 0.25 * Math.sin(chordW2[ci] * t);
+          var s1v = c1S[ci], c1v = c1C[ci];
+          var s2v = c2S[ci], c2v = c2C[ci];
+          padVal += s1v + 0.25 * s2v;
+          c1C[ci] = c1v * c1Dc[ci] - s1v * c1Ds[ci];
+          c1S[ci] = s1v * c1Dc[ci] + c1v * c1Ds[ci];
+          c2C[ci] = c2v * c2Dc[ci] - s2v * c2Ds[ci];
+          c2S[ci] = s2v * c2Dc[ci] + c2v * c2Ds[ci];
         }
         padVal *= invChordLen * env;
-        var bassVal = Math.sin(bassOmega * t) * env * 0.2;
+        var bassVal = bS * env * 0.2;
+        var nbC = bC * bDc - bS * bDs;
+        bS = bS * bDc + bC * bDs;
+        bC = nbC;
+
         mixL[i] += padVal * 0.92 + bassVal;
         mixR[i] += padVal * 1.08 + bassVal;
+
+        if (((i - s0) & 4095) === 4095) {
+          var bm = 1.5 - 0.5 * (bC * bC + bS * bS);
+          bC *= bm; bS *= bm;
+          for (var cr = 0; cr < chordLen; cr++) {
+            var m1 = 1.5 - 0.5 * (c1C[cr] * c1C[cr] + c1S[cr] * c1S[cr]);
+            c1C[cr] *= m1; c1S[cr] *= m1;
+            var m2 = 1.5 - 0.5 * (c2C[cr] * c2C[cr] + c2S[cr] * c2S[cr]);
+            c2C[cr] *= m2; c2S[cr] *= m2;
+          }
+        }
       }
     }
 
-    // 2. Melodic Notes (8th-note steps)
+    // 2. Melodic Notes (single fundamental phasor + Chebyshev harmonics + multiplicative decay)
     var stepSec = secPerBeat * 0.5;
     var stepCount = Math.floor(durationSec / stepSec);
     var isChiptune = meta.mood === 'chiptune';
     var isMusicBox = meta.mood === 'musicbox';
+    var attSamples = Math.max(1, Math.ceil(0.012 * sampleRate));
+    var invAttSec = 1 / 0.012;
+    var kickFreqMul = Math.exp(-26 * invSr);
+    var kickAmpMul = Math.exp(-18 * invSr);
+    var hatAmpMul = Math.exp(-48 * invSr);
 
     for (var st = 0; st < stepCount; st++) {
       if (prng() < 0.24 && st > 0) continue; // natural rests
@@ -559,68 +755,107 @@
       var degree = scale[Math.floor(prng() * scale.length)];
       var octaveShift = prng() < 0.22 ? 12 : 0;
       var freq = midiToFreq(rootMidi + 12 + degree + octaveShift);
-      var w1 = TWO_PI * freq;
-      var w2 = w1 * 2;
-      var w3 = w1 * 3;
       var decayRate = isMusicBox ? -5.5 : -3.2;
+      var decayMul = Math.exp(decayRate * invSr);
       var pan = 0.35 + prng() * 0.3;
       var panL = 0.28 * (1 - pan * 0.35);
       var panR = 0.28 * (0.65 + pan * 0.35);
 
-      for (var j = ns0; j < ns1; j++) {
-        var dt = (j - ns0) * invSr;
-        var nEnv = smoothstep(0, 0.012, dt) * Math.exp(dt * decayRate);
-        var wave;
-        if (isChiptune) {
-          var ph = (freq * dt) % 1;
-          wave = ph < 0.5 ? 0.8 : -0.8;
-        } else if (isMusicBox) {
-          wave = Math.sin(w1 * dt) + 0.32 * Math.sin(w2 * dt);
-        } else {
-          wave = Math.sin(w1 * dt) + 0.24 * Math.sin(w2 * dt) + 0.1 * Math.sin(w3 * dt);
+      var nAttEnd = Math.min(ns1, ns0 + attSamples);
+      var dec = 1;
+
+      if (isChiptune) {
+        var phInc = freq * invSr;
+        var ph = 0;
+        for (var jc = ns0; jc < ns1; jc++) {
+          var nEnvC = dec;
+          if (jc < nAttEnd) {
+            var ac = ((jc - ns0) * invSr) * invAttSec;
+            if (ac > 1) ac = 1;
+            nEnvC *= ac * ac * (3 - 2 * ac);
+          }
+          var sampleC = (ph < 0.5 ? 0.8 : -0.8) * nEnvC;
+          mixL[jc] += sampleC * panL;
+          mixR[jc] += sampleC * panR;
+          ph += phInc;
+          if (ph >= 1) ph -= Math.floor(ph);
+          dec *= decayMul;
         }
-        var sample = wave * nEnv;
-        mixL[j] += sample * panL;
-        mixR[j] += sample * panR;
+      } else {
+        var wStep = TWO_PI * freq * invSr;
+        var nDc = Math.cos(wStep), nDs = Math.sin(wStep);
+        var nC = 1, nS = 0;
+        if (isMusicBox) {
+          for (var jm = ns0; jm < ns1; jm++) {
+            var nEnvM = dec;
+            if (jm < nAttEnd) {
+              var am = ((jm - ns0) * invSr) * invAttSec;
+              if (am > 1) am = 1;
+              nEnvM *= am * am * (3 - 2 * am);
+            }
+            var sampleM = (nS + 0.64 * nS * nC) * nEnvM;
+            mixL[jm] += sampleM * panL;
+            mixR[jm] += sampleM * panR;
+            var nnC = nC * nDc - nS * nDs;
+            nS = nS * nDc + nC * nDs;
+            nC = nnC;
+            dec *= decayMul;
+          }
+        } else {
+          for (var j = ns0; j < ns1; j++) {
+            var nEnv = dec;
+            if (j < nAttEnd) {
+              var an = ((j - ns0) * invSr) * invAttSec;
+              if (an > 1) an = 1;
+              nEnv *= an * an * (3 - 2 * an);
+            }
+            var s2 = 2 * nS * nC;
+            var s3 = nS * (3 - 4 * nS * nS);
+            var sample = (nS + 0.24 * s2 + 0.1 * s3) * nEnv;
+            mixL[j] += sample * panL;
+            mixR[j] += sample * panR;
+            var nnC2 = nC * nDc - nS * nDs;
+            nS = nS * nDc + nC * nDs;
+            nC = nnC2;
+            dec *= decayMul;
+          }
+        }
       }
 
       // Gentle soft percussion on lofi/upbeat/jazz/chiptune
       if (meta.mood !== 'ambient' && meta.mood !== 'musicbox' && (st % 2 === 0)) {
         var isKick = (st % 4 === 0);
         var drumEnd = Math.min(nSamples, ns0 + Math.floor(0.11 * sampleRate));
-        for (var k = ns0; k < drumEnd; k++) {
-          var kdt = (k - ns0) / sampleRate;
-          if (isKick) {
-            var kFreq = 125 * Math.exp(-kdt * 26) + 42;
-            var kVal = Math.sin(2 * Math.PI * kFreq * kdt) * Math.exp(-kdt * 18) * 0.22;
+        if (isKick) {
+          var kFExp = 125;
+          var kAmp = 0.22;
+          for (var k = ns0; k < drumEnd; k++) {
+            var kdt = (k - ns0) * invSr;
+            var kVal = Math.sin(TWO_PI * (kFExp + 42) * kdt) * kAmp;
             mixL[k] += kVal;
             mixR[k] += kVal;
-          } else {
-            var noise = (prng() * 2 - 1) * Math.exp(-kdt * 48) * 0.06;
-            mixL[k] += noise * 0.85;
-            mixR[k] += noise * 1.15;
+            kFExp *= kickFreqMul;
+            kAmp *= kickAmpMul;
+          }
+        } else {
+          var hAmp = 0.06;
+          for (var kh = ns0; kh < drumEnd; kh++) {
+            var noise = (prng() * 2 - 1) * hAmp;
+            mixL[kh] += noise * 0.85;
+            mixR[kh] += noise * 1.15;
+            hAmp *= hatAmpMul;
           }
         }
       }
     }
 
-    // 3. Stereo Schroeder delay & gentle fade in/out + tanh soft limiter
+    // 3. Stereo Schroeder delay & gentle fade in/out + Padé tanh soft limiter + 4. PCM16 RIFF WAV
     var delayL = Math.max(1, Math.floor(sampleRate * 0.047));
     var delayR = Math.max(1, Math.floor(sampleRate * 0.061));
     var fadeSamples = Math.min(Math.floor(sampleRate * 0.5), Math.floor(nSamples * 0.15));
-    for (var s = 0; s < nSamples; s++) {
-      if (s >= delayL) mixL[s] += mixR[s - delayL] * 0.24;
-      if (s >= delayR) mixR[s] += mixL[s - delayR] * 0.24;
+    var invFade = 1 / Math.max(1, fadeSamples);
+    var fadeOutStart = nSamples - fadeSamples;
 
-      var fEnv = 1;
-      if (s < fadeSamples) fEnv = s / Math.max(1, fadeSamples);
-      else if (s > nSamples - fadeSamples) fEnv = (nSamples - s) / Math.max(1, fadeSamples);
-
-      mixL[s] = Math.tanh(mixL[s] * fEnv * 1.15);
-      mixR[s] = Math.tanh(mixR[s] * fEnv * 1.15);
-    }
-
-    // 4. Encode standard 44-byte RIFF PCM16 stereo WAV
     var dataBytes = nSamples * 4;
     var wavBytes = new Uint8Array(44 + dataBytes);
     var view = new DataView(wavBytes.buffer);
@@ -638,12 +873,33 @@
     writeAscii(view, 36, 'data');
     view.setUint32(40, dataBytes, true);
 
-    for (var wIdx = 0; wIdx < nSamples; wIdx++) {
-      var il = clamp(Math.round(mixL[wIdx] * 32767), -32768, 32767);
-      var ir = clamp(Math.round(mixR[wIdx] * 32767), -32768, 32767);
-      var byteOff = 44 + wIdx * 4;
-      view.setInt16(byteOff, il, true);
-      view.setInt16(byteOff + 2, ir, true);
+    for (var s = 0, byteOff = 44; s < nSamples; s++, byteOff += 4) {
+      if (s >= delayL) mixL[s] += mixR[s - delayL] * 0.24;
+      if (s >= delayR) mixR[s] += mixL[s - delayR] * 0.24;
+
+      var fEnv = 1.15;
+      if (s < fadeSamples) fEnv = s * invFade * 1.15;
+      else if (s > fadeOutStart) fEnv = (nSamples - s) * invFade * 1.15;
+
+      var xl = mixL[s] * fEnv;
+      if (xl <= -3) xl = -1;
+      else if (xl >= 3) xl = 1;
+      else { var xl2 = xl * xl; xl = xl * (27 + xl2) / (27 + 9 * xl2); }
+
+      var xr = mixR[s] * fEnv;
+      if (xr <= -3) xr = -1;
+      else if (xr >= 3) xr = 1;
+      else { var xr2 = xr * xr; xr = xr * (27 + xr2) / (27 + 9 * xr2); }
+
+      mixL[s] = xl;
+      mixR[s] = xr;
+
+      var il = xl >= 1 ? 32767 : (xl <= -1 ? -32768 : Math.round(xl * 32767));
+      var ir = xr >= 1 ? 32767 : (xr <= -1 ? -32768 : Math.round(xr * 32767));
+      wavBytes[byteOff] = il & 255;
+      wavBytes[byteOff + 1] = (il >> 8) & 255;
+      wavBytes[byteOff + 2] = ir & 255;
+      wavBytes[byteOff + 3] = (ir >> 8) & 255;
     }
 
     // 5. Compute 64-bin amplitude peaks for UI waveform bar rendering
@@ -749,24 +1005,18 @@
       palette: (plan && plan.palette) || THEMES.sakura,
     };
 
+    // Soft crossfade envelope at clip start/end and between scene cuts (folded into renderSceneIntoBuffer)
+    var fadeEdge = Math.min(1, progress * 12) * Math.min(1, (1 - progress) * 12);
+    var cutDip = sceneIdx > 0 && sceneT < 0.08 ? 0.72 + (sceneT / 0.08) * 0.28 : 1;
+    var scale = fadeEdge * cutDip;
+
     renderSceneIntoBuffer(out, w, h, meta, {
       panX: panX,
       panY: panY,
       zoom: zoom,
       phase: progress * 4.5,
+      fadeScale: scale < 0.999 ? scale : 1,
     });
-
-    // Soft crossfade envelope at clip start/end and between scene cuts
-    var fadeEdge = Math.min(1, progress * 12) * Math.min(1, (1 - progress) * 12);
-    var cutDip = sceneIdx > 0 && sceneT < 0.08 ? 0.72 + (sceneT / 0.08) * 0.28 : 1;
-    var scale = fadeEdge * cutDip;
-    if (scale < 0.999) {
-      for (var i = 0; i < w * h * 4; i += 4) {
-        out[i] = Math.round(out[i] * scale);
-        out[i + 1] = Math.round(out[i + 1] * scale);
-        out[i + 2] = Math.round(out[i + 2] * scale);
-      }
-    }
 
     return {
       rgba: out,

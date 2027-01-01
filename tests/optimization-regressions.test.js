@@ -291,3 +291,140 @@ test('Agent safeMediaUrl codec params & Cafe engine zero bare LOCALE reference',
   const cafeEngineSrc = fs.readFileSync(path.join(ROOT, 'www/cafe/cafe-engine.js'), 'utf8');
   assert.equal(/\bLOCALE\b/.test(cafeEngineSrc), false, 'cafe-engine.js must use state.locale instead of undeclared LOCALE');
 });
+
+test('Round 2 regressions: cafe-pack alreadyDecoded, Web NAT64/Escape, Router/OpenClaw/iLink/MediaIndex/DSP', async () => {
+  const os = require('node:os');
+  const cafePack = require(path.join(ROOT, 'core/cafe-pack.js'));
+  const agentRouter = require(path.join(ROOT, 'core/agent-router.js'));
+  const agentOpenClaw = require(path.join(ROOT, 'core/agent-openclaw.js'));
+
+  // 1. cafe-pack safeResolvePackFileAsync supports literal '%' filenames when alreadyDecoded=true
+  const tmpPack = fs.mkdtempSync(path.join(os.tmpdir(), 'mmt-r2-pack-'));
+  try {
+    fs.mkdirSync(path.join(tmpPack, 'furniture'), { recursive: true });
+    const pctFile = path.join(tmpPack, 'furniture', 'promo_100%25_desk.glb');
+    fs.writeFileSync(pctFile, Buffer.from('glTF'));
+    const resDecoded = await cafePack.safeResolvePackFileAsync(tmpPack, '/furniture/promo_100%25_desk.glb', { alreadyDecoded: true });
+    assert.equal(resDecoded.ok, true);
+    assert.ok(resDecoded.filePath.endsWith('promo_100%25_desk.glb'));
+    const resTraversal = await cafePack.safeResolvePackFileAsync(tmpPack, '/../etc/passwd', { alreadyDecoded: true });
+    assert.equal(resTraversal.ok, false);
+  } finally {
+    fs.rmSync(tmpPack, { recursive: true, force: true });
+  }
+
+  // 2. Web bridge NAT64 SSRF blocking (behavioral via vm) & web-post non-destructive wallpaper Escape close
+  const webBridgeSrc = fs.readFileSync(path.join(ROOT, 'web/web-bridge.js'), 'utf8');
+  const wbCtx = {
+    window: {},
+    localStorage: { getItem: () => '0', setItem: () => {}, removeItem: () => {} },
+    document: { addEventListener: () => {}, querySelectorAll: () => [], documentElement: { classList: { toggle: () => {} } } },
+    location: { href: 'https://example.com/' },
+    navigator: { userAgent: 'node' },
+    URL,
+    Headers,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+  };
+  wbCtx.window = wbCtx;
+  vm.runInNewContext(webBridgeSrc, wbCtx);
+  assert.match(wbCtx.__mmtValidateTargetUrl('http://[64:ff9b::169.254.169.254]/latest/meta-data', 'GET'), /blocked host/i);
+  assert.match(wbCtx.__mmtValidateTargetUrl('http://[64:ff9b:1::169.254.169.254]/', 'GET'), /blocked host/i);
+  assert.equal(wbCtx.__mmtValidateTargetUrl('https://api.example.com/v1/chat/completions', 'POST'), '');
+  const webPostSrc = fs.readFileSync(path.join(ROOT, 'web/web-post.js'), 'utf8');
+  assert.doesNotMatch(webPostSrc, /#mmt-wp-overlay[\s\S]{0,120}\.style\.display\s*=\s*['"]none['"]/, 'web-post.js must not hard-set display:none on #mmt-wp-overlay');
+
+  // 3. agent-media-index 2D grid sampling (no power-of-2 column aliasing) & mixed CJK/alphanumeric tokens
+  const w512 = 512, h512 = 64;
+  const stripeImg = new Uint8ClampedArray(w512 * h512 * 4);
+  for (let y = 0; y < h512; y++) {
+    for (let x = 0; x < w512; x++) {
+      const idx = (y * w512 + x) * 4;
+      // Place vivid red bands strictly between x=0, 128, 256, 384 so old stride=128 would miss them completely
+      const inBand = (x % 128) >= 16 && (x % 128) < 112;
+      stripeImg[idx] = inBand ? 235 : 240;
+      stripeImg[idx + 1] = inBand ? 20 : 240;
+      stripeImg[idx + 2] = inBand ? 20 : 240;
+      stripeImg[idx + 3] = 255;
+    }
+  }
+  const colorRes = mediaIndex.extractColorAndMoodTags(stripeImg, w512, h512);
+  assert.equal(colorRes.dominantColor, 'red', '2D grid sampling must detect color bands on power-of-2 widths');
+
+  const mIdx = mediaIndex.createMediaIndex();
+  mIdx.upsertItem({ id: 'mix1', name: '3D教室场景', summary: '第1幕咖啡厅下午茶', url: 'https://example.com/a.png' });
+  assert.equal(mIdx.search('教室').length, 1, 'mixed alphanumeric+CJK token must match CJK substring');
+  assert.equal(mIdx.search('咖啡').length, 1, 'mixed alphanumeric+CJK token must emit CJK bigrams');
+
+  // 4. agent-router balanced PCTF JSON, CRLF writing_aid split, and LAN URL validation
+  const pctf = agentRouter.extractPctfJson('说明：{"name":"白子","persona":"认真冷静的骑行少女"} 附加提示 {不是JSON}');
+  assert.equal(pctf && pctf.name, '白子');
+  const crlfSplit = agentRouter.extractStudentNoteAndMain('writing_aid', '老师，我改好啦！\r\n---\r\n润色后的正文', '星野');
+  assert.equal(crlfSplit.note, '老师，我改好啦！');
+  assert.equal(crlfSplit.mainText, '润色后的正文');
+  assert.equal(
+    agentRouter.resolveComputeRoute({ routeMode: 'lan', lanUrl: 'http://1.1.1.1:8080' }, { lanReady: true }).tier,
+    'none',
+    'router must reject unencrypted public HTTP LAN URLs'
+  );
+  assert.equal(
+    agentRouter.resolveComputeRoute({ routeMode: 'lan', lanUrl: 'http://192.168.1.20:11434' }, { lanReady: true }).tier,
+    'lan'
+  );
+
+  // 5. agent-openclaw ANSI strip + trailing punctuation + NaN/empty DND guards
+  const qr = agentOpenClaw.extractQrFromCliOutput('Scan (\x1b[32mhttps://liteapp.weixin.qq.com/q/abc123\x1b[0m).');
+  assert.equal(qr.found, true);
+  assert.equal(qr.value, 'https://liteapp.weixin.qq.com/q/abc123');
+  assert.equal(agentOpenClaw.isWithinDndWindow(23, '', 8), false);
+  assert.equal(agentOpenClaw.isWithinDndWindow(NaN, 23, 8), false);
+
+  // 6. weixin-ilink quote-aware '+' command, msg_id=0 preservation, and full-penalty QR matrix
+  const cmd = weixinIlink.parseWeixinCommand('/自定义学生：“C++娘”+“温柔又擅长写代码的学姐”');
+  assert.equal(cmd.type, 'create_custom_student');
+  assert.equal(cmd.name, 'C++娘');
+  assert.equal(cmd.persona, '温柔又擅长写代码的学姐');
+  const dedup = weixinIlink.createLruDedup(50);
+  const inbound = weixinIlink.parseInboundMessages({
+    msgs: [{ msg_id: 0, message_type: 1, from_user_id: 'u1', item_list: [{ type: 1, text_item: { text: 'hi' } }] }],
+  }, dedup);
+  assert.equal(inbound.messages.length, 1);
+  assert.equal(inbound.messages[0].msgId, '0');
+  const qrMat = weixinIlink.encodeQrMatrix('https://liteapp.weixin.qq.com/q/test-r2-qr');
+  assert.ok(qrMat.size >= 21);
+  assert.equal(qrMat.modules[(qrMat.size - 8) * qrMat.size + 8], 1);
+
+  // 7. DSP upscale (streaming ring buffer, both opaque & semi-transparent + downscale fallback) & chunked btoa parity
+  const smallRgba = new Uint8ClampedArray(16 * 16 * 4);
+  for (let i = 0; i < 16 * 16; i++) {
+    smallRgba[i * 4] = (i * 7) & 255;
+    smallRgba[i * 4 + 1] = (i * 13) & 255;
+    smallRgba[i * 4 + 2] = (i * 19) & 255;
+    smallRgba[i * 4 + 3] = 255;
+  }
+  const upOpaque = agentPhase3.upscaleRgbaImage(smallRgba, 16, 16, { scale: 2, sharpen: 0.35 });
+  assert.equal(upOpaque.width, 32);
+  assert.equal(upOpaque.height, 32);
+  assert.equal(upOpaque.rgba[3], 255);
+
+  const alphaRgba = new Uint8ClampedArray(smallRgba);
+  alphaRgba[3] = 128;
+  const upAlpha = agentPhase3.upscaleRgbaImage(alphaRgba, 16, 16, { scale: 2, sharpen: 0.35 });
+  assert.equal(upAlpha.width, 32);
+  assert.ok(upAlpha.rgba[3] < 255, 'alpha channel must be preserved when source is non-opaque');
+
+  // Verify browser btoa chunked base64 path matches Node Buffer base64 bit-for-bit
+  const synthSrc = fs.readFileSync(path.join(ROOT, 'core/agent-media-synth.js'), 'utf8');
+  const browserCtx = { btoa: (s) => Buffer.from(s, 'binary').toString('base64'), globalThis: {} };
+  browserCtx.globalThis = browserCtx;
+  vm.runInNewContext(synthSrc, browserCtx);
+  const sampleBytes = new Uint8Array(60005);
+  for (let i = 0; i < sampleBytes.length; i++) sampleBytes[i] = (i * 37) & 255;
+  assert.equal(
+    browserCtx.MmtAgentMediaSynth._uint8ToBase64(sampleBytes),
+    Buffer.from(sampleBytes).toString('base64'),
+    'browser chunked btoa base64 must match Buffer base64 bit-for-bit'
+  );
+});

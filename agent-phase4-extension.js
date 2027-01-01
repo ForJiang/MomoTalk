@@ -121,37 +121,40 @@
     }
   }
 
-  async function recordStoryboardClip({ plan, budget, synth, audioDataUrl }) {
+  async function recordStoryboardClip({ plan, budget, synth, audioDataUrl, isCancelled }) {
     const totalFrames = Math.max(12, Math.min(120, Math.round(budget.fps * budget.videoDurationSec)));
     const canvas = document.createElement('canvas');
     canvas.width = budget.videoWidth;
     canvas.height = budget.videoHeight;
     const ctx = canvas.getContext('2d');
     const reusableRgba = new Uint8ClampedArray(budget.videoWidth * budget.videoHeight * 4);
+    const frameImgData = new ImageData(reusableRgba, budget.videoWidth, budget.videoHeight);
 
     // Poster from middle frame so preview looks lively before play
-    const posterRes = synth.renderVideoFrameRgba(plan, Math.floor(totalFrames / 3), totalFrames, budget.videoWidth, budget.videoHeight, reusableRgba);
-    ctx.putImageData(new ImageData(posterRes.rgba, budget.videoWidth, budget.videoHeight), 0, 0);
+    synth.renderVideoFrameRgba(plan, Math.floor(totalFrames / 3), totalFrames, budget.videoWidth, budget.videoHeight, reusableRgba);
+    ctx.putImageData(frameImgData, 0, 0);
     const posterUrl = canvas.toDataURL('image/png');
 
     const mime = typeof MediaRecorder !== 'undefined'
       ? ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find((m) => MediaRecorder.isTypeSupported(m))
       : null;
 
-    if (!mime || typeof canvas.captureStream !== 'function') {
+    const storyboardFallback = () => ({
+      mediaUrl: '',
+      posterUrl,
+      audioUrl: audioDataUrl,
+      storyboard: plan,
+      durationSec: plan.durationSec,
+      fps: budget.fps,
+      width: budget.videoWidth,
+      height: budget.videoHeight,
+      engine: 'offline-storyboard-canvas',
+    });
+
+    if (!mime || typeof canvas.captureStream !== 'function' || (typeof isCancelled === 'function' && isCancelled())) {
       canvas.width = 0;
       canvas.height = 0;
-      return {
-        mediaUrl: '',
-        posterUrl,
-        audioUrl: audioDataUrl,
-        storyboard: plan,
-        durationSec: plan.durationSec,
-        fps: budget.fps,
-        width: budget.videoWidth,
-        height: budget.videoHeight,
-        engine: 'offline-storyboard-canvas',
-      };
+      return storyboardFallback();
     }
 
     let stream = null;
@@ -159,22 +162,51 @@
       stream = canvas.captureStream(budget.fps);
       const chunks = [];
       const rec = new MediaRecorder(stream, { mimeType: mime });
+      let recFailed = false;
+      let stopTid = null;
       rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
-      const stopPromise = new Promise((res) => { rec.onstop = () => res(new Blob(chunks, { type: mime })); });
+      const stopPromise = new Promise((res) => {
+        let settled = false;
+        const finish = (blob) => {
+          if (settled) return;
+          settled = true;
+          if (stopTid) { clearTimeout(stopTid); stopTid = null; }
+          res(blob);
+        };
+        rec.onstop = () => finish(chunks.length ? new Blob(chunks, { type: mime }) : null);
+        rec.onerror = () => {
+          recFailed = true;
+          finish(null);
+        };
+        rec._armStopTimeout = () => {
+          if (!stopTid) stopTid = setTimeout(() => finish(chunks.length ? new Blob(chunks, { type: mime }) : null), 5000);
+        };
+      });
       rec.start(120);
 
       const frameMs = Math.max(35, Math.round(1000 / budget.fps));
+      let aborted = false;
       for (let i = 0; i < totalFrames; i++) {
+        if (recFailed || (typeof isCancelled === 'function' && isCancelled())) {
+          aborted = true;
+          break;
+        }
         const t0 = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
-        const f = synth.renderVideoFrameRgba(plan, i, totalFrames, budget.videoWidth, budget.videoHeight, reusableRgba);
-        ctx.putImageData(new ImageData(f.rgba, budget.videoWidth, budget.videoHeight), 0, 0);
+        synth.renderVideoFrameRgba(plan, i, totalFrames, budget.videoWidth, budget.videoHeight, reusableRgba);
+        ctx.putImageData(frameImgData, 0, 0);
         const elapsed = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - t0;
         const waitMs = Math.max(4, Math.round(frameMs - elapsed));
         await new Promise((r) => setTimeout(r, waitMs));
       }
 
-      rec.stop();
+      rec._armStopTimeout();
+      if (rec.state !== 'inactive') {
+        try { rec.stop(); } catch {}
+      }
       const blob = await stopPromise;
+      if (aborted || recFailed || !blob || blob.size === 0) {
+        return storyboardFallback();
+      }
       const videoDataUrl = await new Promise((res, rej) => {
         const rd = new FileReader();
         rd.onload = () => res(String(rd.result || ''));
@@ -193,6 +225,8 @@
         height: budget.videoHeight,
         engine: 'offline-canvas-recorder',
       };
+    } catch {
+      return storyboardFallback();
     } finally {
       if (stream) {
         try { stream.getTracks().forEach((tr) => tr.stop()); } catch {}
@@ -202,7 +236,7 @@
     }
   }
 
-  async function runCreativeTask({ kind, prompt, student, overrideRouteMode, musicDurationSec, musicBpm }) {
+  async function runCreativeTask({ kind, prompt, student, overrideRouteMode, musicDurationSec, musicBpm, isCancelled }) {
     const ui = getUI();
     const p4 = getPhase4();
     const synth = getSynth();
@@ -281,6 +315,7 @@
           budget,
           synth,
           audioDataUrl: bgm.dataUrl,
+          isCancelled,
         });
         return { ...clip, peaks: bgm.peaks, studentNote: draft.note };
       },
@@ -318,6 +353,10 @@
     const ov = ui._helpers.createModal(m.id, m.title);
     const body = ov.querySelector('.mmt-agent-body');
     let lastCard = null;
+    let modalClosed = false;
+    if (typeof ov._onClose === 'function') {
+      ov._onClose(() => { modalClosed = true; });
+    }
 
     body.innerHTML = `
       <div class="mmt-row" style="justify-content:space-between;font-size:12px;">
@@ -368,7 +407,9 @@
           overrideRouteMode: routeSel.value,
           musicDurationSec: body.querySelector('#mmt-p4-dur')?.value,
           musicBpm: body.querySelector('#mmt-p4-bpm')?.value,
+          isCancelled: () => modalClosed,
         });
+        if (modalClosed) return;
         slotPill.textContent = lastCard.unloadedLlmBeforeGen
           ? '已完成并自动释放大模型槽位'
           : `路径：${lastCard.routeLabel}`;
@@ -376,10 +417,14 @@
         ui._helpers.bindCardInteractions(outEl, lastCard);
         if (pushBtn) pushBtn.style.display = '';
       } catch (err) {
-        outEl.innerHTML = `<div class="mmt-card-inline" style="color:#dc3545;">创作失败：${escHtml((err && err.message) || err)}</div>`;
+        if (!modalClosed) {
+          outEl.innerHTML = `<div class="mmt-card-inline" style="color:#dc3545;">创作失败：${escHtml((err && err.message) || err)}</div>`;
+        }
       } finally {
-        runBtn.disabled = false;
-        runBtn.textContent = '开始创作';
+        if (!modalClosed) {
+          runBtn.disabled = false;
+          runBtn.textContent = '开始创作';
+        }
       }
     };
 
@@ -390,7 +435,8 @@
         stu.state.pushStudent(lastCard.summary, stu.chatId);
         if (typeof window.flushSaveChats === 'function') { try { window.flushSaveChats(true); } catch {} }
         toast('已将创作卡片写入当前学生对话', true);
-        ov.remove();
+        if (typeof ov._close === 'function') ov._close();
+        else ov.remove();
       };
     }
   }

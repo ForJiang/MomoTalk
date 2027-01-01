@@ -3448,7 +3448,7 @@ test('v1.33.5: ForJiang donate label, seamless theme btn, stacked vision model c
   assert.equal(activeIntervals, 0, 'idle wallpaper engine must keep zero slideshow intervals when slideshow is off');
 
   const cssSrc = fs.readFileSync(path.join(ROOT, 'www', 'resources', 'momotalk.css'), 'utf8');
-  assert.match(cssSrc, /#more-page:not\(\.active\) \.typing-dot,\s*#more-general:not\(\.active\) \.typing-dot,\s*html\.mmt-doc-hidden \.typing-dot\s*\{\s*animation-play-state:\s*paused\s*!important;\s*\}/);
+  assert.match(cssSrc, /#more-page:not\(\.active\) \.typing-dot,\s*#more-playback:not\(\.active\) \.typing-dot,\s*html\.mmt-doc-hidden \.typing-dot\s*\{\s*animation-play-state:\s*paused\s*!important;\s*\}/);
   assert.match(cssSrc, /\.toast\s*\{[^}]*bottom:\s*84px;/);
 
   // 5. main.js 自动备份默认内部目录、目录穿越防呆与写入验证
@@ -3685,4 +3685,70 @@ test('v1.35.0 release metadata: version sync, release notes hygiene, and regress
   assert.match(v1350Notes, /MomoTalk-1\.35\.0-linux-x64\.AppImage/);
   assert.match(v1350Notes, /MomoTalk-1\.35\.0-web\.zip/);
   assert.equal(/逆向|解包|拆包|Blue Archive|\bBA\b/i.test(v1350Notes), false);
+});
+
+test('More keeps search and scroll position across panel changes and separates settings by purpose', () => {
+  const { doc, ctx, windowObj } = createDomSandbox();
+  const html = fs.readFileSync(path.join(ROOT, 'www/index.html'), 'utf8');
+  doc.body.innerHTML = html.slice(html.indexOf('<div id="more-page"'), html.indexOf('<div class="modal-overlay"'));
+  const get = (id) => doc.getElementById(id);
+  const container = doc.querySelector('.more-body');
+  const labels = vm.runInContext(LOCALE_SRC.slice(LOCALE_SRC.indexOf('const LOCALES ='), LOCALE_SRC.indexOf('const ADD_LABELS =')) + '\nLOCALES', ctx);
+  const words = labels['zh-CN'];
+  windowObj.T = (key, vars, fallback) => words[key] || fallback;
+  windowObj.updateGeneralUI = windowObj.updateSettingsUI = windowObj.refreshAutoBackupDirUI = () => {};
+  vm.runInContext(html.slice(html.indexOf('function filterMoreSettings()'), html.indexOf('function expandStudents(')), ctx);
+  for (const locale of ['zh-CN', 'zh-TW', 'en', 'ja']) {
+    for (const key of ['generalTitle', 'appearanceTitle', 'playbackTitle', 'cafeTitle', 'dataTitle', 'searchSettings']) {
+      assert.ok(labels[locale][key], locale + ' ' + key);
+    }
+  }
+  get('more-search').value = 'oLlAmA';
+  windowObj.filterMoreSettings();
+  assert.equal(get('general-entry').closest('section').hidden, false);
+  assert.equal(get('appearance-entry').closest('section').hidden, true);
+  get('more-search').value = 'no-match-123';
+  windowObj.filterMoreSettings();
+  assert.equal(get('more-empty').hidden, false);
+  get('more-search').value = '备份';
+  windowObj.filterMoreSettings();
+  assert.equal(get('more-empty').hidden, true);
+  container.scrollTop = 222;
+  windowObj.openMoreSection('data');
+  assert.equal(container.scrollTop, 0);
+  assert.ok(get('more-data').classList.contains('active'));
+  assert.equal(get('auto-backup-switch').closest('.more-panel').id, 'more-data');
+  assert.equal(get('btn-clear-local-data').closest('.more-panel').id, 'more-data');
+  assert.equal(get('anim-time-input').closest('.more-panel').id, 'more-playback');
+  windowObj.openMoreSection('missing');
+  assert.ok(get('more-data').classList.contains('active'));
+  windowObj.backToMoreMain();
+  assert.equal(get('more-search').value, '备份');
+  assert.equal(container.scrollTop, 222);
+  assert.ok(get('more-main').classList.contains('active'));
+});
+
+test('More mounts extension actions once, without a quick chat button in the list header', () => {
+  const { doc, ctx, windowObj } = createDomSandbox();
+  const html = fs.readFileSync(path.join(ROOT, 'www/index.html'), 'utf8');
+  doc.body.innerHTML = html.slice(html.indexOf('<div id="more-page"'), html.indexOf('<div class="modal-overlay"'));
+  windowObj.__MMT_LOCALE = 'zh-CN';
+  windowObj.mmtShell = { isAlwaysOnTop: async () => false };
+  const get = (id) => doc.getElementById(id);
+  for (const item of doc.querySelectorAll('.more-list-item')) {
+    item.insertAdjacentHTML = () => {};
+  }
+  vm.runInContext(LOCALE_SRC, ctx);
+  for (const [item, host] of Object.entries({
+    'more-add-entry': 'more-chat-list', 'more-import-entry': 'more-data-actions',
+    'opt-backup-item': 'more-data-actions', 'opt-guide-item': 'more-help-list',
+    'opt-demo-item': 'more-playback-options', 'opt-clear-item': 'more-clear-all',
+    'mmt-more-options': 'more-appearance',
+  })) {
+    assert.equal(doc.querySelectorAll('#' + item).length, 1);
+    assert.equal(get(item).parentElement.id, host);
+  }
+  const agent = fs.readFileSync(path.join(ROOT, 'agent-extension.js'), 'utf8');
+  assert.doesNotMatch(agent, /mmt-quickchat-btn/);
+  assert.match(agent, /toolId === 'quick_chat'/);
 });

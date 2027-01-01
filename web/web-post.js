@@ -59,7 +59,7 @@
         if (typeof el._close === 'function') {
           el._close();
         } else {
-          const closeBtn = el.querySelector('.mmt-agent-close');
+          const closeBtn = el.querySelector('.mmt-agent-close, #mmto-close, #mmtp-close, [data-close]');
           if (closeBtn && typeof closeBtn.click === 'function') closeBtn.click();
           else el.remove();
         }
@@ -67,7 +67,15 @@
         return;
       }
     }
-    const hideIds = ['mmt-deploy-overlay', 'mmt-donate-overlay', 'mmt-wp-overlay'];
+    const wpOverlay = document.getElementById('mmt-wp-overlay');
+    if (wpOverlay && wpOverlay.classList && wpOverlay.classList.contains('open')) {
+      const wpClose = wpOverlay.querySelector('#mmt-wp-close, .mmt-wp-close');
+      if (wpClose && typeof wpClose.click === 'function') wpClose.click();
+      else wpOverlay.classList.remove('open');
+      e.preventDefault();
+      return;
+    }
+    const hideIds = ['mmt-deploy-overlay', 'mmt-donate-overlay'];
     for (const id of hideIds) {
       const el = document.getElementById(id);
       if (el && el.style.display !== 'none') {
